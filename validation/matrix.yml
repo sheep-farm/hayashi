@@ -112,6 +112,13 @@ cases:
   notes: Centiles 10, 25, 50, 75, 90 for the wage variable.
   dimension: numerical
   status: pass
+- id: cffilter_macrodata
+  notes: All 203 cycle values of log real GDP, periods 6 to 32 quarters, with and
+    without drift adjustment, against statsmodels cffilter. Endpoints are included
+    because the asymmetric filter exists to estimate them. Python is the only declared
+    reference; R mFilter is not in the locked R environment. See case README.
+  dimension: numerical
+  status: pass
 - id: chamberlain_wagepan
   notes: 'Chamberlain test on lwage ~ union + married. The Python reference builds
     the unrestricted model y_it = const + X_it beta + sum_s X_i,s Pi_s and tests H0:

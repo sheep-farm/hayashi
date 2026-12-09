@@ -1,0 +1,32 @@
+load "validation/cases/cffilter_macrodata/data/data.csv" as df
+assert(nrow(df) == 203, "Expected all 203 quarters")
+for i in 0..203 {
+    assert(df.index[i] == i + 1, "Expected chronological indices")
+    assert(df.realgdp[i] > 0, "Expected positive real GDP")
+}
+// One input column per run: each call adds its own {var}_cycle column.
+generate df y = log(realgdp)
+generate df yd = log(realgdp)
+let plain = cffilter(df, y, low=6, high=32, drift=false)
+let drifted = cffilter(df, yd, low=6, high=32, drift=true)
+assert(len(df.y_cycle) == 203 && len(df.yd_cycle) == 203, "Invalid cycle shape")
+
+let labels = []
+let values = []
+let placeholders = []
+for i in 0..203 {
+    // x - x is zero only for finite x, including when x is zero.
+    assert(df.y_cycle[i] - df.y_cycle[i] == 0, "Non-finite cycle without drift")
+    assert(df.yd_cycle[i] - df.yd_cycle[i] == 0, "Non-finite cycle with drift")
+    push(labels, f"cycle_nodrift_{i + 1}")
+    push(values, df.y_cycle[i])
+    push(labels, f"cycle_drift_{i + 1}")
+    push(values, df.yd_cycle[i])
+    for j in 0..2 { push(placeholders, 0.0) }
+}
+push(labels, "nobs")
+push(values, nrow(df))
+push(placeholders, 0.0)
+let out = dataframe({"variable": labels, "coef": values, "std_err": placeholders})
+let ordered = select(out, "variable", "coef", "std_err")
+export(ordered, "csv", "/dev/stdout")
