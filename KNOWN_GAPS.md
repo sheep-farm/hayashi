@@ -4,36 +4,37 @@ This document tracks estimator families that are implemented and exposed to user
 
 ## Status of the validation programme
 
-- As of this update, `validation/matrix.yml` contains 234 cases.
-- 219 cases currently `pass`; 15 remain `not-supported` because a stable
-  comparable reference is unavailable.
+- As of this update, `validation/matrix.yml` contains 236 cases.
+- 220 cases currently `pass`; 15 remain `not-supported` because a stable
+  comparable reference is unavailable; 1 (`stl_airpassengers`) is a recorded
+  `fail` pending the engine repair tracked in
+  [hayashi#160](https://github.com/sheep-farm/hayashi/issues/160).
 - The cases compare Hayashi output against R and/or Python reference implementations (statsmodels, linearmodels, wooldridge, etc.) with family-specific tolerances.
 
 ## Known upstream numerical bugs
 
-Bugs in the Greeners version this release resolves to (`greeners 2.0.0`, pinned
-in `Cargo.lock`). They are user-visible in Hayashi and can only be fixed by a
-deliberate Greeners bump.
+Bugs in the Greeners revision Hayashi resolves to (pinned in `Cargo.lock`).
+They are user-visible in Hayashi and can only be fixed by a deliberate
+Greeners bump.
 
-- `cffilter` / `cf_filter` / `christiano_fitzgerald` — wrong filter. Greeners
-  2.0.0 computes a symmetric ideal-weight convolution followed by global mean
-  subtraction, while the documented (and reference) algorithm is the asymmetric
-  Christiano-Fitzgerald random-walk filter. The output diverges materially from
-  R `mFilter::cffilter` and Python `statsmodels.tsa.filters.cf_filter.cffilter`
-  — different shape and severe endpoint distortion with `drift=false` — and the
-  endpoints are exactly what the filter is used for (current-quarter cycle).
-  Reported as
-  [hayashi#148](https://github.com/sheep-farm/hayashi/issues/148); fixed in
-  Greeners `develop` (`f80b34c`, asymmetric weights plus reference-vector
-  regression tests), which is unreleased. Users of `cffilter` should treat the
-  current output as incorrect until Hayashi moves to a Greeners release that
-  carries the fix (a numerical change, so it lands as a Greeners minor version).
+None currently recorded.
+
+### Fixed since 0.2.10-1
+
+- `cffilter` / `cf_filter` / `christiano_fitzgerald` — releases up to and including
+  0.2.10-1 (Greeners 2.0.0 and 2.0.1) computed a symmetric ideal-weight convolution followed by
+  global mean subtraction instead of the asymmetric Christiano-Fitzgerald
+  random-walk filter, with severe endpoint distortion
+  ([hayashi#148](https://github.com/sheep-farm/hayashi/issues/148)).
+  `Cargo.lock` now resolves Greeners `dev` at `000bb30`, which carries the
+  asymmetric weights, and the `cffilter_macrodata` case compares every cycle
+  value, endpoints included, against statsmodels. Output from 0.2.10-1 and
+  earlier should still be treated as incorrect.
 
 ## Implemented estimators not yet in the validation matrix
 
 These commands exist in the interpreter dispatch and are listed in user-facing docs, but have no corresponding case under `validation/cases/` (no numerical validation against a reference implementation):
 
-- `cffilter` / `cf_filter` / `christiano_fitzgerald` — Christiano-Fitzgerald band-pass filter (`src/lang/interpreter/estimators_misc.rs`); the missing validation case is why the upstream bug above went unnoticed
 - `cmnlogit` / `cmlogit` / `conditional_mlogit` — conditional multinomial logit (`src/lang/interpreter/estimators_panel.rs`)
 - `gam` / `gamfit` — generalized additive model (`src/lang/interpreter/estimators_timeseries.rs`)
 - `markov` / `msar` / `markovswitching` — Markov-switching model (`src/lang/interpreter/estimators_panel.rs`)
@@ -42,11 +43,12 @@ These commands exist in the interpreter dispatch and are listed in user-facing d
 - `msauto` / `markov_ar` / `ms_ar` / `hamilton` — Markov-switching autoregression (`src/lang/interpreter/estimators_timeseries.rs`)
 - `pthresh` / `xtthresh` / `panel_threshold` / `threshold` — panel threshold regression (`src/lang/interpreter/estimators_misc.rs`)
 
-The following estimators were previously in this list but are now covered by validation cases (`be_simulated`, `feiv_simulated`, `clogit_simulated`, `cpoisson_simulated`, `varma_simulated`, `threesl_simulated`, `svec_simulated`, `decompose_simulated`, `ucm_simulated`, `cancorr_simulated`, `bplm_wagepan`, `chamberlain_wagepan`):
+The following estimators were previously in this list but are now covered by validation cases (`be_simulated`, `feiv_simulated`, `clogit_simulated`, `cpoisson_simulated`, `varma_simulated`, `threesl_simulated`, `svec_simulated`, `decompose_simulated`, `ucm_simulated`, `cancorr_simulated`, `bplm_wagepan`, `chamberlain_wagepan`, `cffilter_macrodata`):
 
 - `be` — between estimator (`src/lang/interpreter/estimators_panel.rs`)
 - `bplm` — Breusch-Pagan LM test for individual effects (`src/lang/interpreter/estimators_panel.rs`)
 - `cancorr` — canonical correlation (`src/lang/interpreter/estimators_misc.rs`)
+- `cffilter` / `cf_filter` / `christiano_fitzgerald` — Christiano-Fitzgerald band-pass filter (`src/lang/interpreter/estimators_misc.rs`)
 - `chamberlain` — Chamberlain test for period-specific correlation (`src/lang/interpreter/estimators_panel.rs`)
 - `clogit` — conditional logit (`src/lang/interpreter/estimators_panel.rs`)
 - `cpoisson` — conditional Poisson / PPML (`src/lang/interpreter/estimators_panel.rs`)

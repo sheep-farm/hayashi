@@ -7,6 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- `Cargo.lock` now resolves the Greeners `dev` patch at `000bb30` instead of
+  `b7a34ec`. This is a deliberate numerical bump with two effects:
+  `cffilter` computes the asymmetric Christiano-Fitzgerald random-walk filter
+  (see Fixed), and the experimental `fmols` command reports the corrected
+  Phillips-Hansen estimates, so its output changes. The corrected estimator
+  rejects series with no residual variation, so the `fmols_basic` smoke test
+  uses a non-degenerate cointegrated fixture.
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`
   and `cargo test` in CI, so a Greeners release (including a numerical fix) can
   only reach Hayashi through a deliberate bump instead of a lockfile resolution.
@@ -23,9 +30,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- `cffilter` / `cf_filter` / `christiano_fitzgerald` no longer return the
+  symmetric-weight, mean-subtracted series that releases up to and including
+  0.2.10-1 produced (#148). Every observation, endpoints included, now matches
+  statsmodels on the new `cffilter_macrodata` validation case, with and without
+  drift. The known-bug notices in the runtime help, `KNOWN_GAPS.md` and both
+  books are replaced by a version note.
 - The validation workflow installs `renv` from the CRAN archive instead of the
   current release directory, so the pinned 1.2.4 tarball keeps resolving after
   CRAN moved it to `Archive/renv/`.
+- Host API sessions running concurrently in one process no longer lose their
+  captured output. The stdout/stderr redirect is process-wide and exclusive, so
+  a session that started while another was running got no redirect and returned
+  an empty `output`; runs now take turns.
+- Restored the `data_generate` smoke test, which had lost its `#[test]`
+  attribute and was no longer executed.
 
 ## [0.2.10] — 2026-08-20
 

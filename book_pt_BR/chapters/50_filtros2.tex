@@ -92,15 +92,13 @@ de negócios). A vantagem sobre o BK é que todas as 120 observações são mant
 (sem trimagem de pontas).
 
 \begin{aviso}
-  \textbf{Bug conhecido --- não use para resultados publicados.} O
-  \texttt{cffilter} não tem caso de validação contra uma implementação de
-  referência, e a versão do motor atualmente distribuída calcula um filtro
-  \emph{diferente}: pesos ideais simétricos mais subtração da média global, em
-  vez dos pesos assimétricos de random-walk de Christiano-Fitzgerald. A saída
-  diverge materialmente de R \texttt{mFilter::cffilter} e Python
-  \texttt{statsmodels}, pior nas pontas --- exatamente onde o filtro é usado.
-  Veja \texttt{KNOWN\_GAPS.md} e a issue \#148. Use \texttt{hpfilter} ou
-  \texttt{bkfilter} até uma release trazer a correção.
+  \textbf{Nota de versão.} As releases até a 0.2.10-1, inclusive, calculavam um
+  filtro \emph{diferente} com este nome: pesos ideais simétricos mais subtração da
+  média global, em vez dos pesos assimétricos de random-walk de
+  Christiano-Fitzgerald (issue \#148). As versões posteriores usam o filtro
+  assimétrico e são verificadas em todas as observações contra Python
+  \texttt{statsmodels} pelo caso de validação \texttt{cffilter\_macrodata}.
+  Não compare saídas do \texttt{cffilter} entre essas versões.
 \end{aviso}
 
 % ─────────────────────────────────────────────────────────────────────────────
