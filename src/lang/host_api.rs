@@ -111,6 +111,16 @@ impl Session {
     fn run_captured(&mut self, source: &str) -> RunResult {
         use gag::BufferRedirect;
         use std::io::Read;
+        use std::sync::Mutex;
+
+        // The redirect swaps the process-wide stdout/stderr descriptors and only
+        // one may exist at a time: a second session starting while another is
+        // captured would get no redirect and silently return empty output.
+        // Sessions therefore take turns for the duration of a run.
+        static CAPTURE: Mutex<()> = Mutex::new(());
+        let _capture = CAPTURE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
 
         let stdout_redirect = BufferRedirect::stdout().ok();
         let stderr_redirect = BufferRedirect::stderr().ok();
@@ -517,6 +527,31 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_sessions_keep_their_own_output() {
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                std::thread::spawn(move || {
+                    let mut session = Session::new();
+                    // Other tests in this process may write to stdout meanwhile, so
+                    // look for this session's line and for no other session's.
+                    (0..20).all(|_| {
+                        let run = session.run(&format!("print(\"session-{i}\")"));
+                        run.error.is_none()
+                            && run.output.contains(&format!("session-{i}\n"))
+                            && run.output.matches("session-").count() == 1
+                    })
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert!(
+                handle.join().unwrap(),
+                "a concurrent run lost or mixed output"
+            );
+        }
+    }
+
+    #[test]
     fn dataframe_roundtrip() {
         let json = serde_json::json!({
             "kind": "dataframe",
@@ -558,6 +593,6 @@ mod tests {
         let exported = value_to_json(&model);
         assert_eq!(exported["kind"], "model");
         assert_eq!(exported["modelType"], "OlsResult");
-        assert!(exported["estimate"].as_array().unwrap().len() >= 1);
+        assert!(!exported["estimate"].as_array().unwrap().is_empty());
     }
 }
