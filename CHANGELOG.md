@@ -69,6 +69,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - The validation workflow installs `renv` from the CRAN archive instead of the
   current release directory, so the pinned 1.2.4 tarball keeps resolving after
   CRAN moved it to `Archive/renv/`.
+- Host API sessions running concurrently in one process no longer lose their
+  captured output. The stdout/stderr redirect is process-wide and exclusive, so
+  a session that started while another was running got no redirect and returned
+  an empty `output`; runs now take turns.
+- Restored the `data_generate` smoke test, which had lost its `#[test]`
+  attribute and was no longer executed.
 
 ### Changed
 
