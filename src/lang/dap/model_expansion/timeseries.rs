@@ -566,48 +566,7 @@ pub fn msar_fit_dict(r: &greeners::markov_autoreg::MarkovAutoregResult) -> Value
     ])
 }
 #[cfg(feature = "greeners-timeseries")]
-pub fn dfm_children(m: &DFMModel) -> Vec<(String, Value)> {
-    let r = &*m.result;
-    let mut vars = Vec::new();
-    let factor_names: Vec<String> = (0..r.n_factors).map(|i| format!("F{}", i + 1)).collect();
-    vars.push((
-        "factors".into(),
-        array2_to_dataframe_named(&r.factors, &factor_names),
-    ));
-    vars.push((
-        "loadings".into(),
-        array2_to_dataframe_named(&r.factor_loadings, &factor_names),
-    ));
-    let ar_names: Vec<String> = (0..r.factor_order)
-        .map(|i| format!("AR{}", i + 1))
-        .collect();
-    for (i, ar) in r.factor_ar_params.iter().enumerate() {
-        let name = ar_names.get(i).cloned().unwrap_or_else(|| format!("AR{i}"));
-        vars.push((name.clone(), array2_to_dataframe_named(ar, &factor_names)));
-    }
-    vars.push((
-        "factor_cov".into(),
-        array2_to_dataframe_named(&r.sigma_factor, &factor_names),
-    ));
-    vars.push((
-        "obs_variances".into(),
-        array1_to_series("obs_variances", &r.sigma_obs),
-    ));
-    vars.push(("fit".into(), dfm_fit_dict(r)));
-    vars
-}
 #[cfg(feature = "greeners-timeseries")]
-pub fn dfm_fit_dict(r: &greeners::dynamic_factor::DynamicFactorResult) -> Value {
-    fit_dict(&[
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_series", Value::Int(r.n_vars as i64)),
-        ("n_factors", Value::Int(r.n_factors as i64)),
-        ("factor_order", Value::Int(r.factor_order as i64)),
-    ])
-}
 #[cfg(feature = "greeners-timeseries")]
 pub fn markov_children(r: &greeners::markov::MarkovSwitchingResult) -> Vec<(String, Value)> {
     let mut vars = Vec::new();

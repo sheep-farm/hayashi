@@ -90,16 +90,6 @@ impl Interpreter {
                             map.insert("bic".into(), scalar(r.bic));
                             map.insert("pseudo_r2".into(), scalar(r.pseudo_r2));
                         }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::PenalizedResult(m) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(m.r_squared));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(m.n_obs as i64)])),
-                            );
-                            map.insert("alpha".into(), scalar(m.alpha));
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::ArimaResult(r) => {
                             let scalar = |v: f64| self.gf(v);
@@ -434,26 +424,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_categories as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::SurResult(m) => {
-                            let r = &m.result;
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("system_r2".into(), scalar(r.system_r2));
-                            map.insert(
-                                "n_equations".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.equations.len() as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::ThreeSLSResult(m) => {
-                            let r = &m.result;
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("system_r2".into(), scalar(r.system_r2));
-                            map.insert(
-                                "n_equations".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.equations.len() as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::SVarResult(r) => {
                             map.insert(
@@ -527,60 +497,6 @@ impl Interpreter {
                             map.insert(
                                 "ar_order".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.ar_order as i64)])),
-                            );
-                        }
-                        Value::PcaResult(m) => {
-                            let r = &m.result;
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_components".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_components as i64)])),
-                            );
-                            map.insert(
-                                "n_variables".into(),
-                                Value::List(Arc::new(vec![Value::Int(m.var_names.len() as i64)])),
-                            );
-                        }
-                        Value::FactorResult(m) => {
-                            let r = &m.result;
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_factors".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_factors as i64)])),
-                            );
-                            map.insert(
-                                "n_variables".into(),
-                                Value::List(Arc::new(vec![Value::Int(m.var_names.len() as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::DFMResult(m) => {
-                            let r = &m.result;
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_vars".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_vars as i64)])),
-                            );
-                            map.insert(
-                                "n_factors".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_factors as i64)])),
-                            );
-                            map.insert(
-                                "factor_order".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.factor_order as i64)])),
                             );
                         }
                         #[cfg(feature = "greeners-timeseries")]

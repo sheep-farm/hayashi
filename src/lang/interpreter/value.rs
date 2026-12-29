@@ -269,13 +269,9 @@ pub enum Value {
     GlsarResult(Arc<greeners::glsar::GlsarResult>),
 
     #[cfg(feature = "greeners-ols")]
-    SurResult(super::models::SurModel),
-    #[cfg(feature = "greeners-ols")]
     RollingResult(Arc<greeners::rolling::RollingResult>),
     #[cfg(feature = "greeners-ols")]
     RecursiveLSResult(Arc<greeners::rolling::RecursiveLSResult>),
-    PcaResult(super::models::PcaModel),
-    FactorResult(super::models::FactorModel),
     LowessResult(Arc<greeners::nonparametric::LowessResult>),
 
     #[cfg(feature = "greeners-timeseries")]
@@ -326,13 +322,6 @@ pub enum Value {
     #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "experimental")]
     SpectralResult(Arc<greeners::spectral::SpectralResult>),
-
-    #[cfg(feature = "greeners-timeseries")]
-    DFMResult(super::models::DFMModel),
-    #[cfg(feature = "greeners-ols")]
-    ThreeSLSResult(super::models::ThreeSLSModel),
-    #[cfg(feature = "greeners-ols")]
-    PenalizedResult(super::models::PenalizedModel),
 
     /// First-class model result trait object. Used for unified model
     /// access, replacing the scattered `Value::*Result` variants over time.
@@ -679,14 +668,10 @@ impl std::fmt::Display for Value {
             #[cfg(feature = "greeners-ols")]
             Value::GlsarResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]
-            Value::SurResult(m) => write!(f, "{m}"),
-            #[cfg(feature = "greeners-ols")]
             Value::RollingResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]
             Value::RecursiveLSResult(r) => write!(f, "{r}"),
             Value::LowessResult(r) => write!(f, "{r}"),
-            Value::PcaResult(m) => write!(f, "{m}"),
-            Value::FactorResult(m) => write!(f, "{m}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::MarkovResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]
@@ -707,14 +692,8 @@ impl std::fmt::Display for Value {
             Value::MSARResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::SVarResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::ThreeSLSResult(m) => write!(f, "{m}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::DFMResult(m) => write!(f, "{m}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::EtsResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::PenalizedResult(m) => write!(f, "{m}"),
             #[cfg(feature = "greeners-panel")]
             Value::ThresholdResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]

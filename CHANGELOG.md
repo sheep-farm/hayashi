@@ -138,6 +138,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::PoissonResult` and `Value::NegBinResult`; margins use the generic
   `ModelView` design matrix and coefficient vector, prediction uses fitted
   counts from the plugin model, and `esttab` keeps `Poisson`/`NegBin` labels.
+- **Dead model variants cleanup:** removed unused `Value::SurResult`,
+  `Value::PcaResult`, `Value::FactorResult`, `Value::DFMResult`,
+  `Value::ThreeSLSResult` and `Value::PenalizedResult` variants (those models
+  are already stored as `Value::Model`) and their dead tidy/glance/DAP/plugin
+  paths.
 
 ### Changed
 

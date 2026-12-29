@@ -260,71 +260,7 @@ pub fn glsar_fit_dict(r: &greeners::glsar::GlsarResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-ols")]
-pub fn sur_children(m: &SurModel) -> Vec<(String, Value)> {
-    let r = &m.result;
-    let mut vars = Vec::new();
-    vars.push(("system_r2".into(), Value::Float(r.system_r2)));
-    vars.push((
-        "sigma_cross".into(),
-        array2_to_dataframe("sigma", &r.sigma_cross),
-    ));
-    for (i, eq) in r.equations.iter().enumerate() {
-        let name = if eq.name.is_empty() {
-            format!("equation_{i}")
-        } else {
-            eq.name.clone()
-        };
-        let eq_fit = fit_dict(&[("r2", Value::Float(eq.r_squared))]);
-        let eq_val = coef_dataframe(
-            &(0..eq.params.len())
-                .map(|j| format!("x{j}"))
-                .collect::<Vec<_>>(),
-            &eq.params,
-            &eq.std_errors,
-            &eq.t_values,
-            &eq.p_values,
-            None,
-            None,
-        );
-        let mut wrap = HashMap::new();
-        wrap.insert("coefficients".into(), eq_val);
-        wrap.insert("fit".into(), eq_fit);
-        vars.push((name, Value::Dict(Arc::new(wrap))));
-    }
-    vars
-}
 #[cfg(feature = "greeners-ols")]
-pub fn three_sls_children(m: &ThreeSLSModel) -> Vec<(String, Value)> {
-    let r = &m.result;
-    let mut vars = Vec::new();
-    for (i, eq) in r.equations.iter().enumerate() {
-        let name = m
-            .eq_var_names
-            .get(i)
-            .and_then(|v| v.first())
-            .cloned()
-            .unwrap_or_else(|| format!("equation_{i}"));
-        let eq_val = coef_dataframe(
-            &(0..eq.params.len())
-                .map(|j| format!("x{j}"))
-                .collect::<Vec<_>>(),
-            &eq.params,
-            &eq.std_errors,
-            &eq.t_values,
-            &eq.p_values,
-            None,
-            None,
-        );
-        let mut wrap = HashMap::new();
-        wrap.insert("coefficients".into(), eq_val);
-        wrap.insert(
-            "fit".into(),
-            fit_dict(&[("r2", Value::Float(eq.r_squared))]),
-        );
-        vars.push((name, Value::Dict(Arc::new(wrap))));
-    }
-    vars
-}
 #[cfg(feature = "greeners-glm")]
 pub fn mnlogit_children(r: &greeners::mnlogit::MNLogitResult) -> Vec<(String, Value)> {
     let mut vars = Vec::new();

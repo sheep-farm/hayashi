@@ -221,10 +221,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             fitted_values: None,
             x: None,
         }),
-        #[cfg(feature = "greeners-ols")]
-        Value::SurResult(m) => sur_children(m),
-        #[cfg(feature = "greeners-ols")]
-        Value::ThreeSLSResult(m) => three_sls_children(m),
         #[cfg(feature = "greeners-glm")]
         Value::MNLogitResult(r) => mnlogit_children(r),
         #[cfg(feature = "greeners-timeseries")]
@@ -256,8 +252,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         #[cfg(feature = "greeners-timeseries")]
         Value::MSARResult(r) => msar_children(r),
         #[cfg(feature = "greeners-timeseries")]
-        Value::DFMResult(r) => dfm_children(r),
-        #[cfg(feature = "greeners-timeseries")]
         Value::MarkovResult(r) => markov_children(r),
         #[cfg(feature = "greeners-causal")]
         Value::RdResult(r) => rd_children(r),
@@ -274,10 +268,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         #[cfg(feature = "greeners-ols")]
         Value::HeckmanResult(r) => heckman_children(r),
         Value::LowessResult(r) => lowess_children(r),
-        #[cfg(feature = "greeners-ols")]
-        Value::PenalizedResult(m) => penalized_children(m),
-        Value::PcaResult(m) => pca_children(m),
-        Value::FactorResult(m) => factor_children(m),
         #[cfg(feature = "greeners-imputation")]
         Value::MiceResult(r) => mice_children(r),
         #[cfg(feature = "greeners-glm")]
@@ -502,20 +492,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             ),
             "GlsarResult",
         ),
-        #[cfg(feature = "greeners-ols")]
-        Value::SurResult(m) => (
-            format!(
-                "SUR(eqs={}), sysR2={:.4}",
-                m.result.equations.len(),
-                m.result.system_r2
-            ),
-            "SurResult",
-        ),
-        #[cfg(feature = "greeners-ols")]
-        Value::ThreeSLSResult(m) => (
-            format!("3SLS(eqs={})", m.result.equations.len()),
-            "ThreeSLSResult",
-        ),
         #[cfg(feature = "greeners-glm")]
         Value::MNLogitResult(r) => (
             format!(
@@ -633,14 +609,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             "MSARResult",
         ),
         #[cfg(feature = "greeners-timeseries")]
-        Value::DFMResult(m) => (
-            format!(
-                "DFM(factors={}, series={}), n={}",
-                m.result.n_factors, m.result.n_vars, m.result.n_obs
-            ),
-            "DFMResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
         Value::MarkovResult(r) => (
             format!(
                 "MarkovSwitching(ar={}, regimes={}), n={}",
@@ -709,31 +677,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::LowessResult(r) => (
             format!("Lowess(n={}, frac={:.4})", r.n_obs, r.frac),
             "LowessResult",
-        ),
-        #[cfg(feature = "greeners-ols")]
-        Value::PenalizedResult(m) => (
-            format!(
-                "{}(n={}, alpha={:.4}), R2={:.4}",
-                capitalize(&m.kind),
-                m.n_obs,
-                m.alpha,
-                m.r_squared
-            ),
-            "PenalizedResult",
-        ),
-        Value::PcaResult(m) => (
-            format!(
-                "PCA(n={}, components={})",
-                m.result.n_obs, m.result.n_components
-            ),
-            "PcaResult",
-        ),
-        Value::FactorResult(m) => (
-            format!(
-                "Factor(n={}, factors={})",
-                m.result.n_obs, m.result.n_factors
-            ),
-            "FactorResult",
         ),
         #[cfg(feature = "greeners-imputation")]
         Value::MiceResult(r) => (
