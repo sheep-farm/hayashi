@@ -380,6 +380,26 @@ fn run() {
     run_repl();
 }
 
+fn register_first_party_plugins(interp: &mut Interpreter) {
+    let plugins: [(&str, Box<dyn hayashi_lang::plugin_api::Plugin>); 2] = [
+        (
+            "greeners",
+            Box::new(hay_greeners::GreenersPlugin::new())
+                as Box<dyn hayashi_lang::plugin_api::Plugin>,
+        ),
+        (
+            "frenchrs",
+            Box::new(hay_frenchrs::FrenchrsPlugin::new())
+                as Box<dyn hayashi_lang::plugin_api::Plugin>,
+        ),
+    ];
+    for (namespace, plugin) in plugins {
+        if let Err(error) = interp.register_plugin(namespace, plugin) {
+            eprintln!("warning: failed to register plugin '{namespace}': {error}");
+        }
+    }
+}
+
 fn run_script(path: &str, verbose: bool) {
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
@@ -390,6 +410,7 @@ fn run_script(path: &str, verbose: bool) {
     };
     let mut interp = Interpreter::new();
     interp.load_plugins();
+    register_first_party_plugins(&mut interp);
     let path = std::path::Path::new(path);
     if let Err(e) = lang::run_source_verbose(&src, &mut interp, verbose, Some(path)) {
         eprintln!("error: {e}");
@@ -405,6 +426,7 @@ fn run_stdin(verbose: bool) {
         .expect("failed to read stdin");
     let mut interp = Interpreter::new();
     interp.load_plugins();
+    register_first_party_plugins(&mut interp);
     if let Err(e) = lang::run_source_verbose(&src, &mut interp, verbose, None) {
         eprintln!("error: {e}");
         std::process::exit(1);
@@ -1021,6 +1043,7 @@ fn run_repl() {
 
     let mut interp = Interpreter::new();
     interp.load_plugins();
+    register_first_party_plugins(&mut interp);
 
     let vars: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let helper = HayHelper::new(vars.clone());

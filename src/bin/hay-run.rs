@@ -22,6 +22,19 @@ fn main() {
     }
 }
 
+fn register_first_party_plugins(interp: &mut hayashi_lang::Interpreter) {
+    if let Err(error) =
+        interp.register_plugin("greeners", Box::new(hay_greeners::GreenersPlugin::new()))
+    {
+        eprintln!("warning: failed to register plugin 'greeners': {error}");
+    }
+    if let Err(error) =
+        interp.register_plugin("frenchrs", Box::new(hay_frenchrs::FrenchrsPlugin::new()))
+    {
+        eprintln!("warning: failed to register plugin 'frenchrs': {error}");
+    }
+}
+
 fn run_file(path: &str) {
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
@@ -33,6 +46,7 @@ fn run_file(path: &str) {
 
     let mut interp = hayashi_lang::Interpreter::new();
     interp.load_plugins();
+    register_first_party_plugins(&mut interp);
 
     let p = std::path::Path::new(path);
     if let Err(e) = hayashi_lang::lang::run_source_with_path(&src, &mut interp, Some(p)) {
@@ -52,6 +66,7 @@ fn run_stdin() {
 
     let mut interp = hayashi_lang::Interpreter::new();
     interp.load_plugins();
+    register_first_party_plugins(&mut interp);
 
     if let Err(e) = hayashi_lang::lang::run_source(&src, &mut interp) {
         eprintln!("error: {e}");

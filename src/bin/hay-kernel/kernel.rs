@@ -234,6 +234,16 @@ impl HayashiKernel {
 fn interpreter_worker(rx: std::sync::mpsc::Receiver<ExecuteJob>) {
     let mut interp = Interpreter::new();
     interp.load_plugins();
+    if let Err(error) =
+        interp.register_plugin("greeners", Box::new(hay_greeners::GreenersPlugin::new()))
+    {
+        eprintln!("warning: failed to register plugin 'greeners': {error}");
+    }
+    if let Err(error) =
+        interp.register_plugin("frenchrs", Box::new(hay_frenchrs::FrenchrsPlugin::new()))
+    {
+        eprintln!("warning: failed to register plugin 'frenchrs': {error}");
+    }
 
     while let Ok(job) = rx.recv() {
         let result = execute_code(&mut interp, &job.code);

@@ -56,7 +56,9 @@ fn main() {
             "create" => {
                 next_session += 1;
                 let id = format!("s{next_session}");
-                sessions.insert(id.clone(), Session::new());
+                let mut session = Session::new();
+                register_first_party_plugins(&mut session);
+                sessions.insert(id.clone(), session);
                 Ok(json!({"session": id}))
             }
             "dispose" => {
@@ -222,6 +224,19 @@ fn main() {
         };
         let _ = writeln!(stdout, "{response}");
         let _ = stdout.flush();
+    }
+}
+
+fn register_first_party_plugins(session: &mut Session) {
+    if let Err(error) =
+        session.register_plugin("greeners", Box::new(hay_greeners::GreenersPlugin::new()))
+    {
+        eprintln!("warning: failed to register plugin 'greeners': {error}");
+    }
+    if let Err(error) =
+        session.register_plugin("frenchrs", Box::new(hay_frenchrs::FrenchrsPlugin::new()))
+    {
+        eprintln!("warning: failed to register plugin 'frenchrs': {error}");
     }
 }
 

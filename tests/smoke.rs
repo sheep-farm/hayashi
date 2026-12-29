@@ -2022,6 +2022,26 @@ fmb(ret ~ beta, df, time=year, nw=1)
     );
 }
 
+#[test]
+fn first_party_plugins_are_registered_in_cli() {
+    assert_ok_contains(
+        "first_party_plugins",
+        r#"
+let df = dataframe({
+  "y": [3.1, 4.9, 7.1, 8.9, 2.9, 5.1, 6.9, 9.1, 3.05, 4.95, 7.05, 8.95],
+  "x": [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0],
+  "t": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
+})
+let m = greeners::fmb(df, "y", ["x"], "t", 0)
+let w = frenchrs::markowitz_min_variance([[1.0, 0.0], [0.0, 4.0]])
+assert(abs(coef(m, "x") - 2.0) < 0.1, "greeners plugin namespace")
+assert(abs(w["weights"][0] - 0.8) < 1e-8, "frenchrs plugin namespace")
+print("first-party plugins ok")
+"#,
+        "first-party plugins ok",
+    );
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // DADOS — winsor, encode, tabgen, xtset
 // ══════════════════════════════════════════════════════════════════════════════

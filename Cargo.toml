@@ -57,6 +57,8 @@ calamine = "0.37"
 parquet = { version = "60", default-features = false, features = ["arrow", "snap", "zstd"] }
 arrow = { version = "60", default-features = false, features = ["csv", "json", "ffi"] }
 rust_xlsxwriter = "0.101"
+hay-frenchrs = { path = "crates/hay-frenchrs" }
+hay-greeners = { path = "crates/hay-greeners" }
 
 # Native-only dependencies (not available on wasm32-unknown-unknown)
 rustyline = { version = "14", optional = true }
@@ -85,10 +87,6 @@ getrandom_03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] 
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
 indexmap = { version = "2", features = ["serde"] }
-
-[dev-dependencies]
-hay-frenchrs = { path = "crates/hay-frenchrs" }
-hay-greeners = { path = "crates/hay-greeners" }
 
 [features]
 default = ["plotters", "wasm", "native", "full"]

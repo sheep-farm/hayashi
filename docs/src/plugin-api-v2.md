@@ -123,6 +123,13 @@ Arguments are `(table, y_col, x_cols, time_col [, nw_lags])`; the result is a
 generic `FamaMacBethResult` model with periods/observations/Newey-West lag fit
 metadata.
 
+## Bundled host plugins
+
+The bundled hosts (`hay`, `hay-run`, `hay-server`, `hay-kernel`) register
+`GreenersPlugin` under `greeners` and `FrenchrsPlugin` under `frenchrs` at
+startup. Embedding hosts using `Session::new()` / `Interpreter::new()` choose
+whether to call `register_plugin` themselves.
+
 ## Global builtin bindings
 
 A plugin may back a top-level Hayashi builtin through `Plugin::builtins`:

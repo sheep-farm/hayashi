@@ -60,6 +60,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   formula materialization and falls back to the legacy path when no plugin is
   registered or after the plugin is unregistered. `PluginModel.display`
   separates the full rendered model table from the short `summary`.
+- **Bundled first-party plugins in the hosts:** `hay`, `hay-run`,
+  `hay-server` and `hay-kernel` register `GreenersPlugin` and `FrenchrsPlugin`
+  in-process on startup, so `greeners::...`, `frenchrs::...` and the
+  plugin-backed `fmb(...)` builtin work without installing `.so` packages.
 
 ### Changed
 
