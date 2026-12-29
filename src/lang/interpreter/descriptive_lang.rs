@@ -1,6 +1,5 @@
 use super::helpers::*;
 #[allow(unused_imports)]
-use super::models::BinaryModel;
 use super::*;
 use crate::lang::dap::model_expansion;
 use std::sync::Arc;
@@ -89,7 +88,13 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
         .or_else(|| fit_float(&mv.fit, &["r2", "r_squared", "r_squared_overall"]));
     let adj_r2 = fit_float(&mv.fit, &["adj_r2", "adj_r_squared"]);
     let ll = fit_float(&mv.fit, &["log_lik", "log_likelihood"]);
-    let label = if mv.type_name == "OlsResult" {
+    let label = if mv.type_name == "BinaryResult" {
+        match mv.extras.get("kind") {
+            Some(Value::Str(kind)) if kind == "logit" => "Logit".to_string(),
+            Some(Value::Str(kind)) if kind == "probit" => "Probit".to_string(),
+            _ => "Binary".to_string(),
+        }
+    } else if mv.type_name == "OlsResult" {
         let suffix = match mv.extras.get("cov_type") {
             Some(Value::Str(cov)) => match cov.as_str() {
                 "HC1" => " (robust)",
@@ -1854,8 +1859,7 @@ impl Interpreter {
             if let Some(mv) = val.to_model_view() {
                 let skip = matches!(
                     mv.type_name.as_str(),
-                    "BinaryResult"
-                        | "OrderedResult"
+                    "OrderedResult"
                         | "TobitResult"
                         | "HeckmanResult"
                         | "PanelGlsResult"
@@ -1902,28 +1906,10 @@ impl Interpreter {
                 }
             }
             match val {
-                Value::Model(m) => {
-                    if let Some(bm) = m.as_any().downcast_ref::<BinaryModel>() {
-                        let label = if bm.kind == "logit" {
-                            "Logit"
-                        } else {
-                            "Probit"
-                        }
-                        .to_string();
-                        let n = bm.x.nrows();
-                        models.push(esttab_extract_std(
-                            &label,
-                            &bm.result.variable_names,
-                            &bm.result.params,
-                            &bm.result.std_errors,
-                            &bm.result.p_values,
-                            n,
-                        ));
-                    } else {
-                        return Err(HayashiError::Runtime(
-                            "esttab() does not support this model type".into(),
-                        ));
-                    }
+                Value::Model(_) => {
+                    return Err(HayashiError::Runtime(
+                        "esttab() does not support this model type".into(),
+                    ));
                 }
                 #[cfg(feature = "greeners-glm")]
                 Value::PoissonResult(r) => {

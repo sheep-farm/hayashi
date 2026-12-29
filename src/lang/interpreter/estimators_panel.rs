@@ -1,6 +1,5 @@
 use super::helpers::*;
 #[allow(unused_imports)]
-use super::models::BinaryModel;
 use super::*;
 use crate::lang::dap::model_expansion;
 use crate::lang::interpreter::ols_view::OlsView;

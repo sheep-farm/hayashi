@@ -145,6 +145,15 @@ impl Model for GenericModel {
 
     fn predict(&self, kind: &str, _newdata: Option<&greeners::DataFrame>) -> Result<Vec<f64>> {
         match kind {
+            "pr" | "prob" if self.view.type_name == "BinaryResult" => self
+                .fitted_values()
+                .map(|values| values.to_vec())
+                .ok_or_else(|| {
+                    HayashiError::Runtime(format!(
+                        "predict: kind '{kind}' needs fitted probabilities for {}",
+                        self.view.type_name
+                    ))
+                }),
             "xb" | "fitted" => {
                 if let Some(values) = self.fitted_values() {
                     return Ok(values.to_vec());

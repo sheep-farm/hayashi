@@ -24,9 +24,7 @@ use greeners::DataFrame;
 use greeners::FixedEffects;
 use greeners::Formula as GFormula;
 #[cfg(feature = "greeners-glm")]
-use greeners::Logit;
 #[cfg(feature = "greeners-glm")]
-use greeners::Probit;
 #[cfg(feature = "greeners-panel")]
 use greeners::RandomEffects;
 #[cfg(feature = "greeners-ols")]
@@ -73,6 +71,7 @@ macro_rules! emitln {
 // ── eval_call() split by category (see src/lang/interpreter/) ───────────────
 // Each submodule implements `impl Interpreter { fn eval_call_X(...) -> Result<Option<Value>> }`
 // Returns `Ok(None)` when `func` does not belong to the category, so the dispatcher can try the next.
+pub mod binary_view;
 mod builtins;
 mod data_manipulation;
 mod descriptive_lang;
@@ -99,7 +98,6 @@ pub use builtins::BUILTIN_NAMES;
 pub use env::Env;
 pub use model::Model;
 #[cfg(feature = "greeners-glm")]
-pub use models::BinaryModel;
 #[cfg(feature = "greeners-timeseries")]
 pub use models::DFMModel;
 pub use models::PcaModel;

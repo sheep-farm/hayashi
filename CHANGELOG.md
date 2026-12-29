@@ -103,6 +103,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   core fallback. Removed the `Value::IvResult` variant; `diagnostics()` and
   post-estimation consume `IvResult` through `ModelView`. Weak-IV, Sargan and
   endogeneity formula-based tests continue to use Greeners directly.
+- **Logit/probit plugin and generic binary model:** `greeners::logit`,
+  `greeners::probit`, `logit(...)` and `probit(...)` now run through
+  `GreenersPlugin` with named options `intercept`, `intercept_only` and
+  `terms`. Removed the `BinaryModel` wrapper; added `BinaryView` over
+  `ModelView` for margins, marginsplot, classification, ROC/AUC, Hosmer-Lemeshow
+  and linktest. Binary metadata (`kind`, `y`, design matrix, fitted
+  probabilities) travels through the neutral plugin model. Removed the unused
+  formula-name helper (`model_meta`).
 
 ### Changed
 

@@ -135,6 +135,19 @@ Arguments are `(table, y_col, x_cols, instrument_cols [, cov_type])`; named
 options accept `cov`/`cov_type`, `intercept`, `instr_intercept`, `cluster`,
 `cluster2` and `nw`/`nw_lags`.
 
+`greeners::logit` and `greeners::probit` expose binary MLE models
+(`BinaryResult`):
+
+```hayashi
+let m = greeners::logit(df, "y", ["x1", "x2"])
+coef(m, "x1")
+```
+
+Arguments are `(table, y_col, x_cols)`; named options accept `intercept`,
+`intercept_only` and `terms`. The model carries coefficients, `z`/p-values,
+`log_likelihood`, `pseudo_r2`, fitted probabilities, design matrix and the
+`kind`/`y` metadata used by margins and binary diagnostics.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -184,13 +197,15 @@ function while still owning language-level formula materialization. The host
 passes a neutral table plus column names; the plugin performs estimation.
 Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
-`GreenersPlugin` binds `fmb`, `ols` and `iv` in this way, so registering it
-makes `greeners::fmb(...)`, `fmb(...)`, `greeners::ols(...)`, `ols(...)`,
-`greeners::iv(...)` and `iv(...)` use the in-process plugin. Top-level `ols`
-and `iv` return generic plugin models directly; there are no core fallbacks,
-so embedding hosts that use `Session::new()`/`Interpreter::new()` must
-register `GreenersPlugin` to make those builtins available. Post-estimation
-and diagnostics consume the models through `ModelView`/`OlsView`.
+`GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit` and `probit` in this way,
+so registering it makes `greeners::fmb(...)`, `fmb(...)`,
+`greeners::ols(...)`, `ols(...)`, `greeners::iv(...)`, `iv(...)`,
+`greeners::logit(...)`, `logit(...)`, `greeners::probit(...)` and
+`probit(...)` use the in-process plugin. Top-level OLS, IV and binary builtins
+return generic plugin models directly; there are no core fallbacks, so
+embedding hosts that use `Session::new()`/`Interpreter::new()` must register
+`GreenersPlugin` to make those builtins available. Post-estimation and
+diagnostics consume the models through `ModelView`/`OlsView`/`BinaryView`.
 
 `PluginModel.design_matrix` carries X in term order for diagnostics and
 post-estimation (and is exposed as `ModelView.x` on the host). `OlsView`

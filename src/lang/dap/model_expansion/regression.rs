@@ -51,16 +51,6 @@ pub fn re_fit_dict(r: &greeners::panel::RandomEffectsResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-glm")]
-pub fn binary_fit_dict(r: &greeners::discrete::BinaryModelResult) -> Value {
-    fit_dict(&[
-        ("model_name", Value::Str(r.model_name.clone())),
-        ("pseudo_r2", Value::Float(r.pseudo_r2)),
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("iterations", Value::Int(r.iterations as i64)),
-        ("inference", Value::Str(format!("{:?}", r.inference_type))),
-    ])
-}
-#[cfg(feature = "greeners-ols")]
 pub fn quantile_fit_dict(r: &greeners::quantile::QuantileResult) -> Value {
     fit_dict(&[
         ("tau", Value::Float(r.tau)),

@@ -162,3 +162,28 @@ assert(abs(coef(direct, "const") - coef(m, "const")) < 1e-8, "direct plugin iv i
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_binary_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0,
+        0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0],
+  "x": [-2.0, -1.8, -1.6, -1.4, -1.2, -1.0, -0.8, -0.6, -0.4, -0.2,
+        0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8]
+})
+let ml = logit(y ~ x, df)
+assert(nrow(tidy(ml)) == 2, "global logit tidy rows")
+assert(glance(ml)["pseudo_r2"][0] > 0.0, "global logit pseudo r2")
+let direct_l = greeners::logit(df, "y", ["x"])
+assert(abs(coef(direct_l, "x") - coef(ml, "x")) < 1e-8, "direct logit matches global")
+let mp = probit(y ~ x, df)
+assert(nrow(tidy(mp)) == 2, "global probit tidy rows")
+let direct_p = greeners::probit(df, "y", ["x"])
+assert(abs(coef(direct_p, "x") - coef(mp, "x")) < 1e-8, "direct probit matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

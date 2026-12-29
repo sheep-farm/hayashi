@@ -5,7 +5,7 @@
 //! `greeners`; the host converts neutral values to Hayashi values.
 
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
-use greeners::{CovarianceType, DataFrame, Formula, IV, OLS};
+use greeners::{CovarianceType, DataFrame, Formula, Logit, Probit, IV, OLS};
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
@@ -53,6 +53,14 @@ impl Plugin for GreenersPlugin {
                 name: "iv",
                 function: "iv",
             },
+            PluginBuiltin {
+                name: "logit",
+                function: "logit",
+            },
+            PluginBuiltin {
+                name: "probit",
+                function: "probit",
+            },
         ]
     }
 
@@ -70,6 +78,8 @@ impl Plugin for GreenersPlugin {
             "ols" => handle_ols(args, options),
             "fmb" | "fama_macbeth" => handle_fmb(args, options),
             "iv" => handle_iv(args, options),
+            "logit" => handle_binary("logit", args, options),
+            "probit" => handle_binary("probit", args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -680,6 +690,133 @@ fn plugin_table_to_dataframe(table: &PluginTable) -> Result<DataFrame, PluginErr
     }
     DataFrame::from_columns(columns)
         .map_err(|error| PluginError::new(format!("DataFrame error: {error}")))
+}
+
+fn handle_binary(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["intercept", "terms", "intercept_only"])?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let intercept_only = parse_bool_option(options, "intercept_only", false)?;
+    let terms_option = string_list(options.get("terms"))?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: y column must be a string")))?;
+    let y_values = column_f64(table, y_name)?;
+    let requested = string_list(args.get(2))?.filter(|names| !names.is_empty());
+    let mut regressors = Vec::new();
+    let mut base_terms = Vec::new();
+    if !intercept_only {
+        if let Some(names) = requested {
+            if let Some(provided) = terms_option.as_ref() {
+                if provided.len() != names.len() {
+                    return Err(PluginError::new(format!(
+                        "{kind}: terms has {} names but there are {} regressor terms",
+                        provided.len(),
+                        names.len()
+                    )));
+                }
+            }
+            for (index, name) in names.iter().enumerate() {
+                let expanded = expand_regressor(table, name)?;
+                let multiple = expanded.len() > 1;
+                for (expanded_name, values) in expanded {
+                    let term_name = if multiple {
+                        expanded_name.clone()
+                    } else if let Some(provided) = terms_option.as_ref() {
+                        provided[index].clone()
+                    } else {
+                        expanded_name.clone()
+                    };
+                    regressors.push((expanded_name, values));
+                    base_terms.push(term_name);
+                }
+            }
+        } else {
+            for (name, values) in numeric_columns(table)? {
+                if name != y_name {
+                    regressors.push((name.clone(), values));
+                    base_terms.push(name);
+                }
+            }
+        }
+    }
+    if regressors.is_empty() && !intercept {
+        return Err(PluginError::new(format!(
+            "{kind}: no regressors and no intercept requested"
+        )));
+    }
+    let x = if regressors.is_empty() {
+        Array2::<f64>::ones((y_values.len(), 1))
+    } else {
+        build_design(intercept, &regressors).1
+    };
+    let display_terms: Vec<String> = if intercept {
+        std::iter::once("_cons".to_string())
+            .chain(base_terms)
+            .collect()
+    } else {
+        base_terms
+    };
+    let y = Array1::from_vec(y_values);
+    let result = if kind == "logit" {
+        Logit::fit_with_names(&y, &x, Some(display_terms.clone()))
+    } else {
+        Probit::fit_with_names(&y, &x, Some(display_terms.clone()))
+    }
+    .map_err(|error| PluginError::new(format!("{kind} failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "{}(k={}), pseudo-R2={:.4}",
+        result.model_name,
+        result.params.len(),
+        result.pseudo_r2
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x.ncols() {
+        terms.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let probabilities = result.predict_proba(&x);
+    let mut model = PluginModel::new("BinaryResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.fitted_values = Some(probabilities.to_vec());
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("pseudo_r2".into(), result.pseudo_r2);
+    model.fit.insert("n".into(), x.nrows() as f64);
+    model.fit.insert("n_obs".into(), x.nrows() as f64);
+    model
+        .extras
+        .insert("kind".into(), PluginValue::Text(kind.to_string()));
+    model
+        .extras
+        .insert("y".into(), PluginValue::float_array(y.to_vec()));
+    Ok(PluginValue::Model(model))
 }
 
 fn handle_iv(

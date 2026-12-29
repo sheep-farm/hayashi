@@ -3,8 +3,6 @@ use super::*;
 use crate::lang::dap::model_expansion;
 use std::sync::Arc;
 
-#[allow(unused_imports)]
-use super::models::BinaryModel;
 use crate::lang::interpreter::ols_view::OlsView;
 
 #[cfg(feature = "greeners-timeseries")]
@@ -79,42 +77,46 @@ impl Interpreter {
                     // ── Logit / Probit ────────────────────────────────────────
                     #[cfg(feature = "greeners-glm")]
                     Value::Model(m) => {
-                        let bm = m.as_any().downcast_ref::<BinaryModel>().ok_or_else(|| {
-                            HayashiError::Type("margins: expected binary model".into())
-                        })?;
+                        let bm =
+                            crate::lang::interpreter::binary_view::BinaryView::from_model_view(
+                                m.to_model_view(),
+                            )
+                            .ok_or_else(|| {
+                                HayashiError::Type("margins: expected binary model".into())
+                            })?;
                         let mut x_use = bm.x.clone();
                         for (var, val) in &at_vals {
-                            if let Some(idx) = bm.coef_names.iter().position(|n| n == var) {
+                            if let Some(idx) = bm.variable_names.iter().position(|n| n == var) {
                                 x_use = greeners::margins::Margins::with_at(&x_use, idx, *val);
                             }
                         }
-                        let vcov = Self::binary_mle_vcov(&bm.kind, &bm.result.params, &bm.y, &bm.x);
+                        let vcov = Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
                         let mut ame_result = if bm.kind == "logit" {
                             match &vcov {
                                 Some(v) => greeners::margins::Margins::ame_logit_with_vcov(
-                                    &bm.result.params,
+                                    &bm.params,
                                     &x_use,
-                                    &bm.coef_names,
+                                    &bm.variable_names,
                                     v,
                                 ),
                                 None => greeners::margins::Margins::ame_logit(
-                                    &bm.result.params,
+                                    &bm.params,
                                     &x_use,
-                                    &bm.coef_names,
+                                    &bm.variable_names,
                                 ),
                             }
                         } else {
                             match &vcov {
                                 Some(v) => greeners::margins::Margins::ame_probit_with_vcov(
-                                    &bm.result.params,
+                                    &bm.params,
                                     &x_use,
-                                    &bm.coef_names,
+                                    &bm.variable_names,
                                     v,
                                 ),
                                 None => greeners::margins::Margins::ame_probit(
-                                    &bm.result.params,
+                                    &bm.params,
                                     &x_use,
-                                    &bm.coef_names,
+                                    &bm.variable_names,
                                 ),
                             }
                         };
@@ -419,36 +421,40 @@ impl Interpreter {
                 match model {
                     #[cfg(feature = "greeners-glm")]
                     Value::Model(m) => {
-                        let bm = m.as_any().downcast_ref::<BinaryModel>().ok_or_else(|| {
-                            HayashiError::Type("margins: expected binary model".into())
-                        })?;
-                        let vcov = Self::binary_mle_vcov(&bm.kind, &bm.result.params, &bm.y, &bm.x);
+                        let bm =
+                            crate::lang::interpreter::binary_view::BinaryView::from_model_view(
+                                m.to_model_view(),
+                            )
+                            .ok_or_else(|| {
+                                HayashiError::Type("margins: expected binary model".into())
+                            })?;
+                        let vcov = Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
                         let ame = if bm.kind == "logit" {
                             match &vcov {
                                 Some(v) => greeners::margins::Margins::ame_logit_with_vcov(
-                                    &bm.result.params,
+                                    &bm.params,
                                     &bm.x,
-                                    &bm.coef_names,
+                                    &bm.variable_names,
                                     v,
                                 ),
                                 None => greeners::margins::Margins::ame_logit(
-                                    &bm.result.params,
+                                    &bm.params,
                                     &bm.x,
-                                    &bm.coef_names,
+                                    &bm.variable_names,
                                 ),
                             }
                         } else {
                             match &vcov {
                                 Some(v) => greeners::margins::Margins::ame_probit_with_vcov(
-                                    &bm.result.params,
+                                    &bm.params,
                                     &bm.x,
-                                    &bm.coef_names,
+                                    &bm.variable_names,
                                     v,
                                 ),
                                 None => greeners::margins::Margins::ame_probit(
-                                    &bm.result.params,
+                                    &bm.params,
                                     &bm.x,
-                                    &bm.coef_names,
+                                    &bm.variable_names,
                                 ),
                             }
                         };

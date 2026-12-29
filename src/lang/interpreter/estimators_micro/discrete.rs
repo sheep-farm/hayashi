@@ -3,6 +3,42 @@ use super::super::*;
 
 impl Interpreter {
     #[cfg(feature = "greeners-glm")]
+    fn binary_plugin(&mut self, kind: &str, args: &[Expr], opts: &[Opt]) -> Result<Value> {
+        let (formula_ast, df) = self.extract_binary_args_filtered_allow_no_intercept(args, opts)?;
+        let (df, g_formula, display_names) =
+            self.prepare_formula_allow_no_intercept(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin(kind, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{kind}: no plugin registered for builtin '{kind}' (register GreenersPlugin as 'greeners')"
+        )))
+    }
+
+    #[cfg(feature = "greeners-glm")]
     pub(super) fn logit(
         &mut self,
         _func: &str,
@@ -10,22 +46,7 @@ impl Interpreter {
         opts: &[Opt],
         _opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df) = self.extract_binary_args_filtered_allow_no_intercept(args, opts)?;
-        let (df, g_formula, _display) =
-            self.prepare_formula_allow_no_intercept(&formula_ast, &df)?;
-        let (y, x) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let result = Logit::from_formula(&g_formula, &df)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let coef_names = coef_names_from_formula(&formula_ast, &df, x.ncols());
-        Ok(Value::Model(Arc::new(BinaryModel {
-            result: Arc::new(result),
-            y,
-            x,
-            kind: "logit".into(),
-            coef_names,
-        })))
+        self.binary_plugin("logit", args, opts)
     }
 
     #[cfg(feature = "greeners-glm")]
@@ -36,22 +57,7 @@ impl Interpreter {
         opts: &[Opt],
         _opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df) = self.extract_binary_args_filtered_allow_no_intercept(args, opts)?;
-        let (df, g_formula, _display) =
-            self.prepare_formula_allow_no_intercept(&formula_ast, &df)?;
-        let (y, x) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let result = Probit::from_formula(&g_formula, &df)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let coef_names = coef_names_from_formula(&formula_ast, &df, x.ncols());
-        Ok(Value::Model(Arc::new(BinaryModel {
-            result: Arc::new(result),
-            y,
-            x,
-            kind: "probit".into(),
-            coef_names,
-        })))
+        self.binary_plugin("probit", args, opts)
     }
 
     #[cfg(all(feature = "greeners-glm", feature = "greeners-ols"))]

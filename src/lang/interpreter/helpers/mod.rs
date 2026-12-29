@@ -6,8 +6,6 @@ mod dataframe;
 pub(in crate::lang::interpreter) use dataframe::*;
 mod covariance;
 pub(in crate::lang::interpreter) use covariance::*;
-mod model_meta;
-pub(in crate::lang::interpreter) use model_meta::*;
 mod tabulation;
 pub(in crate::lang::interpreter) use tabulation::*;
 mod string_sort;

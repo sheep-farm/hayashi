@@ -1,6 +1,5 @@
 use super::super::helpers::*;
 #[allow(unused_imports)]
-use super::super::models::BinaryModel;
 use super::super::*;
 use crate::lang::dap::model_expansion;
 
@@ -487,25 +486,14 @@ impl Interpreter {
             return Err(self.rt_err("estat_classification(model) requires a logit/probit model"));
         }
         let v = self.eval_expr(&args[0])?;
-        let model = match &v {
-            #[cfg(feature = "greeners-glm")]
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<BinaryModel>()
-                .cloned()
-                .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?,
-            _ => {
-                return Err(
-                    self.rt_err("estat_classification: argument must be a logit/probit model")
-                )
-            }
-        };
+        let model = crate::lang::interpreter::binary_view::BinaryView::from_value(&v)
+            .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?;
         let threshold = match opt_map.get("threshold") {
             Some(Value::Float(v)) => *v,
             Some(Value::Int(v)) => *v as f64,
             _ => 0.5,
         };
-        let probs = model.result.predict_proba(&model.x);
+        let probs = model.probabilities();
         let y_slice: Vec<f64> = model.y.to_vec();
         let probs_slice: Vec<f64> = probs.to_vec();
         let result = BinaryDiagnostics::classification(&y_slice, &probs_slice, threshold)
@@ -537,16 +525,9 @@ impl Interpreter {
             return Err(self.rt_err("lroc(model) requires a logit/probit model"));
         }
         let v = self.eval_expr(&args[0])?;
-        let model = match &v {
-            #[cfg(feature = "greeners-glm")]
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<BinaryModel>()
-                .cloned()
-                .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?,
-            _ => return Err(self.rt_err("lroc: argument must be a logit/probit model")),
-        };
-        let probs = model.result.predict_proba(&model.x);
+        let model = crate::lang::interpreter::binary_view::BinaryView::from_value(&v)
+            .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?;
+        let probs = model.probabilities();
         let y_slice: Vec<f64> = model.y.to_vec();
         let probs_slice: Vec<f64> = probs.to_vec();
         let result = BinaryDiagnostics::roc(&y_slice, &probs_slice)
@@ -583,21 +564,14 @@ impl Interpreter {
             return Err(self.rt_err("estat_gof(model) requires a logit/probit model"));
         }
         let v = self.eval_expr(&args[0])?;
-        let model = match &v {
-            #[cfg(feature = "greeners-glm")]
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<BinaryModel>()
-                .cloned()
-                .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?,
-            _ => return Err(self.rt_err("estat_gof: argument must be a logit/probit model")),
-        };
+        let model = crate::lang::interpreter::binary_view::BinaryView::from_value(&v)
+            .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?;
         let n_groups = match opt_map.get("groups") {
             Some(Value::Int(v)) => *v as usize,
             Some(Value::Float(v)) => *v as usize,
             _ => 10,
         };
-        let probs = model.result.predict_proba(&model.x);
+        let probs = model.probabilities();
         let y_slice: Vec<f64> = model.y.to_vec();
         let probs_slice: Vec<f64> = probs.to_vec();
         let result = BinaryDiagnostics::hosmer_lemeshow(&y_slice, &probs_slice, n_groups)
@@ -633,16 +607,9 @@ impl Interpreter {
             return Err(self.rt_err("linktest(model) requires a logit/probit model"));
         }
         let v = self.eval_expr(&args[0])?;
-        let model = match &v {
-            #[cfg(feature = "greeners-glm")]
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<BinaryModel>()
-                .cloned()
-                .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?,
-            _ => return Err(self.rt_err("linktest: argument must be a logit/probit model")),
-        };
-        let result = BinaryDiagnostics::linktest(&model.y, &model.x, &model.result.params)
+        let model = crate::lang::interpreter::binary_view::BinaryView::from_value(&v)
+            .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?;
+        let result = BinaryDiagnostics::linktest(&model.y, &model.x, &model.params)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         print!("{result}");
         let mut map = HashMap::new();

@@ -1,9 +1,7 @@
-use crate::lang::error::{HayashiError, Result};
 use crate::lang::interpreter::model::Model;
 use crate::lang::interpreter::model_view::ModelView;
 use crate::lang::interpreter::value::Value;
-use greeners::DataFrame;
-use ndarray::{Array1, Array2};
+use ndarray::Array1;
 use std::sync::Arc;
 
 // ── Wrappers that preserve the X matrix for diagnostics and predict ─────────
@@ -53,23 +51,6 @@ impl std::fmt::Display for PenalizedModel {
             )?;
         }
         writeln!(f, "{:=^60}", "")
-    }
-}
-
-#[derive(Clone)]
-#[cfg(feature = "greeners-glm")]
-pub struct BinaryModel {
-    pub result: Arc<greeners::discrete::BinaryModelResult>,
-    pub y: Array1<f64>,
-    pub x: Array2<f64>,
-    pub kind: String,            // "logit" | "probit"
-    pub coef_names: Vec<String>, // coefficient names for margins
-}
-
-#[cfg(feature = "greeners-glm")]
-impl std::fmt::Display for BinaryModel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.result)
     }
 }
 
@@ -240,119 +221,6 @@ pub struct ThreeSLSModel {
 impl std::fmt::Display for ThreeSLSModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.result)
-    }
-}
-
-// ── Model trait implementation for OLS ──────────────────────────────────────
-
-// ── Model trait implementation for Binary (logit/probit) ─────────────────────
-
-#[cfg(feature = "greeners-glm")]
-impl Model for BinaryModel {
-    fn type_name(&self) -> &str {
-        "BinaryResult"
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn summary(&self) -> String {
-        let r = &self.result;
-        format!(
-            "{}(k={}), pseudo-R2={:.4}",
-            r.model_name,
-            r.params.len(),
-            r.pseudo_r2
-        )
-    }
-
-    fn to_model_view(&self) -> ModelView {
-        let r = &self.result;
-        let mut fit = std::collections::HashMap::new();
-        fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-        fit.insert("pseudo_r2".into(), Value::Float(r.pseudo_r2));
-
-        let mut extras = std::collections::HashMap::new();
-        extras.insert("kind".into(), Value::Str(self.kind.clone()));
-
-        ModelView {
-            type_name: "BinaryResult".into(),
-            summary: self.summary(),
-            variable_names: self.coef_names.clone(),
-            params: r.params.clone(),
-            std_errors: r.std_errors.clone(),
-            test_values: r.z_values.clone(),
-            p_values: r.p_values.clone(),
-            conf_lower: None,
-            conf_upper: None,
-            fit,
-            residuals: None,
-            fitted_values: Some(self.result.predict_proba(&self.x)),
-            x: Some(self.x.clone()),
-            extras,
-        }
-    }
-
-    fn predict(&self, kind: &str, _newdata: Option<&DataFrame>) -> Result<Vec<f64>> {
-        match kind {
-            "pr" | "xb" | "fitted" => Ok(self.result.predict_proba(&self.x).to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict logit/probit: kind '{k}' unknown — use: pr"
-            ))),
-        }
-    }
-
-    fn residuals(&self) -> Option<Array1<f64>> {
-        None
-    }
-
-    fn fitted_values(&self) -> Option<Array1<f64>> {
-        Some(self.result.predict_proba(&self.x))
-    }
-
-    fn field(&self, name: &str) -> Result<Value> {
-        let r = &self.result;
-        match name {
-            "summary" => Ok(Value::Str(format!("{}", r))),
-            "kind" => Ok(Value::Str(self.kind.clone())),
-            "n" | "n_obs" => Ok(Value::Int(self.y.len() as i64)),
-            "pseudo_r2" => Ok(Value::Float(r.pseudo_r2)),
-            "log_lik" | "log_likelihood" => Ok(Value::Float(r.log_likelihood)),
-            "params" | "coef" | "coefficients" => Ok(Value::List(Arc::new(
-                r.params.iter().map(|&v| Value::Float(v)).collect(),
-            ))),
-            "std_errors" | "se" => Ok(Value::List(Arc::new(
-                r.std_errors.iter().map(|&v| Value::Float(v)).collect(),
-            ))),
-            "z_values" | "z" => Ok(Value::List(Arc::new(
-                r.z_values.iter().map(|&v| Value::Float(v)).collect(),
-            ))),
-            "p_values" | "p" => Ok(Value::List(Arc::new(
-                r.p_values.iter().map(|&v| Value::Float(v)).collect(),
-            ))),
-            "variable_names" => {
-                let lst: Vec<Value> = self.coef_names.iter().cloned().map(Value::Str).collect();
-                Ok(Value::List(Arc::new(lst)))
-            }
-            _ => Err(HayashiError::Runtime(format!(
-                "Binary result has no field '{name}'"
-            ))),
-        }
-    }
-
-    fn to_json(&self) -> serde_json::Value {
-        let r = &self.result;
-        serde_json::json!({
-            "__model_type__": self.kind.as_str(),
-            "variable": self.coef_names.clone(),
-            "coef": r.params.to_vec(),
-            "std_err": r.std_errors.to_vec(),
-            "z": r.z_values.to_vec(),
-            "p_value": r.p_values.to_vec(),
-            "pseudo_r2": r.pseudo_r2,
-            "log_lik": r.log_likelihood,
-        })
     }
 }
 
