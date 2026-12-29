@@ -28,6 +28,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **List ordering builtins:** `order(list [, descending=true])` and its alias
   `argsort(list)` return stable sorting indices for lists and Series. Supports
   `descending`/`decreasing`/`desc` options.
+- **First-party in-process plugin (`crates/hay-frenchrs`):** `FrenchrsPlugin`
+  implements `hay-plugin-api` v2 without depending on Hayashi internals. It
+  exposes CAPM (generic model), Markowitz min-variance/max-Sharpe/target-return/
+  efficient frontier, cardinality pruning, portfolio risk metrics and risk
+  contributions through neutral values/Arrow tables. Integration tests in
+  `tests/hay_frenchrs_plugin.rs` register the plugin and exercise the full
+  Hayashi → plugin → Frenchrs path without native `.so`/JSON marshalling.
 
 ### Changed
 

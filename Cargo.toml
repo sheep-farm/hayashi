@@ -86,6 +86,9 @@ wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
 indexmap = { version = "2", features = ["serde"] }
 
+[dev-dependencies]
+hay-frenchrs = { path = "crates/hay-frenchrs" }
+
 [features]
 default = ["plotters", "wasm", "native", "full"]
 

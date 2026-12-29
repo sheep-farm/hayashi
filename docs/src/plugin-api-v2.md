@@ -69,6 +69,29 @@ Hayashi through `Session` can call `Session::register_plugin`; metadata is
 available through `Interpreter::plugin_metadata`, and version mismatches are
 rejected at registration.
 
+## First-party reference: Frenchrs
+
+`crates/hay-frenchrs` is the first in-process first-party plugin. It depends
+only on `hay-plugin-api` and `frenchrs` (0.2.0) and exposes:
+
+- `capm`;
+- `markowitz_min_variance`, `markowitz_max_sharpe`,
+  `markowitz_target_return`, `markowitz_efficient_frontier` / `markowitz_frontier`;
+- `markowitz_prune_cardinality`;
+- `portfolio_risk` and `portfolio_risk_contributions`.
+
+It returns generic `PluginModel` for CAPM (usable with `coef`, `se`, `tidy`,
+`glance`) and neutral dict/Arrow tables for portfolio results. The host
+registers it with:
+
+```rust
+use hayashi_lang::Interpreter;
+use hay_frenchrs::FrenchrsPlugin;
+
+let mut interp = Interpreter::new();
+interp.register_plugin("frenchrs", Box::new(FrenchrsPlugin::new()))?;
+```
+
 ## Design rules
 
 - Plugin crates depend on `hay-plugin-api`, not on `hayashi-lang`.
