@@ -515,20 +515,20 @@ impl Interpreter {
                 ))
             }
         };
-        let y_vec = ndarray::Array1::from(get_col_f64(&df, &y_name)?);
-        let k = match opt_map.get("k") {
-            Some(Value::Int(v)) => (*v as usize).max(2),
-            Some(Value::Float(v)) => (*v as usize).max(2),
-            _ => 2,
-        };
-        let p = match opt_map.get("p") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-        let result = greeners::MarkovSwitching::fit(&y_vec, k, p)
-            .map_err(|e| self.rt_err(format!("markov: {e}")))?;
-        Ok(Value::MarkovResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        for key in ["k", "p"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(y_name)];
+        if let Some(value) = self.call_builtin_plugin("markov", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "markov: no plugin registered for builtin 'markov' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-glm")]

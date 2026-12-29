@@ -198,6 +198,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::DecompResult`, `Value::MstlResult` and `Value::UCResult`; residual/
   fitted series and decomposition/state components travel as model fields and
   extras, and prediction supports the same component kinds via generic guards.
+- **Regime/VARMA/state-space plugins:** `markov`, `msauto`, `varma` and
+  `locallevel` now run through `GreenersPlugin`. Removed `Value::MarkovResult`,
+  `Value::MSARResult`, `Value::VarmaResult` and `Value::LocalLevelResult`;
+  transition/probability matrices and filtered/smoothed states travel as
+  model tables/extras, and regime prediction reads the extra probability
+  columns.
 
 ### Changed
 

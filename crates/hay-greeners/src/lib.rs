@@ -229,6 +229,22 @@ impl Plugin for GreenersPlugin {
                 name: "ucm",
                 function: "ucm",
             },
+            PluginBuiltin {
+                name: "markov",
+                function: "markov",
+            },
+            PluginBuiltin {
+                name: "msauto",
+                function: "msauto",
+            },
+            PluginBuiltin {
+                name: "varma",
+                function: "varma",
+            },
+            PluginBuiltin {
+                name: "locallevel",
+                function: "locallevel",
+            },
         ]
     }
 
@@ -289,6 +305,10 @@ impl Plugin for GreenersPlugin {
             "stl" => handle_decompose("stl", args, options),
             "mstl" => handle_mstl(args, options),
             "ucm" => handle_ucm(args, options),
+            "markov" => handle_markov(args, options),
+            "msauto" => handle_msauto(args, options),
+            "varma" => handle_varma(args, options),
+            "locallevel" => handle_locallevel(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -3270,6 +3290,376 @@ fn handle_ucm(
         "variance_coefficients".into(),
         PluginValue::Table(variance_table),
     );
+    Ok(PluginValue::Model(model))
+}
+
+fn matrix_table(matrix: &Array2<f64>, names: &[String]) -> Result<PluginTable, PluginError> {
+    let mut columns = Vec::with_capacity(matrix.ncols());
+    for col in 0..matrix.ncols() {
+        let array: ArrayRef = Arc::new(Float64Array::from(matrix.column(col).to_vec()));
+        columns.push((
+            names
+                .get(col)
+                .cloned()
+                .unwrap_or_else(|| format!("col{col}")),
+            array,
+        ));
+    }
+    PluginTable::try_new(columns)
+}
+
+fn handle_markov(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["k", "p"])?;
+    let k = match options.get("k") {
+        Some(PluginValue::Int(v)) => (*v as usize).max(2),
+        Some(PluginValue::Float(v)) => (*v as usize).max(2),
+        Some(PluginValue::Nil) | None => 2,
+        Some(_) => return Err(PluginError::new("markov: k must be integer")),
+    };
+    let p = match options.get("p") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new("markov: p must be integer")),
+    };
+    let (y, _) = series_arg(args, 1, "markov")?;
+    let result = greeners::MarkovSwitching::fit(&y, k, p)
+        .map_err(|error| PluginError::new(format!("markov failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Markov Switching(regimes={}, ar={}, n={})",
+        result.n_regimes, result.ar_order, result.n_obs
+    );
+    let mut params = Vec::new();
+    let mut names = Vec::new();
+    for (i, rp) in result.regime_params.iter().enumerate() {
+        for (j, &v) in rp.iter().enumerate() {
+            params.push(v);
+            names.push(format!("regime{}_x{}", i + 1, j));
+        }
+    }
+    let n = params.len();
+    let mut model = PluginModel::new("MarkovSwitchingResult", summary)
+        .with_coefficients(names, params, vec![0.0; n], vec![0.0; n], vec![1.0; n])
+        .with_display(display);
+    for (key, value) in [
+        ("log_lik", result.log_likelihood),
+        ("log_likelihood", result.log_likelihood),
+        ("aic", result.aic),
+        ("bic", result.bic),
+        ("n", result.n_obs as f64),
+        ("n_obs", result.n_obs as f64),
+        ("n_regimes", result.n_regimes as f64),
+        ("ar_order", result.ar_order as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    let regime_names: Vec<String> = (0..result.n_regimes)
+        .map(|i| format!("regime_{i}"))
+        .collect();
+    for (j, regime_params) in result.regime_params.iter().enumerate() {
+        let ar_names: Vec<String> = (0..result.ar_order)
+            .map(|l| format!("AR.L{}", l + 1))
+            .collect();
+        let coef = coef_table(
+            &ar_names,
+            regime_params.as_slice().unwrap_or(&[]),
+            &vec![0.0; regime_params.len()],
+            &vec![0.0; regime_params.len()],
+            &vec![0.0; regime_params.len()],
+        )?;
+        let mut map = BTreeMap::new();
+        map.insert("coefficients".into(), PluginValue::Table(coef));
+        map.insert(
+            "variance".into(),
+            PluginValue::Float(result.regime_variances[j]),
+        );
+        model
+            .extras
+            .insert(format!("regime_{j}"), PluginValue::Dict(map));
+    }
+    model.extras.insert(
+        "transition_matrix".into(),
+        PluginValue::Table(matrix_table(&result.transition_matrix, &regime_names)?),
+    );
+    model.extras.insert(
+        "smoothed_probs".into(),
+        PluginValue::Table(matrix_table(&result.smoothed_probs, &regime_names)?),
+    );
+    model.extras.insert(
+        "filtered_probs".into(),
+        PluginValue::Table(matrix_table(&result.filtered_probs, &regime_names)?),
+    );
+    for (j, name) in regime_names.iter().enumerate() {
+        model.extras.insert(
+            format!("smoothed_{name}"),
+            PluginValue::float_array(result.smoothed_probs.column(j).to_vec()),
+        );
+    }
+    model.extras.insert(
+        "n_regimes".into(),
+        PluginValue::Int(result.n_regimes as i64),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_msauto(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["k", "p"])?;
+    let k = match options.get("k") {
+        Some(PluginValue::Int(v)) if *v >= 2 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 2.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 2,
+        Some(_) => return Err(PluginError::new("msauto: k must be integer >= 2")),
+    };
+    let p = match options.get("p") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new("msauto: p must be integer")),
+    };
+    let (y, _) = series_arg(args, 1, "msauto")?;
+    let result = greeners::markov_autoreg::MarkovAutoregression::fit(&y, k, p)
+        .map_err(|error| PluginError::new(format!("msauto failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "MSAR(regimes={}, ar={}, n={})",
+        result.k_regimes, result.ar_order, result.n_obs
+    );
+    let mut params = Vec::new();
+    let mut names = Vec::new();
+    for i in 0..result.k_regimes {
+        params.push(result.regime_means[i]);
+        names.push(format!("regime{}_intercept", i + 1));
+        for p_idx in 0..result.ar_order {
+            params.push(result.ar_params[[i, p_idx]]);
+            names.push(format!("regime{}_ar{}", i + 1, p_idx + 1));
+        }
+        params.push(result.regime_sigmas[i]);
+        names.push(format!("regime{}_sigma", i + 1));
+    }
+    let n = params.len();
+    let mut model = PluginModel::new("MSARResult", summary)
+        .with_coefficients(names, params, vec![0.0; n], vec![0.0; n], vec![1.0; n])
+        .with_display(display);
+    for (key, value) in [
+        ("log_lik", result.log_likelihood),
+        ("log_likelihood", result.log_likelihood),
+        ("aic", result.aic),
+        ("bic", result.bic),
+        ("n", result.n_obs as f64),
+        ("n_obs", result.n_obs as f64),
+        ("k_regimes", result.k_regimes as f64),
+        ("n_regimes", result.k_regimes as f64),
+        ("ar_order", result.ar_order as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    let regime_names: Vec<String> = (0..result.k_regimes)
+        .map(|i| format!("regime_{i}"))
+        .collect();
+    for j in 0..result.k_regimes {
+        let ar_names: Vec<String> = (0..result.ar_order)
+            .map(|l| format!("AR.L{}", l + 1))
+            .collect();
+        let ar_values = result.ar_params.row(j).to_vec();
+        let coef = coef_table(
+            &ar_names,
+            &ar_values,
+            &vec![0.0; ar_values.len()],
+            &vec![0.0; ar_values.len()],
+            &vec![0.0; ar_values.len()],
+        )?;
+        let mut map = BTreeMap::new();
+        map.insert("mean".into(), PluginValue::Float(result.regime_means[j]));
+        map.insert("sigma".into(), PluginValue::Float(result.regime_sigmas[j]));
+        map.insert("ar_coefficients".into(), PluginValue::Table(coef));
+        model
+            .extras
+            .insert(format!("regime_{j}"), PluginValue::Dict(map));
+    }
+    model.extras.insert(
+        "transition_matrix".into(),
+        PluginValue::Table(matrix_table(&result.transition_matrix, &regime_names)?),
+    );
+    model.extras.insert(
+        "smoothed_probs".into(),
+        PluginValue::Table(matrix_table(&result.smoothed_probs, &regime_names)?),
+    );
+    model.extras.insert(
+        "filtered_probs".into(),
+        PluginValue::Table(matrix_table(&result.filtered_probs, &regime_names)?),
+    );
+    for (j, name) in regime_names.iter().enumerate() {
+        model.extras.insert(
+            format!("smoothed_{name}"),
+            PluginValue::float_array(result.smoothed_probs.column(j).to_vec()),
+        );
+    }
+    model.extras.insert(
+        "k_regimes".into(),
+        PluginValue::Int(result.k_regimes as i64),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_varma(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["p", "q"])?;
+    let p = match options.get("p") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new("varma: p must be integer")),
+    };
+    let q = match options.get("q") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new("varma: q must be integer")),
+    };
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "varma: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_names = string_list(args.get(1))?.unwrap_or_default();
+    if var_names.is_empty() {
+        return Err(PluginError::new("varma: at least one series is required"));
+    }
+    let n = table.num_rows();
+    let k = var_names.len();
+    let mut data = Array2::<f64>::zeros((n, k));
+    for (j, name) in var_names.iter().enumerate() {
+        let values = column_f64(table, name)?;
+        if values.len() != n {
+            return Err(PluginError::new(format!(
+                "varma: column '{name}' length mismatch"
+            )));
+        }
+        data.column_mut(j).assign(&Array1::from(values));
+    }
+    let result = greeners::VARMA::fit(&data, p, q)
+        .map_err(|error| PluginError::new(format!("varma failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "VARMA(vars={}, p={}, q={}, n={})",
+        result.n_vars, result.p_lags, result.q_lags, result.n_obs
+    );
+    let n_ar = result.ar_params.len();
+    let n_ma = result.ma_params.len();
+    let n_exog = result.exog_params.as_ref().map(|x| x.len()).unwrap_or(0);
+    let mut names = Vec::with_capacity(n_ar + n_ma + n_exog);
+    names.extend((0..n_ar).map(|i| format!("ar{i}")));
+    names.extend((0..n_ma).map(|i| format!("ma{i}")));
+    names.extend((0..n_exog).map(|i| format!("exog{i}")));
+    let mut params = Vec::with_capacity(n_ar + n_ma + n_exog);
+    params.extend(result.ar_params.iter());
+    params.extend(result.ma_params.iter());
+    if let Some(ex) = result.exog_params.as_ref() {
+        params.extend(ex.iter());
+    }
+    let n_params = params.len();
+    let mut model = PluginModel::new("VarmaResult", summary)
+        .with_coefficients(
+            names,
+            params,
+            vec![0.0; n_params],
+            vec![0.0; n_params],
+            vec![1.0; n_params],
+        )
+        .with_display(display);
+    for (key, value) in [
+        ("aic", result.aic),
+        ("bic", result.bic),
+        ("p_lags", result.p_lags as f64),
+        ("q_lags", result.q_lags as f64),
+        ("n_vars", result.n_vars as f64),
+        ("n_exog", result.n_exog as f64),
+        ("n", result.n_obs as f64),
+        ("n_obs", result.n_obs as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    let col_names: Vec<String> = (0..result.n_vars).map(|i| format!("var{i}")).collect();
+    let ar_names: Vec<String> = (0..result.ar_params.ncols())
+        .map(|i| format!("col{i}"))
+        .collect();
+    let ma_names: Vec<String> = (0..result.ma_params.ncols())
+        .map(|i| format!("col{i}"))
+        .collect();
+    model.extras.insert(
+        "ar_params".into(),
+        PluginValue::Table(matrix_table(&result.ar_params, &ar_names)?),
+    );
+    model.extras.insert(
+        "ma_params".into(),
+        PluginValue::Table(matrix_table(&result.ma_params, &ma_names)?),
+    );
+    if let Some(exog) = &result.exog_params {
+        let exog_names: Vec<String> = (0..exog.ncols()).map(|i| format!("x{i}")).collect();
+        model.extras.insert(
+            "exog_params".into(),
+            PluginValue::Table(matrix_table(exog, &exog_names)?),
+        );
+    }
+    model.extras.insert(
+        "sigma_u".into(),
+        PluginValue::Table(matrix_table(&result.sigma_u, &col_names)?),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_locallevel(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let (y, _) = series_arg(args, 1, "locallevel")?;
+    let result = greeners::statespace::LocalLevel::fit(y.as_slice().unwrap_or(&[]))
+        .map_err(|error| PluginError::new(format!("locallevel failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "LocalLevel(n={}, sigma_obs={:.4}, sigma_state={:.4})",
+        result.n_obs, result.sigma_obs, result.sigma_state
+    );
+    let mut model = PluginModel::new("LocalLevelResult", summary).with_display(display);
+    for (key, value) in [
+        ("sigma_obs", result.sigma_obs),
+        ("sigma_state", result.sigma_state),
+        ("log_lik", result.log_likelihood),
+        ("log_likelihood", result.log_likelihood),
+        ("n", result.n_obs as f64),
+        ("n_obs", result.n_obs as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    let filtered: Vec<f64> = result
+        .filtered_states
+        .iter()
+        .map(|state| state.first().copied().unwrap_or(f64::NAN))
+        .collect();
+    let smoothed: Vec<f64> = result
+        .smoothed_states
+        .iter()
+        .map(|state| state.first().copied().unwrap_or(f64::NAN))
+        .collect();
+    model
+        .extras
+        .insert("filtered".into(), PluginValue::float_array(filtered));
+    model
+        .extras
+        .insert("smoothed".into(), PluginValue::float_array(smoothed));
     Ok(PluginValue::Model(model))
 }
 

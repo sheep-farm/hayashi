@@ -269,6 +269,13 @@ as model extras; prediction reads them for `fitted`/`residuals`/`trend`/
 `seasonal`/`level`/`seasonalN` kinds, and tidy/glance/esttab labels preserve
 `AutoReg`, `ARDL`, `ETS`, `Decomp`, `MSTL` and `UCM` behavior.
 
+`greeners::markov` (`markov`), `greeners::msauto` (`msauto`),
+`greeners::varma` (`varma`) and `greeners::locallevel` (used by `kalman`
+`model="ll"`) expose regime-switching and VARMA/state-space models. Transition/
+probability matrices and regime parameters travel as tables/dicts; prediction
+reads regime probabilities from extras (`regime`, `regimeN`), while VARMA
+remains print/diagnostic-only.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -333,7 +340,8 @@ references in core code.
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
 `betareg`, `glsar`, `tobit`, `heckman`, `mixed`, `be`, `pcse`, `xtgls`,
 `feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit`, `gmm`, `autoreg`, `ardl`, `ets`, `decompose`,
-`stl`, `mstl` and `ucm` in this way, so registering it makes the corresponding
+`stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma` and `locallevel` in this
+way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

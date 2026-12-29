@@ -72,19 +72,11 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         #[cfg(feature = "greeners-timeseries")]
         Value::GarchResult(r) => garch_children(r),
         #[cfg(feature = "greeners-timeseries")]
-        Value::LocalLevelResult(r) => local_level_children(r),
-        #[cfg(feature = "greeners-timeseries")]
         Value::VarResult(r) => var_children(r),
         #[cfg(feature = "greeners-timeseries")]
         Value::VecmResult(r) => vecm_children(r),
         #[cfg(feature = "greeners-timeseries")]
-        Value::VarmaResult(r) => varma_children(r),
-        #[cfg(feature = "greeners-timeseries")]
         Value::SVarResult(r) => svar_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::MSARResult(r) => msar_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::MarkovResult(r) => markov_children(r),
         #[cfg(feature = "greeners-causal")]
         Value::RdResult(r) => rd_children(r),
         #[cfg(feature = "greeners-causal")]
@@ -203,14 +195,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             "GarchResult",
         ),
         #[cfg(feature = "greeners-timeseries")]
-        Value::LocalLevelResult(r) => (
-            format!(
-                "LocalLevel(n={}, sigma_obs={:.4}, sigma_state={:.4})",
-                r.n_obs, r.sigma_obs, r.sigma_state
-            ),
-            "LocalLevelResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
         Value::VarResult(r) => (
             format!(
                 "VAR(lags={}, k={}), n={}, AIC={:.4}",
@@ -224,36 +208,12 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             "VecmResult",
         ),
         #[cfg(feature = "greeners-timeseries")]
-        Value::VarmaResult(r) => (
-            format!(
-                "VARMA({},{}), k={}, n={}",
-                r.p_lags, r.q_lags, r.n_vars, r.n_obs
-            ),
-            "VarmaResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
         Value::SVarResult(r) => (
             format!(
                 "SVAR(k={}, lags={}), id={}",
                 r.var_result.n_vars, r.var_result.lags, r.identification
             ),
             "SVarResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::MSARResult(r) => (
-            format!(
-                "MSAR(ar={}, regimes={}), n={}",
-                r.ar_order, r.k_regimes, r.n_obs
-            ),
-            "MSARResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::MarkovResult(r) => (
-            format!(
-                "MarkovSwitching(ar={}, regimes={}), n={}",
-                r.ar_order, r.n_regimes, r.n_obs
-            ),
-            "MarkovResult",
         ),
         #[cfg(feature = "greeners-causal")]
         Value::RdResult(r) => (

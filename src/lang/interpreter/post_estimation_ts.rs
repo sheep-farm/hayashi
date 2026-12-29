@@ -821,10 +821,17 @@ impl Interpreter {
 
                 let ss_result = match model_kind.as_str() {
                     "ll" | "local_level" => {
-                        // Local-level model: fit variances by MLE and return a result object.
-                        let result = greeners::statespace::LocalLevel::fit(&y_vec)
-                            .map_err(|e| self.rt_err(format!("kalman (ll): {e}")))?;
-                        return Ok(Some(Value::LocalLevelResult(Arc::new(result))));
+                        let plugin_args =
+                            vec![Value::DataFrame(df.clone()), Value::Str(var_name.clone())];
+                        if let Some(value) =
+                            self.call_builtin_plugin("locallevel", plugin_args, HashMap::new())?
+                        {
+                            return Ok(Some(value));
+                        }
+                        return Err(HayashiError::Runtime(
+                            "kalman (ll): no plugin registered for builtin 'locallevel' (register GreenersPlugin as 'greeners')"
+                                .into(),
+                        ));
                     }
                     "llt" | "local_linear_trend" => {
                         // States: [level, slope]

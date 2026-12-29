@@ -1947,6 +1947,8 @@ impl Interpreter {
                         | "SynthResult"
                         | "PsmResult"
                         | "VarmaResult"
+                        | "MarkovSwitchingResult"
+                        | "LocalLevelResult"
                         | "DecompResult"
                         | "MstlResult"
                         | "UCResult"
@@ -1999,6 +2001,18 @@ impl Interpreter {
                         "EtsResult" => {
                             "esttab() does not support ETS (smoothing parameters) — use print()"
                         }
+                        "VarmaResult" => {
+                            "esttab() does not support VARMA (state-space parameters) — use print()"
+                        }
+                        "MSARResult" => {
+                            "esttab() does not support Markov-AR (regime parameters) — use print()"
+                        }
+                        "MarkovSwitchingResult" => {
+                            "esttab() does not support Markov Switching — use print() to see regime parameters"
+                        }
+                        "LocalLevelResult" => {
+                            "esttab() does not support Kalman local-level models — use print()"
+                        }
                         _ => "esttab() does not support this model type",
                     };
                     return Err(HayashiError::Runtime(message.into()));
@@ -2019,12 +2033,6 @@ impl Interpreter {
                         "esttab() does not support lowess — use predict to extract smoothed values"
                             .into(),
                     ));
-                }
-                #[cfg(feature = "greeners-timeseries")]
-                Value::MarkovResult(_) => {
-                    return Err(HayashiError::Runtime(
-                    "esttab() does not support Markov Switching — use print() to see regime parameters".into()
-                ));
                 }
                 #[cfg(feature = "greeners-ols")]
                 Value::RollingResult(_) | Value::RecursiveLSResult(_) => {
@@ -2052,13 +2060,6 @@ impl Interpreter {
                     "esttab() does not support causal estimators (rd, psm, synth) — use print()".into()
                 ));
                 }
-                #[cfg(feature = "greeners-timeseries")]
-                Value::VarmaResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support VARMA (matrix coefficients) — use print()"
-                            .into(),
-                    ));
-                }
                 #[cfg(feature = "greeners-glm")]
                 Value::GamResult(_) => {
                     return Err(HayashiError::Runtime(
@@ -2070,13 +2071,6 @@ impl Interpreter {
                     return Err(HayashiError::Runtime(
                     "esttab() does not support MICE (multiple datasets) — estimate model in each dataset and use Rubin's rules".into()
                 ));
-                }
-                #[cfg(feature = "greeners-timeseries")]
-                Value::MSARResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support Markov-AR (regime parameters) — use print()"
-                            .into(),
-                    ));
                 }
                 #[cfg(feature = "greeners-timeseries")]
                 Value::SVarResult(_) => {

@@ -682,6 +682,16 @@ impl Interpreter {
                     "fixed effects absorbed — unconditional prediction not available; use β̂ coefficients for odds ratios or marginal effects",
                 )
             }
+            (Value::Model(m), k) if m.type_name() == "MarkovSwitchingResult" => {
+                Self::predict_markov_generic(&m.to_model_view(), k)
+            }
+            (Value::Model(m), k) if m.type_name() == "MSARResult" => {
+                Self::predict_msar_generic(&m.to_model_view(), k)
+            }
+            (Value::Model(m), _) if m.type_name() == "VarmaResult" => Self::unsupported_predict(
+                "varma",
+                "multivariate prediction not supported as a column — use print() for diagnostics",
+            ),
             (Value::Model(m), k) if m.type_name() == "EtsResult" => {
                 Self::predict_ets_generic(&m.to_model_view(), k)
             }
@@ -703,13 +713,6 @@ impl Interpreter {
             (Value::RecursiveLSResult(r), k) => self.predict_recursive_ls_vals(r, k),
             (Value::LowessResult(r), k) => self.predict_lowess_vals(r, k),
 
-            #[cfg(feature = "greeners-timeseries")]
-            (Value::MarkovResult(r), k) => self.predict_markov_vals(r, k),
-            #[cfg(feature = "greeners-timeseries")]
-            (Value::VarmaResult(_), _) => Self::unsupported_predict(
-                "varma",
-                "multivariate prediction not supported as a column — use print() for diagnostics",
-            ),
             #[cfg(feature = "greeners-glm")]
             (Value::GamResult(_), _) => Self::unsupported_predict(
                 "gam",
@@ -726,8 +729,6 @@ impl Interpreter {
                 "no fitted values — use sirf() and sfevd() for impulse-response analysis",
             ),
 
-            #[cfg(feature = "greeners-timeseries")]
-            (Value::MSARResult(r), k) => self.predict_msar_vals(r, k),
             _ => Err(HayashiError::Type("predict: model type not supported".into())),
         }
     }
@@ -848,6 +849,121 @@ impl Interpreter {
             ))),
         }
     }
+    #[allow(clippy::needless_range_loop)]
+    fn predict_markov_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        let n_regimes = match view.extras.get("n_regimes") {
+            Some(Value::Int(value)) => *value as usize,
+            Some(Value::Float(value)) => *value as usize,
+            _ => 0,
+        };
+        let regime_col = |idx: usize| -> Option<Vec<f64>> {
+            Self::extra_f64_vec(view, &format!("smoothed_regime_{idx}"))
+        };
+        match kind {
+            "smoothed" | "regime" | "state" => {
+                let mut cols = Vec::with_capacity(n_regimes);
+                for idx in 0..n_regimes {
+                    cols.push(regime_col(idx).ok_or_else(|| {
+                        HayashiError::Runtime(
+                            "predict MarkovSwitching: smoothed probabilities unavailable".into(),
+                        )
+                    })?);
+                }
+                let len = cols.first().map(|c| c.len()).unwrap_or(0);
+                let mut out = Vec::with_capacity(len);
+                for t in 0..len {
+                    let (best, _) = (0..n_regimes)
+                        .map(|j| (j, cols[j][t]))
+                        .max_by(|(_, a), (_, b)| nan_last_cmp(a, b))
+                        .unwrap_or((0, 0.0));
+                    out.push((best + 1) as f64);
+                }
+                Ok(out)
+            }
+            s if s.starts_with("regime") && s.len() > 6 => {
+                let idx: usize = s[6..].parse::<usize>().map_err(|_| {
+                    HayashiError::Runtime(format!(
+                        "predict MarkovSwitching: '{s}' invalid — use regimeN where N=1..{n_regimes}"
+                    ))
+                })?;
+                if idx == 0 || idx > n_regimes {
+                    return Err(HayashiError::Runtime(format!(
+                        "predict MarkovSwitching: regime {idx} out of range 1..{n_regimes}"
+                    )));
+                }
+                regime_col(idx - 1).ok_or_else(|| {
+                    HayashiError::Runtime(
+                        "predict MarkovSwitching: smoothed probabilities unavailable".into(),
+                    )
+                })
+            }
+            k => Err(HayashiError::Runtime(format!(
+                "predict MarkovSwitching: kind '{k}' unknown — use: regime, regime1, regime2, ..."
+            ))),
+        }
+    }
+
+    #[allow(clippy::needless_range_loop)]
+    fn predict_msar_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        let k_regimes = match view.extras.get("k_regimes") {
+            Some(Value::Int(value)) => *value as usize,
+            Some(Value::Float(value)) => *value as usize,
+            _ => 0,
+        };
+        let regime_col = |idx: usize| -> Option<Vec<f64>> {
+            Self::extra_f64_vec(view, &format!("smoothed_regime_{idx}"))
+        };
+        match kind {
+            "regime" | "state" => {
+                let mut cols = Vec::with_capacity(k_regimes);
+                for idx in 0..k_regimes {
+                    cols.push(regime_col(idx).ok_or_else(|| {
+                        HayashiError::Runtime(
+                            "predict msauto: smoothed probabilities unavailable".into(),
+                        )
+                    })?);
+                }
+                let len = cols.first().map(|c| c.len()).unwrap_or(0);
+                let mut out = Vec::with_capacity(len);
+                for t in 0..len {
+                    let (best, _) = (0..k_regimes)
+                        .map(|j| (j, cols[j][t]))
+                        .max_by(|(_, a), (_, b)| nan_last_cmp(a, b))
+                        .unwrap_or((0, 0.0));
+                    out.push((best + 1) as f64);
+                }
+                Ok(out)
+            }
+            s if s.starts_with("regime") && s.len() > 6 => {
+                let idx = s["regime".len()..]
+                    .parse::<usize>()
+                    .map(|n| n.saturating_sub(1))
+                    .unwrap_or(0);
+                if idx >= k_regimes {
+                    return Err(HayashiError::Runtime(format!(
+                        "predict msauto: regime{} out of range 1..{}",
+                        idx + 1,
+                        k_regimes
+                    )));
+                }
+                regime_col(idx).ok_or_else(|| {
+                    HayashiError::Runtime(
+                        "predict msauto: smoothed probabilities unavailable".into(),
+                    )
+                })
+            }
+            k => Err(HayashiError::Runtime(format!(
+                "predict msauto: kind '{k}' unknown — use: regime, regime1, regime2, ..."
+            ))),
+        }
+    }
+
     fn extra_f64_vec(
         view: &crate::lang::interpreter::model_view::ModelView,
         key: &str,
@@ -1139,47 +1255,6 @@ impl Interpreter {
             )))
         }
     }
-
-    #[cfg(feature = "greeners-timeseries")]
-    fn predict_markov_vals(
-        &self,
-        r: &greeners::markov::MarkovSwitchingResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "smoothed" | "regime" | "state" => Ok((0..r.smoothed_probs.nrows())
-                .map(|t| {
-                    let row = r.smoothed_probs.row(t);
-                    let (best, _) = row
-                        .iter()
-                        .enumerate()
-                        .max_by(|(_, a), (_, b)| {
-                            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-                        })
-                        .unwrap_or((0, &0.0));
-                    (best + 1) as f64
-                })
-                .collect()),
-            s if s.starts_with("regime") && s.len() > 6 => {
-                let idx: usize = s[6..].parse::<usize>().map_err(|_| {
-                    HayashiError::Runtime(format!(
-                        "predict MarkovSwitching: '{s}' invalid — use regimeN where N=1..{}",
-                        r.n_regimes
-                    ))
-                })?;
-                if idx == 0 || idx > r.n_regimes {
-                    return Err(HayashiError::Runtime(format!(
-                        "predict MarkovSwitching: regime {idx} out of range 1..{}",
-                        r.n_regimes
-                    )));
-                }
-                Ok(r.smoothed_probs.column(idx - 1).to_vec())
-            }
-            k => Err(HayashiError::Runtime(format!(
-                "predict MarkovSwitching: kind '{k}' unknown — use: regime, regime1, regime2, ..."
-            ))),
-        }
-    }
     #[cfg(feature = "greeners-timeseries")]
     #[allow(dead_code)]
     fn predict_dfm_vals(&self, m: &DFMModel, kind: &str) -> Result<Vec<f64>> {
@@ -1200,34 +1275,6 @@ impl Interpreter {
             Err(HayashiError::Runtime(format!(
                 "predict dfm: kind '{kind}' unknown — use: f1, f2, ... (1-based index of latent factor)"
             )))
-        }
-    }
-
-    #[cfg(feature = "greeners-timeseries")]
-    fn predict_msar_vals(
-        &self,
-        r: &greeners::markov_autoreg::MarkovAutoregResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "regime" | "state" => Ok(r.predict_regime().iter().map(|&s| (s + 1) as f64).collect()),
-            s if s.starts_with("regime") && s.len() > 6 => {
-                let idx = s["regime".len()..]
-                    .parse::<usize>()
-                    .map(|n| n.saturating_sub(1))
-                    .unwrap_or(0);
-                if idx >= r.k_regimes {
-                    return Err(HayashiError::Runtime(format!(
-                        "predict msauto: regime{} out of range 1..{}",
-                        idx + 1,
-                        r.k_regimes
-                    )));
-                }
-                Ok(r.smoothed_probs.column(idx).to_vec())
-            }
-            k => Err(HayashiError::Runtime(format!(
-                "predict msauto: kind '{k}' unknown — use: regime, regime1, regime2, ..."
-            ))),
         }
     }
     #[cfg(feature = "greeners-timeseries")]

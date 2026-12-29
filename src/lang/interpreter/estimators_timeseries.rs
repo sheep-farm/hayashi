@@ -2351,28 +2351,23 @@ impl Interpreter {
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
         let var_names = self.resolve_var_list(&args[1..], &df)?;
-        let p = match opt_map.get("p") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-        let q = match opt_map.get("q") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-        let n = df.n_rows();
-        let k = var_names.len();
-        let mut data = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, vname) in var_names.iter().enumerate() {
-            let col = get_col_f64(&df, vname)?;
-            for (i, &v) in col.iter().enumerate() {
-                data[[i, j]] = v;
+        let mut plugin_options = HashMap::new();
+        for key in ["p", "q"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-        let result =
-            greeners::VARMA::fit(&data, p, q).map_err(|e| self.rt_err(format!("VARMA: {e}")))?;
-        Ok(Value::VarmaResult(Arc::new(result)))
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("varma", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "varma: no plugin registered for builtin 'varma' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-timeseries")]
@@ -3128,40 +3123,7 @@ impl Interpreter {
         if args.len() < 2 {
             return Err(HayashiError::Runtime("msauto(df, var, k=2, p=1)".into()));
         }
-        let df_name = match &args[0] {
-            Expr::Var(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "first argument must be a DataFrame".into(),
-                ))
-            }
-        };
-        let df = match self.env.get(&df_name) {
-            Some(Value::DataFrame(d)) => d.clone(),
-            _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
-        };
-        let var_name = match &args[1] {
-            Expr::Var(n) | Expr::Str(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "second argument must be a variable name".into(),
-                ))
-            }
-        };
-        let y = ndarray::Array1::from(get_col_f64(&df, &var_name)?);
-        let k = match opt_map.get("k") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 2,
-        };
-        let p = match opt_map.get("p") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-        let result = greeners::markov_autoreg::MarkovAutoregression::fit(&y, k, p)
-            .map_err(|e| self.rt_err(format!("msauto: {e}")))?;
-        Ok(Value::MSARResult(Arc::new(result)))
+        self.series_plugin_model("msauto", args, opt_map, &["k", "p"], "msauto")
     }
 
     #[cfg(feature = "greeners-timeseries")]

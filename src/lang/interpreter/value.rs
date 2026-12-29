@@ -240,21 +240,12 @@ pub enum Value {
     #[cfg(feature = "greeners-ols")]
     RecursiveLSResult(Arc<greeners::rolling::RecursiveLSResult>),
     LowessResult(Arc<greeners::nonparametric::LowessResult>),
-
-    #[cfg(feature = "greeners-timeseries")]
-    MarkovResult(Arc<greeners::markov::MarkovSwitchingResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    VarmaResult(Arc<greeners::varma::VarmaResult>),
     #[cfg(feature = "greeners-glm")]
     GamResult(Arc<greeners::glmgam::GamResult>),
     #[cfg(feature = "greeners-imputation")]
     MiceResult(Arc<greeners::imputation::MICEResult>),
     #[cfg(feature = "greeners-timeseries")]
-    MSARResult(Arc<greeners::markov_autoreg::MarkovAutoregResult>),
-    #[cfg(feature = "greeners-timeseries")]
     SVarResult(Arc<greeners::svar::SVarResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    LocalLevelResult(Arc<greeners::statespace::LocalLevelResult>),
     #[cfg(feature = "greeners-ml")]
     KmeansResult(Arc<greeners::kmeans::KmeansResult>),
     #[cfg(feature = "greeners-ml")]
@@ -589,20 +580,12 @@ impl std::fmt::Display for Value {
             #[cfg(feature = "greeners-ols")]
             Value::RecursiveLSResult(r) => write!(f, "{r}"),
             Value::LowessResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::MarkovResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::VarmaResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]
             Value::GamResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-imputation")]
             Value::MiceResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
-            Value::MSARResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
             Value::SVarResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::LocalLevelResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ml")]
             Value::KmeansResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ml")]

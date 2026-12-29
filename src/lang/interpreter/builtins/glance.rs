@@ -116,17 +116,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::LocalLevelResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("sigma_obs".into(), scalar(r.sigma_obs));
-                            map.insert("sigma_state".into(), scalar(r.sigma_state));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::RollingResult(r) => {
                             map.insert(
@@ -203,62 +192,6 @@ impl Interpreter {
                             map.insert(
                                 "identification".into(),
                                 Value::List(Arc::new(vec![Value::Str(r.identification.clone())])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::VarmaResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_vars".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_vars as i64)])),
-                            );
-                            map.insert(
-                                "p_lags".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.p_lags as i64)])),
-                            );
-                            map.insert(
-                                "q_lags".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.q_lags as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::MarkovResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_regimes".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_regimes as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::MSARResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "k_regimes".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.k_regimes as i64)])),
-                            );
-                            map.insert(
-                                "ar_order".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.ar_order as i64)])),
                             );
                         }
                         #[cfg(feature = "greeners-imputation")]

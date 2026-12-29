@@ -275,17 +275,11 @@ impl Value {
             #[cfg(feature = "greeners-glm")]
             Value::GamResult(r) => Some(model_view_from_gam(r)),
             #[cfg(feature = "greeners-timeseries")]
-            Value::MarkovResult(r) => Some(model_view_from_markov_switching(r)),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::MSARResult(r) => Some(model_view_from_markov_autoreg(r)),
-            #[cfg(feature = "greeners-timeseries")]
             Value::VarResult(r) => Some(model_view_from_var(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::VecmResult(r) => Some(model_view_from_vecm(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::SVarResult(r) => Some(model_view_from_svar(r)),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::VarmaResult(r) => Some(model_view_from_varma(r)),
             #[cfg(feature = "greeners-ols")]
             Value::RollingResult(r) => Some(model_view_from_rolling(r)),
             Value::ModelResult {
@@ -582,93 +576,6 @@ fn model_view_from_gam(r: &Arc<greeners::glmgam::GamResult>) -> ModelView {
 }
 #[cfg(feature = "greeners-timeseries")]
 #[cfg(feature = "greeners-timeseries")]
-fn model_view_from_markov_switching(r: &Arc<greeners::markov::MarkovSwitchingResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_regimes".into(), Value::Int(r.n_regimes as i64));
-    fit.insert("ar_order".into(), Value::Int(r.ar_order as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-
-    let mut params = Vec::new();
-    let mut names = Vec::new();
-    for (i, rp) in r.regime_params.iter().enumerate() {
-        for (j, &v) in rp.iter().enumerate() {
-            params.push(v);
-            names.push(format!("regime{}_x{}", i + 1, j));
-        }
-    }
-    let n = params.len();
-
-    ModelView {
-        type_name: "MarkovSwitchingResult".into(),
-        summary: format!(
-            "Markov Switching(regimes={}, ar={}, n={})",
-            r.n_regimes, r.ar_order, r.n_obs
-        ),
-        variable_names: names,
-        params: Array1::from(params),
-        std_errors: Array1::zeros(n),
-        test_values: Array1::zeros(n),
-        p_values: Array1::ones(n),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-timeseries")]
-#[cfg(feature = "greeners-timeseries")]
-fn model_view_from_markov_autoreg(
-    r: &Arc<greeners::markov_autoreg::MarkovAutoregResult>,
-) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_regimes".into(), Value::Int(r.k_regimes as i64));
-    fit.insert("ar_order".into(), Value::Int(r.ar_order as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-
-    let mut params = Vec::new();
-    let mut names = Vec::new();
-    for i in 0..r.k_regimes {
-        params.push(r.regime_means[i]);
-        names.push(format!("regime{}_intercept", i + 1));
-        for p in 0..r.ar_order {
-            params.push(r.ar_params[[i, p]]);
-            names.push(format!("regime{}_ar{}", i + 1, p + 1));
-        }
-        params.push(r.regime_sigmas[i]);
-        names.push(format!("regime{}_sigma", i + 1));
-    }
-    let n = params.len();
-
-    ModelView {
-        type_name: "MSARResult".into(),
-        summary: format!(
-            "MSAR(regimes={}, ar={}, n={})",
-            r.k_regimes, r.ar_order, r.n_obs
-        ),
-        variable_names: names,
-        params: Array1::from(params),
-        std_errors: Array1::zeros(n),
-        test_values: Array1::zeros(n),
-        p_values: Array1::ones(n),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-timeseries")]
 fn flatten_var_params(r: &greeners::var::VarResult) -> (Vec<String>, Array1<f64>, Array1<f64>) {
     let k = r.n_vars;
     let p = r.lags;
@@ -761,59 +668,6 @@ fn model_view_from_svar(r: &Arc<greeners::svar::SVarResult>) -> ModelView {
         fitted_values: None,
         x: None,
         extras,
-    }
-}
-#[cfg(feature = "greeners-timeseries")]
-#[cfg(feature = "greeners-timeseries")]
-fn model_view_from_varma(r: &Arc<greeners::varma::VarmaResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_vars".into(), Value::Int(r.n_vars as i64));
-    fit.insert("p_lags".into(), Value::Int(r.p_lags as i64));
-    fit.insert("q_lags".into(), Value::Int(r.q_lags as i64));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-
-    let n_ar = r.ar_params.len();
-    let n_ma = r.ma_params.len();
-    let n_exog = r.exog_params.as_ref().map(|x| x.len()).unwrap_or(0);
-    let n = n_ar + n_ma + n_exog;
-    let mut names = Vec::with_capacity(n);
-    for i in 0..n_ar {
-        names.push(format!("ar{i}"));
-    }
-    for i in 0..n_ma {
-        names.push(format!("ma{i}"));
-    }
-    for i in 0..n_exog {
-        names.push(format!("exog{i}"));
-    }
-
-    let mut params = Vec::with_capacity(n);
-    params.extend(r.ar_params.iter());
-    params.extend(r.ma_params.iter());
-    if let Some(ex) = r.exog_params.as_ref() {
-        params.extend(ex.iter());
-    }
-
-    ModelView {
-        type_name: "VarmaResult".into(),
-        summary: format!(
-            "VARMA(vars={}, p={}, q={}, n={})",
-            r.n_vars, r.p_lags, r.q_lags, r.n_obs
-        ),
-        variable_names: names,
-        params: Array1::from(params),
-        std_errors: Array1::zeros(n),
-        test_values: Array1::zeros(n),
-        p_values: Array1::ones(n),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
     }
 }
 #[cfg(feature = "greeners-timeseries")]
