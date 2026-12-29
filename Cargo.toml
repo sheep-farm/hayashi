@@ -88,6 +88,7 @@ indexmap = { version = "2", features = ["serde"] }
 
 [dev-dependencies]
 hay-frenchrs = { path = "crates/hay-frenchrs" }
+hay-greeners = { path = "crates/hay-greeners" }
 
 [features]
 default = ["plotters", "wasm", "native", "full"]

@@ -1829,6 +1829,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hay-greeners"
+version = "0.3.0-dev"
+dependencies = [
+ "arrow",
+ "greeners 2.0.2-dev",
+ "hay-plugin-api",
+ "ndarray",
+]
+
+[[package]]
 name = "hay-plugin-api"
 version = "0.3.0-dev"
 dependencies = [
@@ -1850,6 +1860,7 @@ dependencies = [
  "getrandom 0.3.4",
  "greeners 2.0.2-dev",
  "hay-frenchrs",
+ "hay-greeners",
  "hay-plugin-api",
  "indexmap",
  "instant",

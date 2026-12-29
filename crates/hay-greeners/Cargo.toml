@@ -1,0 +1,15 @@
+[package]
+name = "hay-greeners"
+version = "0.3.0-dev"
+edition = "2021"
+license = "MIT"
+description = "In-process Hayashi plugin for Greeners econometrics"
+
+[dependencies]
+hay-plugin-api = { path = "../hay-plugin-api" }
+greeners = "=2.0.2-dev"
+arrow = { version = "60", default-features = false, features = ["ffi"] }
+ndarray = "0.17"
+
+[patch.crates-io]
+greeners = { git = "https://github.com/sheep-farm/Greeners.git", branch = "dev" }

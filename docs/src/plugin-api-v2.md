@@ -92,6 +92,24 @@ let mut interp = Interpreter::new();
 interp.register_plugin("frenchrs", Box::new(FrenchrsPlugin::new()))?;
 ```
 
+## First-party reference: Greeners
+
+`crates/hay-greeners` is the in-process Greeners plugin slice. Its first model
+is `ols`:
+
+```hayashi
+import("greeners")
+let m = greeners::ols(df, "y", ["x1", "x2"], "HC1")
+coef(m, "x1")
+se(m, "x1")
+```
+
+`greeners::ols` accepts a DataFrame plus y-column and optional regressor-column
+list / covariance type (empty list = all numeric columns except y), or a
+numeric y vector and a numeric x table/list. It returns a generic
+`PluginModel`, so `coef`, `se`, `tidy`, `glance` and model field access work
+uniformly.
+
 ## Design rules
 
 - Plugin crates depend on `hay-plugin-api`, not on `hayashi-lang`.

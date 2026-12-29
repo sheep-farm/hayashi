@@ -36,6 +36,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `tests/hay_frenchrs_plugin.rs` register the plugin and exercise the full
   Hayashi → plugin → Frenchrs path without native `.so`/JSON marshalling.
 
+- **First-party in-process Greeners plugin slice (`crates/hay-greeners`):**
+  `GreenersPlugin` implements `hay-plugin-api` v2 and exposes `ols` over
+  neutral DataFrame/array inputs, returning a generic `PluginModel` with
+  coefficients, standard errors, test statistics, p-values, confidence
+  intervals, fit statistics, residuals and fitted values. Supports formula-free
+  column selection, empty regressor list (all numeric columns except y), vector
+  `y` + matrix/table `x` form, and `ols`/`nonrobust`/`HC1`-`HC4` covariance
+  types. Integration tests register both first-party plugins in-process.
+
 ### Changed
 
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`

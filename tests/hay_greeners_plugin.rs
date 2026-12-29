@@ -1,0 +1,68 @@
+use hay_greeners::GreenersPlugin;
+use hayashi_lang::lang::host_api::Session;
+
+fn session() -> Session {
+    let mut session = Session::new();
+    session
+        .register_plugin("greeners", Box::new(GreenersPlugin::new()))
+        .expect("register greeners plugin");
+    session
+}
+
+#[test]
+fn greeners_ols_in_process_plugin() {
+    let mut session = session();
+    let metadata = session.interp.plugin_metadata("greeners").unwrap();
+    assert_eq!(metadata.name, "greeners");
+    assert_eq!(metadata.api_version, 2);
+
+    let result = session.run(
+        r#"
+import("greeners")
+let df = dataframe({
+  "x1": [1.0, 2.0, 3.0, 4.0, 5.0],
+  "x2": [2.0, 1.0, 4.0, 2.0, 3.0],
+  "y":  [2.0, 4.5, 5.0, 8.0, 9.5]
+})
+let m = greeners::ols(df, "y", ["x1", "x2"], "HC1")
+assert(abs(coef(m, "_cons") - 1.0) < 1e-8, "intercept")
+assert(abs(coef(m, "x1") - 2.0) < 1e-8, "x1 coefficient")
+assert(abs(coef(m, "x2") + 0.5) < 1e-8, "x2 coefficient")
+let tt = tidy(m)
+assert(nrow(tt) == 3, "tidy rows")
+assert(abs(glance(m)["r2"][0] - 1.0) < 1e-8, "r2")
+assert(abs(m["r2"] - 1.0) < 1e-8, "model field r2")
+
+let m_all = greeners::ols(df, "y", [], "ols")
+assert(abs(coef(m_all, "x1") - 2.0) < 1e-8, "all numeric columns form")
+
+let y = [2.0, 4.5, 5.0, 8.0, 9.5]
+let x = dataframe({"x1": [1.0, 2.0, 3.0, 4.0, 5.0], "x2": [2.0, 1.0, 4.0, 2.0, 3.0]})
+let m_vec = greeners::ols(y, x, "HC1")
+assert(abs(coef(m_vec, "x2") + 0.5) < 1e-8, "vector y form")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+
+    let unknown = session.run("greeners::does_not_exist()");
+    let error = unknown.error.expect("expected unknown-function error");
+    assert!(
+        error.contains("unknown function"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn greeners_plugin_alias_and_unregister() {
+    let mut session = session();
+    let aliased = session.run(
+        "import(\"greeners\", as=gr)\nlet df = dataframe({\"x\": [1.0, 2.0, 3.0, 4.0], \"y\": [2.0, 4.0, 6.0, 8.0]})\nlet m = gr::ols(df, \"y\", [\"x\"], \"ols\")\nassert(abs(coef(m, \"x\") - 2.0) < 1e-8, \"alias ols\")",
+    );
+    assert!(
+        aliased.error.is_none(),
+        "runtime error: {:?}",
+        aliased.error
+    );
+    assert!(!session.interp.has_plugin("greeners"));
+    assert!(session.interp.has_plugin("gr"));
+}
