@@ -1,6 +1,7 @@
 use hayashi_lang::lang::host_api::Session;
 use hayashi_lang::plugin_api::{
-    Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue, PLUGIN_API_VERSION,
+    Plugin, PluginBuiltin, PluginError, PluginModel, PluginObject, PluginTable, PluginValue,
+    PLUGIN_API_VERSION,
 };
 use std::collections::BTreeMap;
 
@@ -73,6 +74,51 @@ impl Plugin for DemoPlugin {
                     )
                     .with_fit("r2", 0.9);
                 Ok(PluginValue::Model(model))
+            }
+            "make_counter" => {
+                let start = args.first().and_then(PluginValue::as_f64).unwrap_or(0.0);
+                Ok(PluginValue::Object(PluginObject::new(
+                    "counter",
+                    std::sync::Mutex::new(start),
+                )))
+            }
+            "counter_add" => {
+                let object = args
+                    .first()
+                    .and_then(PluginValue::as_object)
+                    .ok_or_else(|| PluginError::new("counter_add: expected object"))?;
+                let counter = object
+                    .downcast_ref::<std::sync::Mutex<f64>>()
+                    .ok_or_else(|| PluginError::new("counter_add: expected counter object"))?;
+                let delta = args
+                    .get(1)
+                    .and_then(PluginValue::as_f64)
+                    .ok_or_else(|| PluginError::new("counter_add: expected number"))?;
+                let mut guard = counter
+                    .lock()
+                    .map_err(|_| PluginError::new("counter_add: poisoned lock"))?;
+                *guard += delta;
+                Ok(PluginValue::Float(*guard))
+            }
+            "counter_get" => {
+                let object = args
+                    .first()
+                    .and_then(PluginValue::as_object)
+                    .ok_or_else(|| PluginError::new("counter_get: expected object"))?;
+                let counter = object
+                    .downcast_ref::<std::sync::Mutex<f64>>()
+                    .ok_or_else(|| PluginError::new("counter_get: expected counter object"))?;
+                let guard = counter
+                    .lock()
+                    .map_err(|_| PluginError::new("counter_get: poisoned lock"))?;
+                Ok(PluginValue::Float(*guard))
+            }
+            "echo_object" => {
+                let object = args
+                    .first()
+                    .and_then(PluginValue::as_object)
+                    .ok_or_else(|| PluginError::new("echo_object: expected object"))?;
+                Ok(PluginValue::Object(object.clone()))
             }
             "fail" => Err(PluginError::new("boom from demo")),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
@@ -189,6 +235,9 @@ assert(m["r2"] == 0.9, "model field")
 assert(coef(m, "x") == 2, "plugin model coef")
 assert(se(m, "x") == 0.2, "plugin model se")
 assert(demo::scale(3, factor=4) == 12, "named plugin option")
+let c = demo::make_counter(10)
+assert(demo::counter_add(c, 5) == 15, "opaque object mutation")
+assert(demo::counter_get(demo::echo_object(c)) == 15, "opaque object roundtrip")
 "#,
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);

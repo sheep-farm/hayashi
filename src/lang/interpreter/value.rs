@@ -402,6 +402,8 @@ pub enum Value {
         spec: String,
         format: String,
     },
+    /// Opaque plugin-owned object (in-process handcrafted domain handle).
+    Object(hay_plugin_api::PluginObject),
     Nil,
 }
 
@@ -578,6 +580,7 @@ impl Value {
             Value::Series(s) => s.values.iter().all(|v| v.is_send_safe()),
             Value::UserFn(_) => true,
             Value::Plot { .. } => true,
+            Value::Object(_) => true,
             Value::ModelResult {
                 fit,
                 extras,
@@ -775,6 +778,7 @@ impl std::fmt::Display for Value {
             Value::SpectralResult(r) => write!(f, "{r}"),
             Value::Model(m) => write!(f, "{m}"),
             Value::ModelResult { display, .. } => write!(f, "{display}"),
+            Value::Object(object) => write!(f, "<object:{}>", object.type_name()),
             Value::List(v) => {
                 write!(f, "[")?;
                 for (i, item) in v.iter().enumerate() {

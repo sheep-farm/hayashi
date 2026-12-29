@@ -43,11 +43,12 @@ impl Plugin for MyPlugin {
 ```
 
 Neutral values cover scalars, homogeneous Arrow arrays (`PluginValue::Array`),
-named Arrow tables (`PluginTable`), lists, dicts and generic models
-(`PluginModel`). Model results are converted by the host into `ModelView` /
-`GenericModel`, so `tidy()`, `glance()` and field access work generically.
-`PluginModel.summary` is the short hover summary; `PluginModel.display`
-optionally carries the full rendered table shown by the REPL/CLI.
+named Arrow tables (`PluginTable`), lists, dicts, generic models
+(`PluginModel`) and opaque plugin objects (`PluginObject`). Model results are
+converted by the host into `ModelView` / `GenericModel`, so `tidy()`,
+`glance()` and field access work generically. `PluginModel.summary` is the
+short hover summary; `PluginModel.display` optionally carries the full
+rendered table shown by the REPL/CLI.
 
 ## Registering from a host
 
@@ -122,6 +123,25 @@ coef(m, "cons_beta")
 Arguments are `(table, y_col, x_cols, time_col [, nw_lags])`; the result is a
 generic `FamaMacBethResult` model with periods/observations/Newey-West lag fit
 metadata.
+
+## Opaque objects
+
+For domains whose structures are not naturally scalars, tables or models
+(meshes, sparse matrices, solver states, CAD documents, ...), a plugin can
+return a `PluginObject` handle:
+
+```rust
+use hay_plugin_api::{PluginObject, PluginValue};
+
+let object = PluginObject::new("mesh", std::sync::Mutex::new(mesh));
+Ok(PluginValue::Object(object))
+```
+
+The host stores the handle and passes it unchanged to later plugin calls; only
+the plugin downcasts its payload with `PluginObject::downcast_ref::<T>()`. The
+payload must be `Send + Sync`, and shared handles use `Arc` semantics (use
+interior mutability for mutable state). Opaque objects are in-process only;
+external C ABI/WASM plugins cannot exchange them.
 
 ## Bundled host plugins
 

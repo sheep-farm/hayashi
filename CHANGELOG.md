@@ -64,6 +64,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay-server` and `hay-kernel` register `GreenersPlugin` and `FrenchrsPlugin`
   in-process on startup, so `greeners::...`, `frenchrs::...` and the
   plugin-backed `fmb(...)` builtin work without installing `.so` packages.
+- **Opaque plugin objects:** `PluginValue::Object(PluginObject)` adds
+  in-process handles for domain structures beyond tables/models (meshes,
+  sparse matrices, solver states). The host stores and returns handles
+  unchanged; plugins downcast their own payloads.
 
 ### Changed
 

@@ -14,6 +14,7 @@
 use arrow::array::{Array, ArrayRef, Float64Array, Int64Array, StringArray};
 use arrow::datatypes::{Field, Schema};
 use arrow::record_batch::RecordBatch;
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
@@ -245,6 +246,48 @@ impl PluginModel {
     }
 }
 
+/// Opaque plugin-owned object (handle).
+///
+/// The host stores the object and returns it unchanged to the plugin in later
+/// calls; only the plugin knows how to downcast the payload. This is the
+/// in-process escape hatch for domain structures that are not naturally
+/// scalars, tables or models (meshes, sparse matrices, solver states, CAD
+/// documents, ...). External C ABI/WASM plugins cannot exchange these values.
+#[derive(Clone)]
+pub struct PluginObject {
+    type_name: String,
+    inner: Arc<dyn Any + Send + Sync>,
+}
+
+impl PluginObject {
+    pub fn new<T: Any + Send + Sync>(type_name: impl Into<String>, value: T) -> Self {
+        Self {
+            type_name: type_name.into(),
+            inner: Arc::new(value),
+        }
+    }
+
+    pub fn type_name(&self) -> &str {
+        &self.type_name
+    }
+
+    pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
+        self.inner.downcast_ref::<T>()
+    }
+
+    pub fn is<T: Any>(&self) -> bool {
+        self.inner.is::<T>()
+    }
+}
+
+impl std::fmt::Debug for PluginObject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginObject")
+            .field("type_name", &self.type_name)
+            .finish()
+    }
+}
+
 /// Neutral value exchanged with plugins.
 #[derive(Clone, Debug)]
 pub enum PluginValue {
@@ -261,6 +304,8 @@ pub enum PluginValue {
     Dict(BTreeMap<String, PluginValue>),
     /// Generic model result.
     Model(PluginModel),
+    /// Opaque plugin-owned object.
+    Object(PluginObject),
 }
 
 impl PluginValue {
@@ -332,6 +377,13 @@ impl PluginValue {
     pub fn as_dict(&self) -> Option<&BTreeMap<String, PluginValue>> {
         match self {
             Self::Dict(values) => Some(values),
+            _ => None,
+        }
+    }
+
+    pub fn as_object(&self) -> Option<&PluginObject> {
+        match self {
+            Self::Object(object) => Some(object),
             _ => None,
         }
     }

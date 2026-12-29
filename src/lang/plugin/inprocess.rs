@@ -121,6 +121,7 @@ fn value_to_plugin_value(value: &Value) -> Result<PluginValue, String> {
         Value::Int(number) => Ok(PluginValue::Int(*number)),
         Value::Float(number) => Ok(PluginValue::Float(*number)),
         Value::Str(text) => Ok(PluginValue::Text(text.clone())),
+        Value::Object(object) => Ok(PluginValue::Object(object.clone())),
         Value::DataFrame(df) => Ok(PluginValue::Table(dataframe_to_plugin_table(df)?)),
         Value::List(items) => {
             if !items.is_empty() {
@@ -335,5 +336,6 @@ fn plugin_value_to_value(value: PluginValue) -> Result<Value, String> {
             Ok(Value::Dict(Arc::new(out)))
         }
         PluginValue::Model(model) => plugin_model_to_value(model),
+        PluginValue::Object(object) => Ok(Value::Object(object)),
     }
 }
