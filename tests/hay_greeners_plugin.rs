@@ -187,3 +187,24 @@ assert(abs(coef(direct_p, "x") - coef(mp, "x")) < 1e-8, "direct probit matches g
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_wls_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0],
+  "y": [3.0, 5.0, 7.0, 9.0, 11.0],
+  "w": [1.0, 1.0, 1.0, 1.0, 1.0]
+})
+let m = wls(y ~ x, df, weights="w")
+assert(abs(coef(m, "x") - 2.0) < 1e-8, "global wls slope")
+assert(abs(coef(m, "_cons") - 1.0) < 1e-8, "global wls intercept")
+assert(nrow(tidy(m)) == 2, "global wls tidy rows")
+let direct = greeners::wls(df, "y", ["x"], weights="w")
+assert(abs(coef(direct, "x") - 2.0) < 1e-8, "direct plugin wls slope")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

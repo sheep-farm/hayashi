@@ -111,6 +111,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   and linktest. Binary metadata (`kind`, `y`, design matrix, fitted
   probabilities) travels through the neutral plugin model. Removed the unused
   formula-name helper (`model_meta`).
+- **WLS plugin:** `greeners::wls` and global `wls(...)` now run through
+  `GreenersPlugin` with `weights` plus the OLS covariance/cluster/Newey-West
+  options; the core WLS fallback and the legacy result-to-generic helper were
+  removed. OLS/WLS model construction is shared inside the plugin.
 
 ### Changed
 

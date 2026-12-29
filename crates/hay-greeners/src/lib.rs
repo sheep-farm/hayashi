@@ -61,6 +61,10 @@ impl Plugin for GreenersPlugin {
                 name: "probit",
                 function: "probit",
             },
+            PluginBuiltin {
+                name: "wls",
+                function: "wls",
+            },
         ]
     }
 
@@ -80,6 +84,7 @@ impl Plugin for GreenersPlugin {
             "iv" => handle_iv(args, options),
             "logit" => handle_binary("logit", args, options),
             "probit" => handle_binary("probit", args, options),
+            "wls" => handle_wls(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -587,7 +592,6 @@ fn handle_ols(
     }
     let result = OLS::fit_with_names(&y, &x, cov_type, Some(display_terms.clone()))
         .map_err(|error| PluginError::new(format!("OLS failed: {error}")))?;
-    let display = result.to_string();
     let x_used = result.x_clean.clone().unwrap_or_else(|| x.clone());
     let fitted = x_used.dot(&result.params);
     let residuals: Vec<f64> = y
@@ -595,10 +599,18 @@ fn handle_ols(
         .zip(fitted.iter())
         .map(|(&yi, &fi)| yi - fi)
         .collect();
-    let terms = result
-        .variable_names
-        .clone()
-        .unwrap_or_else(|| display_terms.clone());
+    ols_model_from_result(result, x_used, residuals, display_terms)
+}
+
+fn ols_model_from_result(
+    result: greeners::OlsResult,
+    x_used: Array2<f64>,
+    residuals: Vec<f64>,
+    fallback_terms: Vec<String>,
+) -> Result<PluginValue, PluginError> {
+    let display = result.to_string();
+    let fitted = x_used.dot(&result.params);
+    let terms = result.variable_names.clone().unwrap_or(fallback_terms);
     let design_names: Vec<String> = if terms.len() == x_used.ncols() {
         terms.clone()
     } else {
@@ -650,6 +662,148 @@ fn handle_ols(
             .insert("nw_lags".into(), PluginValue::Int(*lags as i64));
     }
     Ok(PluginValue::Model(model))
+}
+
+fn handle_wls(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "cov",
+            "cov_type",
+            "intercept",
+            "terms",
+            "intercept_only",
+            "weights",
+            "cluster",
+            "cluster2",
+            "nw",
+            "nw_lags",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let intercept_only = parse_bool_option(options, "intercept_only", false)?;
+    let terms_option = string_list(options.get("terms"))?;
+    let cov_option = options.get("cov").or_else(|| options.get("cov_type"));
+    let cluster_option = option_string(options, "cluster")?;
+    let cluster2_option = option_string(options, "cluster2")?;
+    if cluster2_option.is_some() && cluster_option.is_none() {
+        return Err(PluginError::new("wls: cluster2 requires cluster"));
+    }
+    let nw_option = options.get("nw").or_else(|| options.get("nw_lags"));
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "wls: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("wls: y column must be a string"))?;
+    let y_values = column_f64(table, y_name)?;
+    let weights_col = match option_string(options, "weights")? {
+        Some(weights) => weights,
+        None => arg(args, 4, "weights")?
+            .as_str()
+            .ok_or_else(|| PluginError::new("wls: weights column must be a string"))?
+            .to_string(),
+    };
+    let weights = column_f64(table, &weights_col)?;
+    let requested = string_list(args.get(2))?.filter(|names| !names.is_empty());
+    let mut regressors = Vec::new();
+    let mut base_terms = Vec::new();
+    if !intercept_only {
+        if let Some(names) = requested {
+            if let Some(provided) = terms_option.as_ref() {
+                if provided.len() != names.len() {
+                    return Err(PluginError::new(format!(
+                        "wls: terms has {} names but there are {} regressor terms",
+                        provided.len(),
+                        names.len()
+                    )));
+                }
+            }
+            for (index, name) in names.iter().enumerate() {
+                let expanded = expand_regressor(table, name)?;
+                let multiple = expanded.len() > 1;
+                for (expanded_name, values) in expanded {
+                    let term_name = if multiple {
+                        expanded_name.clone()
+                    } else if let Some(provided) = terms_option.as_ref() {
+                        provided[index].clone()
+                    } else {
+                        expanded_name.clone()
+                    };
+                    regressors.push((expanded_name, values));
+                    base_terms.push(term_name);
+                }
+            }
+        } else {
+            for (name, values) in numeric_columns(table)? {
+                if name != y_name {
+                    regressors.push((name.clone(), values));
+                    base_terms.push(name);
+                }
+            }
+        }
+    }
+    if regressors.is_empty() && !intercept {
+        return Err(PluginError::new(
+            "wls: no regressors and no intercept requested",
+        ));
+    }
+    let cov_type = if let Some(cluster) = cluster_option {
+        let ids = cluster_ids(table, &cluster)?;
+        if let Some(cluster2) = cluster2_option {
+            let ids2 = cluster_ids(table, &cluster2)?;
+            CovarianceType::ClusteredTwoWay(ids, ids2)
+        } else {
+            CovarianceType::Clustered(ids)
+        }
+    } else if let Some(nw_value) = nw_option {
+        CovarianceType::NeweyWest(parse_nw_lags(nw_value, table.num_rows())?)
+    } else {
+        parse_cov_type(cov_option.or(args.get(3)))?
+    };
+    let x = if regressors.is_empty() {
+        Array2::<f64>::ones((y_values.len(), 1))
+    } else {
+        build_design(intercept, &regressors).1
+    };
+    let display_terms: Vec<String> = if intercept {
+        std::iter::once("_cons".to_string())
+            .chain(base_terms)
+            .collect()
+    } else {
+        base_terms
+    };
+    let weights_len = weights.len();
+    let weights = Array1::from_vec(weights);
+    let y = Array1::from_vec(y_values);
+    if x.nrows() != y.len() || weights.len() != y.len() || x.ncols() == 0 {
+        return Err(PluginError::new(format!(
+            "wls: dimension mismatch y={} X={}x{} weights={}",
+            y.len(),
+            x.nrows(),
+            x.ncols(),
+            weights_len
+        )));
+    }
+    let result =
+        greeners::WLS::fit_with_names(&y, &x, &weights, cov_type, Some(display_terms.clone()))
+            .map_err(|error| PluginError::new(format!("WLS failed: {error}")))?;
+    let x_used = result.x_clean.clone().unwrap_or(x);
+    let fitted = x_used.dot(&result.params);
+    let residuals: Vec<f64> = y
+        .iter()
+        .zip(fitted.iter())
+        .map(|(&yi, &fi)| yi - fi)
+        .collect();
+    ols_model_from_result(result, x_used, residuals, display_terms)
 }
 
 fn plugin_table_to_dataframe(table: &PluginTable) -> Result<DataFrame, PluginError> {

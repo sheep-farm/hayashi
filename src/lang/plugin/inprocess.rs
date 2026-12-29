@@ -184,10 +184,7 @@ fn resize_terms(terms: Vec<String>, len: usize) -> Vec<String> {
     terms
 }
 
-pub(crate) fn array2_to_plugin_table(
-    x: &Array2<f64>,
-    names: &[String],
-) -> Result<PluginTable, String> {
+fn array2_to_plugin_table(x: &Array2<f64>, names: &[String]) -> Result<PluginTable, String> {
     let mut columns = Vec::with_capacity(x.ncols());
     for col in 0..x.ncols() {
         let values: Vec<f64> = x.column(col).iter().copied().collect();
@@ -276,7 +273,7 @@ fn variable_dataframe(terms: &[String], values: &[f64], column: &str) -> Result<
     Ok(Value::DataFrame(Arc::new(df)))
 }
 
-pub(crate) fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
+fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     let len = model.estimates.len();
     let type_name = model.type_name;
     let summary = model.summary;

@@ -197,7 +197,7 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
         let w_name = match opt_map.get("weights") {
             Some(Value::Str(s)) => s.clone(),
             None => {
@@ -207,19 +207,42 @@ impl Interpreter {
             }
             _ => return Err(HayashiError::Type("weights= must be string".into())),
         };
-        let weights = get_col_f64(&df, &w_name)?;
-        let cov = resolve_cov_full(opt_map, &df)?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let (y, x) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let result = greeners::WLS::fit_with_names(&y, &x, &weights, cov, Some(var_names))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let fitted = x.dot(&result.params);
-        let residuals = &y - &fitted;
-        crate::lang::interpreter::ols_view::generic_model_from_ols_result(result, x, residuals)
+        let mut plugin_options = HashMap::new();
+        for key in ["cov", "cluster", "cluster2", "nw"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        plugin_options.insert("weights".into(), Value::Str(w_name));
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("wls", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "wls: no plugin registered for builtin 'wls' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     pub(super) fn testparm(

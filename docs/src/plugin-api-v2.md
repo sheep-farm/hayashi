@@ -148,6 +148,15 @@ Arguments are `(table, y_col, x_cols)`; named options accept `intercept`,
 `log_likelihood`, `pseudo_r2`, fitted probabilities, design matrix and the
 `kind`/`y` metadata used by margins and binary diagnostics.
 
+`greeners::wls` exposes weighted least squares (`OlsResult`):
+
+```hayashi
+let m = greeners::wls(df, "y", ["x"], weights="w", cov="HC1")
+```
+
+Arguments are `(table, y_col, x_cols)`; `weights` is required and accepts the
+same covariance/cluster options as OLS.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -197,15 +206,16 @@ function while still owning language-level formula materialization. The host
 passes a neutral table plus column names; the plugin performs estimation.
 Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
-`GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit` and `probit` in this way,
-so registering it makes `greeners::fmb(...)`, `fmb(...)`,
+`GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit` and `wls` in
+this way, so registering it makes `greeners::fmb(...)`, `fmb(...)`,
 `greeners::ols(...)`, `ols(...)`, `greeners::iv(...)`, `iv(...)`,
-`greeners::logit(...)`, `logit(...)`, `greeners::probit(...)` and
-`probit(...)` use the in-process plugin. Top-level OLS, IV and binary builtins
-return generic plugin models directly; there are no core fallbacks, so
-embedding hosts that use `Session::new()`/`Interpreter::new()` must register
-`GreenersPlugin` to make those builtins available. Post-estimation and
-diagnostics consume the models through `ModelView`/`OlsView`/`BinaryView`.
+`greeners::logit(...)`, `logit(...)`, `greeners::probit(...)`,
+`probit(...)`, `greeners::wls(...)` and `wls(...)` use the in-process plugin.
+Top-level OLS, IV, binary and WLS builtins return generic plugin models
+directly; there are no core fallbacks, so embedding hosts that use
+`Session::new()`/`Interpreter::new()` must register `GreenersPlugin` to make
+those builtins available. Post-estimation and diagnostics consume the models
+through `ModelView`/`OlsView`/`BinaryView`.
 
 `PluginModel.design_matrix` carries X in term order for diagnostics and
 post-estimation (and is exposed as `ModelView.x` on the host). `OlsView`

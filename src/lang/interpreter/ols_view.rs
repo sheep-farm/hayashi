@@ -2,7 +2,6 @@ use crate::lang::error::{HayashiError, Result};
 use crate::lang::interpreter::model_view::ModelView;
 use crate::lang::interpreter::value::Value;
 use greeners::linalg::LinalgInverse as _;
-use hay_plugin_api::PluginModel;
 use ndarray::{Array1, Array2};
 use statrs::distribution::{ContinuousCDF, FisherSnedecor, Normal};
 
@@ -214,75 +213,4 @@ impl OlsView {
         let p = greeners::distributions::t_pvalue_two(t, self.df_resid as f64);
         Ok((g_hat, se, t, p))
     }
-}
-
-/// Converts a legacy Greeners OLS/WLS result into the same generic model
-/// shape used by in-process plugins. Used only by the core fallback when no
-/// Greeners plugin is registered.
-pub fn generic_model_from_ols_result(
-    result: greeners::OlsResult,
-    x: Array2<f64>,
-    residuals: Array1<f64>,
-) -> Result<Value> {
-    let display = result.to_string();
-    let summary = format!(
-        "OLS(k={}, n={}), R2={:.4}",
-        result.params.len(),
-        result.n_obs,
-        result.r_squared
-    );
-    let terms = result.variable_names.clone().unwrap_or_else(|| {
-        (0..result.params.len())
-            .map(|index| format!("x{index}"))
-            .collect()
-    });
-    let design_names: Vec<String> = if terms.len() == x.ncols() {
-        terms.clone()
-    } else {
-        (0..x.ncols()).map(|index| format!("x{index}")).collect()
-    };
-    let design_matrix = crate::lang::plugin::inprocess::array2_to_plugin_table(&x, &design_names)
-        .map_err(HayashiError::Runtime)?;
-    let fitted = x.dot(&result.params);
-    let mut model = PluginModel::new("OlsResult", summary)
-        .with_coefficients(
-            terms,
-            result.params.to_vec(),
-            result.std_errors.to_vec(),
-            result.t_values.to_vec(),
-            result.p_values.to_vec(),
-        )
-        .with_display(display)
-        .with_design_matrix(design_matrix);
-    model.conf_lower = Some(result.conf_lower.to_vec());
-    model.conf_upper = Some(result.conf_upper.to_vec());
-    model.residuals = Some(residuals.to_vec());
-    model.fitted_values = Some(fitted.to_vec());
-    model.fit.insert("r2".into(), result.r_squared);
-    model.fit.insert("adj_r2".into(), result.adj_r_squared);
-    model.fit.insert("n".into(), result.n_obs as f64);
-    model.fit.insert("n_obs".into(), result.n_obs as f64);
-    model.fit.insert("df_resid".into(), result.df_resid as f64);
-    model.fit.insert("df_model".into(), result.df_model as f64);
-    model.fit.insert("f_stat".into(), result.f_statistic);
-    model.fit.insert("prob_f".into(), result.prob_f);
-    model.fit.insert("log_lik".into(), result.log_likelihood);
-    model.fit.insert("aic".into(), result.aic);
-    model.fit.insert("bic".into(), result.bic);
-    model.fit.insert("sigma".into(), result.sigma);
-    model.extras.insert(
-        "cov_type".into(),
-        hay_plugin_api::PluginValue::Text(cov_type_label(&result.cov_type).into()),
-    );
-    model.extras.insert(
-        "inference_type".into(),
-        hay_plugin_api::PluginValue::Text(format!("{:?}", result.inference_type)),
-    );
-    if let greeners::CovarianceType::NeweyWest(lags) = &result.cov_type {
-        model.extras.insert(
-            "nw_lags".into(),
-            hay_plugin_api::PluginValue::Int(*lags as i64),
-        );
-    }
-    crate::lang::plugin::inprocess::plugin_model_to_value(model).map_err(HayashiError::Runtime)
 }
