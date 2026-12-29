@@ -79,10 +79,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::SVarResult(r) => svar_children(r),
         #[cfg(feature = "greeners-glm")]
         Value::GamResult(r) => gam_children(r),
-        #[cfg(feature = "greeners-ols")]
-        Value::RollingResult(r) => rolling_children(r),
-        #[cfg(feature = "greeners-ols")]
-        Value::RecursiveLSResult(r) => recursive_ls_children(r),
         Value::DiagResult(r) => diag_children(r),
         Value::ModelResult { fields, .. } => {
             fields.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
@@ -191,21 +187,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.n_obs, r.n_linear, r.n_smooth, r.gcv_score
             ),
             "GamResult",
-        ),
-        #[cfg(feature = "greeners-ols")]
-        Value::RollingResult(r) => (
-            format!(
-                "RollingOLS(n={}, window={}), k={}",
-                r.n_obs,
-                r.window,
-                r.params_history.ncols()
-            ),
-            "RollingResult",
-        ),
-        #[cfg(feature = "greeners-ols")]
-        Value::RecursiveLSResult(r) => (
-            format!("RecursiveLS(n={}, k={})", r.n_obs, r.params_history.ncols()),
-            "RecursiveLSResult",
         ),
         Value::DiagResult(r) => (
             format!("Diagnostic({} fields)", r.fields.len()),

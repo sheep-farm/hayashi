@@ -223,6 +223,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::KMResult` and `Value::CoxResult`; balance/weight/curve tables travel
   in extras, KM/PSM keep special tidy layouts, Cox prediction uses the generic
   model guard, and `synth` no longer needs the Greeners DataFrame bridge.
+- **Rolling/recursive plugins:** `rolling` and `recursive` now run through
+  `GreenersPlugin`. Removed `Value::RollingResult` and
+  `Value::RecursiveLSResult`; coefficient histories, R² history and CUSUM
+  series travel in extras, rolling keeps its long tidy layout, and prediction
+  exposes rolling/recursive residuals and CUSUM/CUSUM-squares.
 
 ### Changed
 

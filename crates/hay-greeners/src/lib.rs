@@ -319,6 +319,14 @@ impl Plugin for GreenersPlugin {
                 name: "cox",
                 function: "cox",
             },
+            PluginBuiltin {
+                name: "rolling",
+                function: "rolling",
+            },
+            PluginBuiltin {
+                name: "recursive",
+                function: "recursive",
+            },
         ]
     }
 
@@ -401,6 +409,8 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "rolling" => handle_rolling(args, options),
+            "recursive" => handle_recursive(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -5234,6 +5244,176 @@ fn handle_cox(
     Ok(PluginValue::Model(model))
 }
 
+fn handle_rolling(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &["window", "date", "intercept", "terms", "intercept_only"],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let window = match options.get("window") {
+        Some(PluginValue::Int(v)) if *v > 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v > 0.0 => *v as usize,
+        _ => return Err(PluginError::new("rolling: window option is required")),
+    };
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "rolling: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("rolling: y column must be a string"))?;
+    let (y, x, terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "const",
+        "rolling",
+    )?;
+    let dates: Option<Vec<String>> = match option_string(options, "date")? {
+        Some(col) => {
+            let array = table.column(&col).ok_or_else(|| {
+                PluginError::new(format!("rolling: date column '{col}' not found"))
+            })?;
+            if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
+                Some(values.iter().map(|v| v.unwrap_or("").to_string()).collect())
+            } else {
+                return Err(PluginError::new(format!(
+                    "rolling: date column '{col}' must be string"
+                )));
+            }
+        }
+        None => None,
+    };
+    let result = greeners::RollingOLS::fit(&y, &x, window, dates.as_deref(), Some(terms.clone()))
+        .map_err(|error| PluginError::new(format!("rolling failed: {error}")))?;
+    let display = result.to_string();
+    let k = result.params_history.ncols();
+    let names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| terms.clone());
+    let final_params = if result.n_obs > 0 {
+        result.params_history.row(result.n_obs - 1).to_owned()
+    } else {
+        Array1::zeros(k)
+    };
+    let summary = format!(
+        "Rolling OLS(k={}, window={}, n={})",
+        k, result.window, result.n_obs
+    );
+    let mut model = PluginModel::new("RollingResult", summary)
+        .with_coefficients(
+            names.clone(),
+            final_params.to_vec(),
+            vec![f64::NAN; k],
+            vec![f64::NAN; k],
+            vec![f64::NAN; k],
+        )
+        .with_display(display);
+    model.residuals = Some(result.residuals.to_vec());
+    model.fit.insert("window".into(), result.window as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model
+        .extras
+        .insert("window".into(), PluginValue::Int(result.window as i64));
+    model
+        .extras
+        .insert("n_obs".into(), PluginValue::Int(result.n_obs as i64));
+    model.extras.insert(
+        "dates".into(),
+        PluginValue::List(
+            result
+                .dates
+                .iter()
+                .cloned()
+                .map(PluginValue::Text)
+                .collect(),
+        ),
+    );
+    model.extras.insert(
+        "params_history".into(),
+        PluginValue::Table(matrix_table(&result.params_history, &names)?),
+    );
+    model.extras.insert(
+        "r_squared_history".into(),
+        PluginValue::float_array(result.r_squared_history.to_vec()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_recursive(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["intercept", "terms", "intercept_only"])?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "recursive: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("recursive: y column must be a string"))?;
+    let (y, x, _terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "recursive",
+    )?;
+    let result = greeners::RecursiveLS::fit(&y, &x)
+        .map_err(|error| PluginError::new(format!("recursive failed: {error}")))?;
+    let display = result.to_string();
+    let k = result.params.len();
+    let names: Vec<String> = (0..k).map(|i| format!("beta{i}")).collect();
+    let summary = format!("Recursive LS(k={}, n={})", k, result.n_obs);
+    let mut model = PluginModel::new("RecursiveLSResult", summary)
+        .with_coefficients(
+            names.clone(),
+            result.params.to_vec(),
+            vec![0.0; k],
+            vec![0.0; k],
+            vec![1.0; k],
+        )
+        .with_display(display);
+    model.residuals = Some(result.residuals.to_vec());
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.extras.insert(
+        "params_history".into(),
+        PluginValue::Table(matrix_table(&result.params_history, &names)?),
+    );
+    model.extras.insert(
+        "params".into(),
+        PluginValue::float_array(result.params.to_vec()),
+    );
+    model.extras.insert(
+        "cusum".into(),
+        PluginValue::float_array(result.cusum.to_vec()),
+    );
+    model.extras.insert(
+        "cusum_squares".into(),
+        PluginValue::float_array(result.cusum_squares.to_vec()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
 fn handle_count(
     kind: &str,
     args: &[PluginValue],
@@ -5280,7 +5460,7 @@ fn handle_count(
         args.get(2),
         options,
         intercept,
-        "const",
+        "_cons",
         kind,
     )?;
     let cov_type = if let Some(cluster) = cluster_option {

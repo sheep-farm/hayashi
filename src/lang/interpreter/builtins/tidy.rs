@@ -10,6 +10,7 @@ impl Interpreter {
         feature = "greeners-survival",
         feature = "greeners-timeseries"
     ))]
+    #[allow(clippy::needless_range_loop)]
     pub(super) fn tidy(
         &mut self,
         func: &str,
@@ -38,61 +39,112 @@ impl Interpreter {
                     return Ok(Value::Dict(d));
                 }
 
-                // RollingResult carries a full time-series of coefficients and
-                // R² that to_model_view() cannot represent (it only exposes
-                // the final window). Handle it before the model-view fallback.
-                //
-                // Canonical tidy format (long): one row per (date, term).
-                // Columns: date, term, estimate, std_error, statistic, p_value,
-                //          conf_low, conf_high, r_squared.
-                #[cfg(feature = "greeners-ols")]
-                if let Value::RollingResult(r) = &val {
-                    let dates = r.dates.clone();
-                    let n = r.n_obs;
-                    let k = r.params_history.ncols();
-                    let names = r.variable_names.clone().unwrap_or_default();
-                    let mut date_col = Vec::new();
-                    let mut term_col = Vec::new();
-                    let mut estimate_col = Vec::new();
-                    let mut r2_col = Vec::new();
-                    for t in (r.window - 1)..n {
-                        if r.params_history.row(t).iter().any(|v| v.is_nan()) {
-                            continue;
-                        }
-                        let d = dates.get(t).cloned().unwrap_or_else(|| format!("{t}"));
-                        for j in 0..k {
-                            let name = names.get(j).cloned().unwrap_or_else(|| {
-                                if j == 0 {
-                                    "intercept".into()
-                                } else {
-                                    format!("x{j}")
-                                }
-                            });
-                            date_col.push(Value::Str(d.clone()));
-                            term_col.push(Value::Str(name));
-                            estimate_col.push(Value::Float(r.params_history[[t, j]]));
-                            r2_col.push(Value::Float(r.r_squared_history[t]));
-                        }
-                    }
-                    let n_rows = estimate_col.len();
-                    let nan_col = vec![Value::Float(f64::NAN); n_rows];
-                    let mut map = std::collections::HashMap::<String, Value>::new();
-                    map.insert("date".into(), Value::List(Arc::new(date_col)));
-                    map.insert("term".into(), Value::List(Arc::new(term_col)));
-                    map.insert("estimate".into(), Value::List(Arc::new(estimate_col)));
-                    map.insert("std_error".into(), Value::List(Arc::new(nan_col.clone())));
-                    map.insert("statistic".into(), Value::List(Arc::new(nan_col.clone())));
-                    map.insert("p_value".into(), Value::List(Arc::new(nan_col.clone())));
-                    map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
-                    map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
-                    map.insert("r_squared".into(), Value::List(Arc::new(r2_col)));
-                    return Ok(Value::Dict(Arc::new(map)));
-                }
-
                 let mut map = std::collections::HashMap::<String, Value>::new();
 
                 if let Some(mv) = val.to_model_view() {
-                    if mv.type_name == "MNLogitResult" {
+                    if mv.type_name == "RollingResult" {
+                        let list_strings = |key: &str| -> Vec<String> {
+                            match mv.extras.get(key) {
+                                Some(Value::List(items)) => items
+                                    .iter()
+                                    .filter_map(|item| match item {
+                                        Value::Str(name) => Some(name.clone()),
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            }
+                        };
+                        let list_f64 = |key: &str| -> Vec<f64> {
+                            match mv.extras.get(key) {
+                                Some(Value::List(items)) => items
+                                    .iter()
+                                    .filter_map(|item| match item {
+                                        Value::Float(v) => Some(*v),
+                                        Value::Int(v) => Some(*v as f64),
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            }
+                        };
+                        let dates = list_strings("dates");
+                        let r2_hist = list_f64("r_squared_history");
+                        let window = match mv.extras.get("window") {
+                            Some(Value::Int(v)) => *v as usize,
+                            Some(Value::Float(v)) => *v as usize,
+                            _ => 0,
+                        };
+                        let n_obs = match mv.extras.get("n_obs") {
+                            Some(Value::Int(v)) => *v as usize,
+                            Some(Value::Float(v)) => *v as usize,
+                            _ => 0,
+                        };
+                        let mut date_col = Vec::new();
+                        let mut term_col = Vec::new();
+                        let mut estimate_col = Vec::new();
+                        let mut r2_col = Vec::new();
+                        if let Some(Value::DataFrame(history)) = mv.extras.get("params_history") {
+                            let k = mv.variable_names.len();
+                            for t in window.saturating_sub(1)..n_obs {
+                                let mut row = vec![f64::NAN; k];
+                                let mut any_nan = true;
+                                if let Ok(frame) =
+                                    history.iloc(Some(&[t]), Some(&(0..k).collect::<Vec<_>>()))
+                                {
+                                    let _ = frame;
+                                }
+                                for j in 0..k {
+                                    let name =
+                                        mv.variable_names.get(j).cloned().unwrap_or_else(|| {
+                                            if j == 0 {
+                                                "const".into()
+                                            } else {
+                                                format!("x{j}")
+                                            }
+                                        });
+                                    if let Ok(column) = history.get(&name) {
+                                        let value = column.get(t).copied().unwrap_or(f64::NAN);
+                                        row[j] = value;
+                                        if !value.is_nan() {
+                                            any_nan = false;
+                                        }
+                                    }
+                                }
+                                if any_nan {
+                                    continue;
+                                }
+                                let d = dates.get(t).cloned().unwrap_or_else(|| format!("{t}"));
+                                for j in 0..k {
+                                    let name =
+                                        mv.variable_names.get(j).cloned().unwrap_or_else(|| {
+                                            if j == 0 {
+                                                "const".into()
+                                            } else {
+                                                format!("x{j}")
+                                            }
+                                        });
+                                    date_col.push(Value::Str(d.clone()));
+                                    term_col.push(Value::Str(name));
+                                    estimate_col.push(Value::Float(row[j]));
+                                    r2_col.push(Value::Float(
+                                        r2_hist.get(t).copied().unwrap_or(f64::NAN),
+                                    ));
+                                }
+                            }
+                        }
+                        let n_rows = estimate_col.len();
+                        let nan_col = vec![Value::Float(f64::NAN); n_rows];
+                        map.insert("date".into(), Value::List(Arc::new(date_col)));
+                        map.insert("term".into(), Value::List(Arc::new(term_col)));
+                        map.insert("estimate".into(), Value::List(Arc::new(estimate_col)));
+                        map.insert("std_error".into(), Value::List(Arc::new(nan_col.clone())));
+                        map.insert("statistic".into(), Value::List(Arc::new(nan_col.clone())));
+                        map.insert("p_value".into(), Value::List(Arc::new(nan_col.clone())));
+                        map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
+                        map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
+                        map.insert("r_squared".into(), Value::List(Arc::new(r2_col)));
+                    } else if mv.type_name == "MNLogitResult" {
                         let list_strings = |key: &str| -> Vec<String> {
                             match mv.extras.get(key) {
                                 Some(Value::List(items)) => items
@@ -359,15 +411,6 @@ impl Interpreter {
                             let tv = ndarray::Array1::<f64>::zeros(n_total);
                             let pv = ndarray::Array1::<f64>::zeros(n_total);
                             map = self.build_tidy_simple(names, &params, &ses, &tv, &pv);
-                        }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::RecursiveLSResult(r) => {
-                            let names: Vec<String> =
-                                (0..r.params.len()).map(|i| format!("beta{}", i)).collect();
-                            let se = ndarray::Array1::<f64>::zeros(r.params.len());
-                            let tv = ndarray::Array1::<f64>::zeros(r.params.len());
-                            let pv = ndarray::Array1::<f64>::zeros(r.params.len());
-                            map = self.build_tidy_simple(names, &r.params, &se, &tv, &pv);
                         }
                         #[cfg(feature = "greeners-glm")]
                         Value::GamResult(r) => {

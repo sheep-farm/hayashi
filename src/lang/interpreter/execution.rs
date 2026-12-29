@@ -682,6 +682,12 @@ impl Interpreter {
                     "fixed effects absorbed — unconditional prediction not available; use β̂ coefficients for odds ratios or marginal effects",
                 )
             }
+            (Value::Model(m), k) if m.type_name() == "RollingResult" => {
+                Self::predict_rolling_generic(&m.to_model_view(), k)
+            }
+            (Value::Model(m), k) if m.type_name() == "RecursiveLSResult" => {
+                Self::predict_recursive_generic(&m.to_model_view(), k)
+            }
             (Value::Model(m), k) if m.type_name() == "CoxResult" => {
                 Self::predict_cox_generic(&m.to_model_view(), k, df)
             }
@@ -715,10 +721,6 @@ impl Interpreter {
                 Self::predict_ucm_generic(&m.to_model_view(), k)
             }
             (Value::Model(m), k) => m.predict(k, None),
-            #[cfg(feature = "greeners-ols")]
-            (Value::RollingResult(r), k) => self.predict_rolling_vals(r, k),
-            #[cfg(feature = "greeners-ols")]
-            (Value::RecursiveLSResult(r), k) => self.predict_recursive_ls_vals(r, k),
 
             #[cfg(feature = "greeners-glm")]
             (Value::GamResult(_), _) => Self::unsupported_predict(
@@ -834,6 +836,44 @@ impl Interpreter {
             ))),
         }
     }
+    fn predict_rolling_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        match kind {
+            "residuals" | "resid" | "e" => {
+                view.residuals.as_ref().map(|v| v.to_vec()).ok_or_else(|| {
+                    HayashiError::Runtime("predict RollingOLS: residuals unavailable".into())
+                })
+            }
+            k => Err(HayashiError::Runtime(format!(
+                "predict RollingOLS: kind '{k}' unknown — use: residuals"
+            ))),
+        }
+    }
+
+    fn predict_recursive_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        match kind {
+            "residuals" | "resid" | "e" => {
+                view.residuals.as_ref().map(|v| v.to_vec()).ok_or_else(|| {
+                    HayashiError::Runtime("predict RecursiveLS: residuals unavailable".into())
+                })
+            }
+            "cusum" => Self::extra_f64_vec(view, "cusum").ok_or_else(|| {
+                HayashiError::Runtime("predict RecursiveLS: cusum unavailable".into())
+            }),
+            "cusum_sq" => Self::extra_f64_vec(view, "cusum_squares").ok_or_else(|| {
+                HayashiError::Runtime("predict RecursiveLS: cusum_sq unavailable".into())
+            }),
+            k => Err(HayashiError::Runtime(format!(
+                "predict RecursiveLS: kind '{k}' unknown — use: residuals, cusum, cusum_sq"
+            ))),
+        }
+    }
+
     fn predict_cox_generic(
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
@@ -1205,36 +1245,6 @@ impl Interpreter {
             }
             k => Err(HayashiError::Runtime(format!(
                 "predict ZIP/ZINB: kind '{k}' unknown — use: count, pr0"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-ols")]
-    fn predict_rolling_vals(
-        &self,
-        r: &greeners::rolling::RollingResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "residuals" | "resid" | "e" => Ok(r.residuals.to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict RollingOLS: kind '{k}' unknown — use: residuals"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-ols")]
-    fn predict_recursive_ls_vals(
-        &self,
-        r: &greeners::rolling::RecursiveLSResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "residuals" | "resid" | "e" => Ok(r.residuals.to_vec()),
-            "cusum" => Ok(r.cusum.to_vec()),
-            "cusum_sq" => Ok(r.cusum_squares.to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict RecursiveLS: kind '{k}' unknown — use: residuals, cusum, cusum_sq"
             ))),
         }
     }

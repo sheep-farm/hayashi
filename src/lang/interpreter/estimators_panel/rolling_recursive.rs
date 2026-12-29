@@ -10,52 +10,78 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let window = match opt_map.get("window") {
-            Some(Value::Int(n)) => *n as usize,
-            None => {
-                return Err(HayashiError::Runtime(
-                    "rolling() requires window=N (e.g. window=30)".into(),
-                ))
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        for key in ["window", "date"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-            _ => return Err(HayashiError::Type("window= must be integer".into())),
-        };
-        let dates: Option<Vec<String>> = match opt_map.get("date") {
-            Some(Value::Str(col)) => {
-                let arr = df
-                    .get_string(col)
-                    .map_err(|e| HayashiError::Runtime(format!("rolling: date column: {e}")))?;
-                Some(arr.to_vec())
-            }
-            None => None,
-            _ => {
-                return Err(HayashiError::Type(
-                    "rolling: date= must be string column name".into(),
-                ))
-            }
-        };
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(format!("rolling: variable names: {e}")))?;
-        let dates_ref = dates.as_deref();
-        let result = greeners::RollingOLS::fit(&y_vec, &x_mat, window, dates_ref, Some(var_names))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::RollingResult(Arc::new(result)))
+        }
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("rolling", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "rolling: no plugin registered for builtin 'rolling' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     /// `recursive` / `recols` — recursive OLS (Kalman).
     #[cfg(feature = "greeners-ols")]
-    pub(super) fn eval_recursive(&mut self, args: &[Expr], opts: &[Opt]) -> Result<Value> {
+    pub(super) fn eval_recursive(
+        &mut self,
+        args: &[Expr],
+        opts: &[Opt],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let result = greeners::RecursiveLS::fit(&y_vec, &x_mat)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::RecursiveLSResult(Arc::new(result)))
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let _ = opt_map;
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("recursive", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "recursive: no plugin registered for builtin 'recursive' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 }

@@ -295,6 +295,11 @@ estimators. Balance/weight/component tables and survival curves travel in model
 extras; Cox prediction supports `loghr`/`xb` and `hr`/`hazard`, and KM/PSM
 retain their special tidy layouts through generic model handling.
 
+`greeners::rolling` (`rolling`) and `greeners::recursive` (`recursive`) expose
+rolling and recursive least squares. Coefficient histories and R² history or
+CUSUM series travel in extras; rolling tidy keeps the long `(date, term)`
+layout, and prediction exposes rolling residuals and recursive residuals/CUSUM.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -361,7 +366,8 @@ references in core code.
 `feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit`, `gmm`, `autoreg`, `ardl`, `ets`, `decompose`,
 `stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma`, `locallevel`, `kmeans`, `dbscan`, `gmm_clust`,
 `kde`, `isotonic`, `bart`, `gp`, `hclust`, `spectral`, `lowess`, `mice`,
-`rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km` and `cox` in this way, so registering it makes the corresponding
+`rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `rolling` and
+`recursive` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

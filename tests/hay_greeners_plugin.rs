@@ -822,3 +822,31 @@ assert(nrow(tidy(s)) > 0, "synth tidy rows")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_rolling_and_recursive_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "Y": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+  "X": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+})
+let roll = rolling(Y ~ X, df, window=5)
+assert(glance(roll)["window"][0] == 5, "rolling window")
+assert(nrow(tidy(roll)) == 12, "rolling tidy rows")
+let droll = greeners::rolling(df, "Y", ["X"], window=5)
+assert(glance(droll)["window"][0] == 5, "direct rolling")
+predict df rr = roll, "residuals"
+
+let rec = recursive(Y ~ X, df)
+assert(glance(rec)["n_obs"][0] == 10, "recursive n")
+let drec = greeners::recursive(df, "Y", ["X"])
+assert(glance(drec)["n_obs"][0] == 10, "direct recursive")
+predict df rres = rec, "residuals"
+predict df rc = rec, "cusum"
+predict df rcs = rec, "cusum_sq"
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

@@ -61,7 +61,7 @@ impl Interpreter {
             #[cfg(feature = "greeners-ols")]
             "rolling" | "rols" => self.eval_rolling(args, opts, opt_map),
             #[cfg(feature = "greeners-ols")]
-            "recursive" | "recols" => self.eval_recursive(args, opts),
+            "recursive" | "recols" => self.eval_recursive(args, opts, opt_map),
             #[cfg(all(
                 feature = "greeners-bayesian",
                 feature = "greeners-glm",
@@ -997,12 +997,6 @@ impl Interpreter {
                     (ll, k, n)
                 }
 
-                #[cfg(feature = "greeners-ols")]
-                Value::RollingResult(_) | Value::RecursiveLSResult(_) => {
-                    return Err(HayashiError::Runtime(format!(
-                        "ic(): '{label}' has no log-likelihood — use print() for diagnostics"
-                    )));
-                }
                 _ => {
                     return Err(HayashiError::Runtime(format!(
                     "ic(): model '{label}' has no log-likelihood available for ic() — use print()"

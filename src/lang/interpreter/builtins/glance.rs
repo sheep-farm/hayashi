@@ -80,13 +80,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::RecursiveLSResult(r) => {
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-glm")]
                         Value::GamResult(r) => {
                             let scalar = |v: f64| self.gf(v);
@@ -94,17 +87,6 @@ impl Interpreter {
                             map.insert(
                                 "n".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::RollingResult(r) => {
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "window".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.window as i64)])),
                             );
                         }
                         #[cfg(feature = "greeners-timeseries")]

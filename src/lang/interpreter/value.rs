@@ -222,11 +222,6 @@ pub enum Value {
     #[cfg(feature = "greeners-timeseries")]
     GarchResult(Arc<greeners::garch::GarchResult>),
     DiagResult(Arc<DiagResult>),
-
-    #[cfg(feature = "greeners-ols")]
-    RollingResult(Arc<greeners::rolling::RollingResult>),
-    #[cfg(feature = "greeners-ols")]
-    RecursiveLSResult(Arc<greeners::rolling::RecursiveLSResult>),
     #[cfg(feature = "greeners-glm")]
     GamResult(Arc<greeners::glmgam::GamResult>),
     #[cfg(feature = "greeners-timeseries")]
@@ -532,10 +527,6 @@ impl std::fmt::Display for Value {
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => write!(f, "{r}"),
             Value::DiagResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::RollingResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::RecursiveLSResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]
             Value::GamResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]

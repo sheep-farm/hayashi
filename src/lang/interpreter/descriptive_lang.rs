@@ -1990,6 +1990,9 @@ impl Interpreter {
                         "LowessResult" => {
                             "esttab() does not support lowess — use predict to extract smoothed values"
                         }
+                        "RollingResult" | "RecursiveLSResult" => {
+                            "esttab() does not support rolling/recursive — coefficients vary over time; use print()"
+                        }
                         "DidResult" => {
                             "esttab() does not support did/km — result has its own format; use print()"
                         }
@@ -2005,12 +2008,6 @@ impl Interpreter {
                         _ => "esttab() does not support this model type",
                     };
                     return Err(HayashiError::Runtime(message.into()));
-                }
-                #[cfg(feature = "greeners-ols")]
-                Value::RollingResult(_) | Value::RecursiveLSResult(_) => {
-                    return Err(HayashiError::Runtime(
-                    "esttab() does not support rolling/recursive — coefficients vary over time; use print()".into()
-                ));
                 }
                 #[cfg(feature = "greeners-glm")]
                 Value::GamResult(_) => {

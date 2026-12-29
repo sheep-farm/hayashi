@@ -264,8 +264,6 @@ impl Value {
         match self {
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => Some(model_view_from_garch(r)),
-            #[cfg(feature = "greeners-ols")]
-            Value::RecursiveLSResult(r) => Some(model_view_from_recursive_ls(r)),
             #[cfg(feature = "greeners-glm")]
             Value::GamResult(r) => Some(model_view_from_gam(r)),
             #[cfg(feature = "greeners-timeseries")]
@@ -274,8 +272,6 @@ impl Value {
             Value::VecmResult(r) => Some(model_view_from_vecm(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::SVarResult(r) => Some(model_view_from_svar(r)),
-            #[cfg(feature = "greeners-ols")]
-            Value::RollingResult(r) => Some(model_view_from_rolling(r)),
             Value::ModelResult {
                 display,
                 summary,
@@ -397,31 +393,6 @@ fn model_view_from_garch(r: &Arc<greeners::garch::GarchResult>) -> ModelView {
         fitted_values: None,
         x: None,
         extras,
-    }
-}
-#[cfg(feature = "greeners-causal")]
-#[cfg(feature = "greeners-causal")]
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
-fn model_view_from_recursive_ls(r: &Arc<greeners::rolling::RecursiveLSResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-
-    ModelView {
-        type_name: "RecursiveLSResult".into(),
-        summary: format!("Recursive LS(k={}, n={})", r.params.len(), r.n_obs),
-        variable_names: (0..r.params.len()).map(|i| format!("x{i}")).collect(),
-        params: r.params.clone(),
-        std_errors: Array1::zeros(r.params.len()),
-        test_values: Array1::zeros(r.params.len()),
-        p_values: Array1::ones(r.params.len()),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: Some(r.residuals.clone()),
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
     }
 }
 #[cfg(feature = "greeners-glm")]
@@ -639,40 +610,7 @@ fn model_view_from_vecm(r: &Arc<greeners::vecm::VecmResult>) -> ModelView {
         x: None,
         extras: HashMap::new(),
     }
-}
-#[cfg(feature = "greeners-panel")]
-#[cfg(feature = "greeners-panel")]
-#[cfg(feature = "greeners-panel")]
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
-fn model_view_from_rolling(r: &Arc<greeners::rolling::RollingResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("window".into(), Value::Int(r.window as i64));
-
-    // Use final parameter estimates as the canonical coefficients.
-    let k = r.params_history.ncols();
-    let names = r.variable_names.clone().unwrap_or_default();
-
-    ModelView {
-        type_name: "RollingResult".into(),
-        summary: format!("Rolling OLS(k={}, window={}, n={})", k, r.window, r.n_obs),
-        variable_names: names,
-        params: r.params_history.row(r.n_obs.saturating_sub(1)).to_owned(),
-        std_errors: Array1::zeros(k),
-        test_values: Array1::zeros(k),
-        p_values: Array1::ones(k),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: Some(r.residuals.clone()),
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-
-// ── DAP / field expansion helpers ──────────────────────────────────────────
+} // ── DAP / field expansion helpers ──────────────────────────────────────────
 
 fn array1_to_series(name: &str, arr: &Array1<f64>) -> Value {
     let values: Vec<Value> = arr.iter().map(|&v| Value::Float(v)).collect();
