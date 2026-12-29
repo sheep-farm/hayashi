@@ -20,6 +20,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   Arrow/list values, generic models (`tidy`/`glance`/field access), metadata
   and error propagation.
 - `docs/src/plugin-api-v2.md` documents the new contract.
+- **Generic model access builtins:** `coef(model, term)` and
+  `se(model, term)` extract a single coefficient/standard error from any model
+  exposing `ModelView` (including in-process plugin models) or from `tidy()`
+  DataFrames/dicts. Dedicated model wrappers (`OlsModel`, `BinaryModel`, PCA,
+  Factor, DFM, SUR, 3SLS, Penalized) now expose `to_model_view()` uniformly.
+- **List ordering builtins:** `order(list [, descending=true])` and its alias
+  `argsort(list)` return stable sorting indices for lists and Series. Supports
+  `descending`/`decreasing`/`desc` options.
 
 ### Changed
 

@@ -114,10 +114,12 @@ let s = sort(nums)               // [1, 2, 3]
 let m = map(nums, |x| x * 10)   // [30, 10, 20]
 let u = unique([1, 2, 2, 3])     // [1, 2, 3]
 let r = range(0, 5)              // [0, 1, 2, 3, 4]
+let o = order(nums)              // [1, 2, 0]
+let od = argsort(nums, descending=true) // [0, 2, 1]
 display len(nums)                // 3
 ```
 
-All 16: `push`, `pop`, `insert`, `remove`, `clear`, `reverse`, `index`, `slice`, `join`, `map`, `filter`, `unique`, `flatten`, `sort`, `range`, `len`.
+All 18: `push`, `pop`, `insert`, `remove`, `clear`, `reverse`, `index`, `slice`, `join`, `map`, `filter`, `unique`, `flatten`, `sort`, `order`, `argsort`, `range`, `len`.
 
 ## Dict operations
 

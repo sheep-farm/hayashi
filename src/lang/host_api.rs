@@ -569,6 +569,6 @@ mod tests {
         let exported = value_to_json(&model);
         assert_eq!(exported["kind"], "model");
         assert_eq!(exported["modelType"], "OlsResult");
-        assert!(exported["estimate"].as_array().unwrap().len() >= 1);
+        assert!(!exported["estimate"].as_array().unwrap().is_empty());
     }
 }

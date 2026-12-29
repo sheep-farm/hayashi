@@ -74,6 +74,20 @@ keep t if p_value < 0.05
 print(t)
 ```
 
+## coef and se — direct coefficient access
+
+Instead of scanning `tidy()` output manually, extract one estimate (or
+standard error) by term name. Works for any model exposing the canonical
+`ModelView` (including in-process plugin models) and for `tidy()` DataFrames:
+
+```hayashi
+let m = ols(Y ~ X1 + X2, df)
+let b1 = coef(m, "X1")
+let s1 = se(m, "X1")
+let t = tidy(m)
+assert(coef(t, "X1") == b1)
+```
+
 ## glance — model fit statistics
 
 ```

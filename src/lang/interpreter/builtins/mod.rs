@@ -17,6 +17,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "append",
     "archtest",
     "ardl",
+    "argsort",
     "arima",
     "asin",
     "assert",
@@ -63,6 +64,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "clogit",
     "cmnlogit",
     "codebook",
+    "coef",
     "coefplot",
     "collapse",
     "comb",
@@ -290,6 +292,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "ols",
     "omnibus",
     "oprobit",
+    "order",
     "orf",
     "outer",
     "pacf",
@@ -385,6 +388,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "rzipf",
     "scatter",
     "sd",
+    "se",
     "set_seed",
     "setar",
     "sfa_production",
@@ -486,7 +490,9 @@ mod datetime;
 mod glance;
 mod list_builtins;
 mod list_files;
+mod model_access;
 mod names;
+mod order;
 mod regex;
 mod scalar_aggregations;
 mod series_methods;
@@ -605,6 +611,7 @@ impl Interpreter {
             | "join" | "map" | "unique" | "flatten" | "chain" | "range" => {
                 self.series_methods(func, args, opts, _opt_map)
             }
+            "argsort" | "order" => self.order_method(func, args, opts, _opt_map),
             "upper" | "lower" | "trim" | "write" | "file_exists" | "ensure_dir" | "contains"
             | "starts_with" | "ends_with" | "substr" | "split" | "str_replace" => {
                 self.string_functions(func, args, opts, _opt_map)
@@ -620,6 +627,7 @@ impl Interpreter {
                 feature = "greeners-timeseries"
             ))]
             "tidy" => self.tidy(func, args, opts, _opt_map),
+            "coef" | "se" => self.model_access(func, args, opts, _opt_map),
             "int" | "float" | "str" | "string" | "bool" | "is_nil" | "is_int" | "is_float"
             | "is_bool" | "is_str" | "is_string" | "is_list" | "is_dict" | "is_df"
             | "is_dataframe" | "is_fn" | "is_function" | "type" | "typeof" => {

@@ -1,3 +1,4 @@
+use super::model::Model;
 use super::{Series, Value};
 use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
@@ -262,6 +263,19 @@ impl std::fmt::Debug for ModelView {
 impl Value {
     pub fn to_model_view(&self) -> Option<ModelView> {
         match self {
+            Value::OlsResult(m) => Some(m.to_model_view()),
+            #[cfg(feature = "greeners-glm")]
+            Value::BinaryResult(m) => Some(m.to_model_view()),
+            #[cfg(feature = "greeners-ols")]
+            Value::SurResult(m) => Some(m.to_model_view()),
+            Value::PcaResult(m) => Some(m.to_model_view()),
+            Value::FactorResult(m) => Some(m.to_model_view()),
+            #[cfg(feature = "greeners-timeseries")]
+            Value::DFMResult(m) => Some(m.to_model_view()),
+            #[cfg(feature = "greeners-ols")]
+            Value::ThreeSLSResult(m) => Some(m.to_model_view()),
+            #[cfg(feature = "greeners-ols")]
+            Value::PenalizedResult(m) => Some(m.to_model_view()),
             #[cfg(feature = "greeners-ols")]
             Value::IvResult(r) => Some(model_view_from_iv(r)),
             #[cfg(feature = "greeners-panel")]

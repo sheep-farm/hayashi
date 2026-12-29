@@ -131,6 +131,8 @@ assert(nrow(t) == 3, "make table rows")
 assert(tt["estimate"][1] == 2, "tidy estimate")
 assert(gl["r2"][0] == 0.9, "glance fit")
 assert(m["r2"] == 0.9, "model field")
+assert(coef(m, "x") == 2, "plugin model coef")
+assert(se(m, "x") == 0.2, "plugin model se")
 "#,
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
