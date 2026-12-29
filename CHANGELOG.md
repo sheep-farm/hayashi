@@ -148,6 +148,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::OrderedResult`; `margins()` and prediction consume the generic
   `ModelView` design matrix and extras (cutpoints, category count, model name),
   and thresholds appear as `_cutN` coefficients in `tidy()`.
+- **Multinomial and zero-inflated plugins:** `mlogit`, `zip` and `zinb` plus
+  their `greeners::` namespace forms now run through `GreenersPlugin`. Removed
+  `Value::MNLogitResult` and `Value::ZeroInflatedResult`; `tidy()` keeps the
+  `outcome` column for multinomial models via model extras, DAP/field access
+  gains `category_*`/`count_coefficients`/`inflate_coefficients` tables, and
+  ZIP/ZINB prediction reads count/inflate coefficients from extras.
 
 ### Changed
 

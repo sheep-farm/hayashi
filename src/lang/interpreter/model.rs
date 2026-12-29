@@ -209,7 +209,9 @@ impl Model for GenericModel {
                     return Ok(values.to_vec());
                 }
                 if let Some(x) = self.view.x.as_ref() {
-                    return Ok(x.dot(&self.view.params).to_vec());
+                    if x.ncols() == self.view.params.len() {
+                        return Ok(x.dot(&self.view.params).to_vec());
+                    }
                 }
                 Err(HayashiError::Runtime(format!(
                     "predict: kind '{kind}' needs a design matrix for {}",

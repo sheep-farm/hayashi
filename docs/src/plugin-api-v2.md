@@ -215,6 +215,13 @@ They accept `terms`; thresholds are exposed as `_cutN` rows in `tidy()`,
 `margins()` reads the design matrix/cutpoints from model extras, and
 prediction supports `xb`, `yhat`, `pr` and `prN`.
 
+`greeners::mlogit` (`mlogit`) exposes multinomial logit (`MNLogitResult`):
+`tidy()` returns `term` + `outcome` columns, extra `category_*` tables are
+available on the model, and `greeners::zip` / `greeners::zinb` (`zip`/`zinb`)
+expose zero-inflated count models (`ZeroInflatedResult`) with `count_*` and
+`inflate_*` coefficients, optional `inflate=[...]`, and prediction kinds
+`count`/`mu`/`fitted`/`pr0`.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -266,7 +273,7 @@ Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
-`poisson`, `nbreg`, `ologit` and `oprobit` in this way, so registering it makes the corresponding
+`poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip` and `zinb` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

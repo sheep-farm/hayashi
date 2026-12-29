@@ -1883,8 +1883,7 @@ impl Interpreter {
             if let Some(mv) = val.to_model_view() {
                 let skip = matches!(
                     mv.type_name.as_str(),
-                    "OrderedResult"
-                        | "TobitResult"
+                    "TobitResult"
                         | "HeckmanResult"
                         | "PanelGlsResult"
                         | "ZeroInflatedResult"
@@ -1930,10 +1929,17 @@ impl Interpreter {
                 }
             }
             match val {
-                Value::Model(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support this model type".into(),
-                    ));
+                Value::Model(m) => {
+                    let message = match m.type_name() {
+                        "ZeroInflatedResult" => {
+                            "esttab() does not support zip/zinb (two equations) — use print()"
+                        }
+                        "MNLogitResult" => {
+                            "esttab() does not support mlogit (multiple equations) — use print()"
+                        }
+                        _ => "esttab() does not support this model type",
+                    };
+                    return Err(HayashiError::Runtime(message.into()));
                 }
                 #[cfg(feature = "greeners-ols")]
                 Value::TobitResult(r) => {
@@ -2123,24 +2129,11 @@ impl Interpreter {
                         r.n_obs,
                     ));
                 }
-                #[cfg(feature = "greeners-glm")]
-                Value::ZeroInflatedResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support zip/zinb (two equations) — use print()".into(),
-                    ));
-                }
                 #[cfg(feature = "greeners-ols")]
                 Value::RollingResult(_) | Value::RecursiveLSResult(_) => {
                     return Err(HayashiError::Runtime(
                     "esttab() does not support rolling/recursive — coefficients vary over time; use print()".into()
                 ));
-                }
-                #[cfg(feature = "greeners-glm")]
-                Value::MNLogitResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support mlogit (multiple equations) — use print()"
-                            .into(),
-                    ));
                 }
                 #[cfg(feature = "greeners-causal")]
                 Value::DidResult(_) => {

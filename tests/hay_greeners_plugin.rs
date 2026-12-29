@@ -349,3 +349,38 @@ predict df yh = ml, "yhat"
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_mnlogit_and_zero_inflated_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let cat = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+  "y": [1.0, 2.0, 3.0, 1.0, 2.0, 3.0, 1.0, 3.0, 2.0, 2.0, 3.0, 1.0]
+})
+let mm = mlogit(y ~ x, cat)
+assert(nrow(tidy(mm)) == 4, "mlogit tidy rows")
+assert(glance(mm)["n_categories"][0] == 3, "mlogit categories")
+let dm = greeners::mlogit(cat, "y", ["x"])
+assert(abs(coef(dm, "x:1") - coef(mm, "x:1")) < 1e-8, "direct mlogit matches global")
+
+let zi = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+  "y": [0.0, 0.0, 1.0, 2.0, 0.0, 3.0, 1.0, 0.0, 2.0, 4.0]
+})
+let mz = zip(y ~ x, zi)
+assert(nrow(tidy(mz)) == 4, "zip tidy rows")
+assert(glance(mz)["n"][0] == 10, "zip n")
+let dz = greeners::zip(zi, "y", ["x"])
+assert(abs(coef(dz, "count_x") - coef(mz, "count_x")) < 1e-8, "direct zip matches global")
+let mn = zinb(y ~ x, zi)
+assert(nrow(tidy(mn)) == 4, "zinb tidy rows")
+assert(glance(mn)["alpha"][0] >= 0.0, "zinb alpha")
+predict zi cnt = mz, "count"
+predict zi p0 = mz, "pr0"
+predict zi ncnt = mn, "count"
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

@@ -6,8 +6,9 @@
 
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
 use greeners::{
-    CorrStructure, CovarianceType, DataFrame, Family, FixedEffects, Formula, Link, Logit, NegBin,
-    OrderedLogit, OrderedProbit, Poisson, Probit, RandomEffects, GEE, GLM, IV, OLS,
+    CorrStructure, CovarianceType, DataFrame, Family, FixedEffects, Formula, Link, Logit, MNLogit,
+    NegBin, OrderedLogit, OrderedProbit, Poisson, Probit, RandomEffects, GEE, GLM, IV, OLS, ZINB,
+    ZIP,
 };
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
@@ -120,6 +121,18 @@ impl Plugin for GreenersPlugin {
                 name: "oprobit",
                 function: "oprobit",
             },
+            PluginBuiltin {
+                name: "mlogit",
+                function: "mlogit",
+            },
+            PluginBuiltin {
+                name: "zip",
+                function: "zip",
+            },
+            PluginBuiltin {
+                name: "zinb",
+                function: "zinb",
+            },
         ]
     }
 
@@ -153,6 +166,9 @@ impl Plugin for GreenersPlugin {
             "nbreg" | "negbin" => handle_count("nbreg", args, options),
             "ologit" => handle_ordered("ologit", args, options),
             "oprobit" => handle_ordered("oprobit", args, options),
+            "mlogit" => handle_mnlogit(args, options),
+            "zip" => handle_zero_inflated("zip", args, options),
+            "zinb" => handle_zero_inflated("zinb", args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -815,6 +831,288 @@ fn handle_ordered(
     model.extras.insert(
         "thresholds".into(),
         PluginValue::float_array(result.thresholds.clone()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_mnlogit(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["intercept", "terms", "intercept_only"])?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "mlogit: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("mlogit: y column must be a string"))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "mlogit",
+    )?;
+    let result = MNLogit::fit_with_names(&y, &x, Some(display_terms.clone()))
+        .map_err(|error| PluginError::new(format!("mlogit failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "MNLogit(k={}, n={}), pseudo-R2={:.4}",
+        result.params.nrows(),
+        result.n_obs,
+        result.pseudo_r2
+    );
+    let slope_names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let outcomes: Vec<String> = (0..result.params.ncols())
+        .map(|col| {
+            result
+                .category_labels
+                .get(col)
+                .map(|value| format!("{value:.0}"))
+                .unwrap_or_else(|| format!("cat{col}"))
+        })
+        .collect();
+    let mut terms = Vec::with_capacity(result.params.len());
+    let mut params = Vec::with_capacity(result.params.len());
+    let mut std_errors = Vec::with_capacity(result.params.len());
+    let mut test_values = Vec::with_capacity(result.params.len());
+    let mut p_values = Vec::with_capacity(result.params.len());
+    let mut outcome_tables = Vec::new();
+    for (col, outcome) in outcomes.iter().enumerate() {
+        let cat_params = result.params.column(col).to_vec();
+        let cat_se = result.std_errors.column(col).to_vec();
+        let cat_z = result.z_values.column(col).to_vec();
+        let cat_p = result.p_values.column(col).to_vec();
+        for row in 0..result.params.nrows() {
+            let term = slope_names
+                .get(row)
+                .cloned()
+                .unwrap_or_else(|| format!("x{row}"));
+            terms.push(format!("{term}:{outcome}"));
+            params.push(cat_params[row]);
+            std_errors.push(cat_se[row]);
+            test_values.push(cat_z[row]);
+            p_values.push(cat_p[row]);
+        }
+        outcome_tables.push((
+            format!("category_{outcome}"),
+            coef_table(&slope_names, &cat_params, &cat_se, &cat_z, &cat_p)?,
+        ));
+    }
+    let design_names: Vec<String> = if slope_names.len() == x.ncols() {
+        slope_names.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let mut model = PluginModel::new("MNLogitResult", summary)
+        .with_coefficients(terms, params, std_errors, test_values, p_values)
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("pseudo_r2".into(), result.pseudo_r2);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_categories".into(), result.n_categories as f64);
+    model.extras.insert(
+        "slope_names".into(),
+        PluginValue::List(slope_names.into_iter().map(PluginValue::Text).collect()),
+    );
+    model.extras.insert(
+        "outcome_labels".into(),
+        PluginValue::List(outcomes.into_iter().map(PluginValue::Text).collect()),
+    );
+    for (name, table) in outcome_tables {
+        model.extras.insert(name, PluginValue::Table(table));
+    }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_zero_inflated(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &["inflate", "intercept", "terms", "intercept_only"],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: y column must be a string")))?;
+    let (y, x_count, count_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        kind,
+    )?;
+    let inflate_requested = match options.get("inflate") {
+        Some(PluginValue::List(items)) => Some(
+            items
+                .iter()
+                .map(|item| {
+                    item.as_str().map(str::to_string).ok_or_else(|| {
+                        PluginError::new(format!("{kind}: inflate must be a list of column names"))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => {
+            return Err(PluginError::new(format!(
+                "{kind}: inflate must be a list of column names"
+            )))
+        }
+    };
+    let (x_inflate, inflate_terms) = match inflate_requested {
+        Some(names) => {
+            let mut regressors = Vec::with_capacity(names.len());
+            for name in &names {
+                regressors.push((name.clone(), column_f64(table, name)?));
+            }
+            let x = if regressors.is_empty() {
+                Array2::<f64>::ones((y.len(), 1))
+            } else {
+                build_design(true, &regressors).1
+            };
+            let terms = std::iter::once("_cons".to_string())
+                .chain(names.into_iter())
+                .collect::<Vec<_>>();
+            (x, terms)
+        }
+        None => (x_count.clone(), count_terms.clone()),
+    };
+    let result = if kind == "zinb" {
+        ZINB::fit_with_names(
+            &y,
+            &x_count,
+            Some(&x_inflate),
+            Some(count_terms.clone()),
+            Some(inflate_terms.clone()),
+        )
+    } else {
+        ZIP::fit_with_names(
+            &y,
+            &x_count,
+            Some(&x_inflate),
+            Some(count_terms.clone()),
+            Some(inflate_terms.clone()),
+        )
+    }
+    .map_err(|error| PluginError::new(format!("{kind} failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "{}(count={}, inflate={}, n={}), logLik={:.4}",
+        result.model_name,
+        result.count_params.len(),
+        result.inflate_params.len(),
+        result.n_obs,
+        result.log_likelihood
+    );
+    let mut terms = Vec::new();
+    for name in count_terms.iter() {
+        terms.push(format!("count_{name}"));
+    }
+    for name in inflate_terms.iter() {
+        terms.push(format!("inflate_{name}"));
+    }
+    let mut params = result.count_params.to_vec();
+    params.extend(result.inflate_params.iter().copied());
+    let mut std_errors = result.count_std_errors.to_vec();
+    std_errors.extend(result.inflate_std_errors.iter().copied());
+    let mut test_values = result.count_z_values.to_vec();
+    test_values.extend(result.inflate_z_values.iter().copied());
+    let mut p_values = result.count_p_values.to_vec();
+    p_values.extend(result.inflate_p_values.iter().copied());
+    let count_table = coef_table(
+        &count_terms,
+        result.count_params.as_slice().unwrap_or(&[]),
+        result.count_std_errors.as_slice().unwrap_or(&[]),
+        result.count_z_values.as_slice().unwrap_or(&[]),
+        result.count_p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let inflate_table = coef_table(
+        &inflate_terms,
+        result.inflate_params.as_slice().unwrap_or(&[]),
+        result.inflate_std_errors.as_slice().unwrap_or(&[]),
+        result.inflate_z_values.as_slice().unwrap_or(&[]),
+        result.inflate_p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let design_names: Vec<String> = if count_terms.len() == x_count.ncols() {
+        count_terms.clone()
+    } else {
+        (0..x_count.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let mut model = PluginModel::new("ZeroInflatedResult", summary)
+        .with_coefficients(terms, params, std_errors, test_values, p_values)
+        .with_display(display)
+        .with_design_matrix(design_table(&x_count, &design_names)?);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    if let Some(alpha) = result.alpha {
+        model.fit.insert("alpha".into(), alpha);
+    }
+    model.extras.insert(
+        "model_name".into(),
+        PluginValue::Text(result.model_name.clone()),
+    );
+    model.extras.insert(
+        "count_names".into(),
+        PluginValue::List(count_terms.into_iter().map(PluginValue::Text).collect()),
+    );
+    model.extras.insert(
+        "inflate_names".into(),
+        PluginValue::List(inflate_terms.into_iter().map(PluginValue::Text).collect()),
+    );
+    model.extras.insert(
+        "count_params".into(),
+        PluginValue::float_array(result.count_params.to_vec()),
+    );
+    model.extras.insert(
+        "inflate_params".into(),
+        PluginValue::float_array(result.inflate_params.to_vec()),
+    );
+    model
+        .extras
+        .insert("count_coefficients".into(), PluginValue::Table(count_table));
+    model.extras.insert(
+        "inflate_coefficients".into(),
+        PluginValue::Table(inflate_table),
     );
     Ok(PluginValue::Model(model))
 }

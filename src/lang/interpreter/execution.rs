@@ -665,6 +665,9 @@ impl Interpreter {
             (Value::Model(m), k) if m.type_name() == "OrderedResult" => {
                 Self::predict_ordered_generic(&m.to_model_view(), k, df)
             }
+            (Value::Model(m), k) if m.type_name() == "ZeroInflatedResult" => {
+                Self::predict_zero_inflated_generic(&m.to_model_view(), k, df)
+            }
             (Value::Model(m), k) => m.predict(k, None),
             #[cfg(feature = "greeners-ols")]
             (Value::TobitResult(r), k) => self.predict_tobit_vals(r, k, df),
@@ -680,8 +683,6 @@ impl Interpreter {
             (Value::GlsarResult(r), k) => self.predict_glsar_vals(r, k, df, varname),
             #[cfg(feature = "greeners-bayesian")]
             (Value::MixedResult(r), k) => self.predict_mixedlm_vals(r, k, df),
-            #[cfg(feature = "greeners-glm")]
-            (Value::ZeroInflatedResult(r), k) => self.predict_zero_inflated_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
             (Value::RollingResult(r), k) => self.predict_rolling_vals(r, k),
             #[cfg(feature = "greeners-ols")]
@@ -965,20 +966,70 @@ impl Interpreter {
         }
     }
 
-    #[cfg(feature = "greeners-glm")]
-    fn predict_zero_inflated_vals(
-        &self,
-        r: &greeners::zero_inflated::ZeroInflatedResult,
+    fn predict_zero_inflated_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
         df: &DataFrame,
     ) -> Result<Vec<f64>> {
-        let count_names = r.count_var_names.as_deref();
-        let inflate_names = r.inflate_var_names.as_deref().or(count_names);
-        let x_c = build_x_from_varnames(df, count_names.unwrap_or(&[]))?;
-        let x_i = build_x_from_varnames(df, inflate_names.unwrap_or(&[]))?;
+        let list_strings = |key: &str| -> Option<Vec<String>> {
+            match view.extras.get(key) {
+                Some(Value::List(items)) => Some(
+                    items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Value::Str(name) => Some(name.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            }
+        };
+        let list_f64 = |key: &str| -> Vec<f64> {
+            match view.extras.get(key) {
+                Some(Value::List(items)) => items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Float(value) => Some(*value),
+                        Value::Int(value) => Some(*value as f64),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            }
+        };
+        let count_names = list_strings("count_names").unwrap_or_default();
+        let inflate_names = list_strings("inflate_names").unwrap_or_else(|| count_names.clone());
+        let count_params = list_f64("count_params");
+        let inflate_params = list_f64("inflate_params");
+        let x_count = build_x_from_varnames(df, &count_names)?;
+        let x_inflate = build_x_from_varnames(df, &inflate_names)?;
+        let mu = x_count.dot(&Array1::from(count_params)).mapv(f64::exp);
+        let pi = x_inflate
+            .dot(&Array1::from(inflate_params))
+            .mapv(|v| 1.0 / (1.0 + (-v).exp()));
         match kind {
-            "count" | "mu" | "fitted" => Ok(r.predict_count(&x_c, &x_i).to_vec()),
-            "pr0" => Ok(r.predict_proba_zero(&x_c, &x_i).to_vec()),
+            "count" | "mu" | "fitted" => Ok(((1.0 - &pi) * mu).to_vec()),
+            "pr0" => {
+                let alpha = match view.fit.get("alpha") {
+                    Some(Value::Float(value)) => Some(*value),
+                    Some(Value::Int(value)) => Some(*value as f64),
+                    _ => None,
+                };
+                let n = mu.len();
+                let mut out = Vec::with_capacity(n);
+                for i in 0..n {
+                    let f0 = match alpha {
+                        Some(alpha) if alpha > 0.0 => {
+                            let r = 1.0 / alpha;
+                            (r / (r + mu[i])).powf(r)
+                        }
+                        _ => (-mu[i]).exp(),
+                    };
+                    out.push(pi[i] + (1.0 - pi[i]) * f0);
+                }
+                Ok(out)
+            }
             k => Err(HayashiError::Runtime(format!(
                 "predict ZIP/ZINB: kind '{k}' unknown — use: count, pr0"
             ))),

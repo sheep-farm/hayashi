@@ -92,7 +92,67 @@ impl Interpreter {
                 let mut map = std::collections::HashMap::<String, Value>::new();
 
                 if let Some(mv) = val.to_model_view() {
-                    map = mv.to_tidy_map();
+                    if mv.type_name == "MNLogitResult" {
+                        let list_strings = |key: &str| -> Vec<String> {
+                            match mv.extras.get(key) {
+                                Some(Value::List(items)) => items
+                                    .iter()
+                                    .filter_map(|item| match item {
+                                        Value::Str(name) => Some(name.clone()),
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            }
+                        };
+                        let slope_names = list_strings("slope_names");
+                        let outcomes = list_strings("outcome_labels");
+                        let k_rows = slope_names.len().max(1);
+                        let n = mv.params.len();
+                        let mut term = Vec::with_capacity(n);
+                        let mut outcome = Vec::with_capacity(n);
+                        let mut estimate = Vec::with_capacity(n);
+                        let mut se = Vec::with_capacity(n);
+                        let mut stat = Vec::with_capacity(n);
+                        let mut pval = Vec::with_capacity(n);
+                        for idx in 0..n {
+                            let col = idx / k_rows;
+                            let row = idx % k_rows;
+                            term.push(Value::Str(
+                                slope_names
+                                    .get(row)
+                                    .cloned()
+                                    .unwrap_or_else(|| format!("x{row}")),
+                            ));
+                            outcome.push(Value::Str(
+                                outcomes
+                                    .get(col)
+                                    .cloned()
+                                    .unwrap_or_else(|| format!("cat{col}")),
+                            ));
+                            estimate.push(Value::Float(mv.params[idx]));
+                            se.push(Value::Float(
+                                mv.std_errors.get(idx).copied().unwrap_or(f64::NAN),
+                            ));
+                            stat.push(Value::Float(
+                                mv.test_values.get(idx).copied().unwrap_or(f64::NAN),
+                            ));
+                            pval.push(Value::Float(
+                                mv.p_values.get(idx).copied().unwrap_or(f64::NAN),
+                            ));
+                        }
+                        let nan_col = vec![Value::Float(f64::NAN); n];
+                        map.insert("term".into(), Value::List(Arc::new(term)));
+                        map.insert("outcome".into(), Value::List(Arc::new(outcome)));
+                        map.insert("estimate".into(), Value::List(Arc::new(estimate)));
+                        map.insert("std_error".into(), Value::List(Arc::new(se)));
+                        map.insert("statistic".into(), Value::List(Arc::new(stat)));
+                        map.insert("p_value".into(), Value::List(Arc::new(pval)));
+                        map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
+                        map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
+                    } else {
+                        map = mv.to_tidy_map();
+                    }
                 } else {
                     match val {
                         #[cfg(feature = "greeners-ols")]
@@ -393,43 +453,6 @@ impl Interpreter {
                                 &r.p_values,
                             );
                         }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::ZeroInflatedResult(r) => {
-                            // Combine count and inflate params
-                            let nc = r.count_params.len();
-                            let ni = r.inflate_params.len();
-                            let n = nc + ni;
-                            let mut params = ndarray::Array1::<f64>::zeros(n);
-                            let mut ses = ndarray::Array1::<f64>::zeros(n);
-                            let mut tv = ndarray::Array1::<f64>::zeros(n);
-                            let mut pv = ndarray::Array1::<f64>::zeros(n);
-                            let mut names: Vec<String> = Vec::with_capacity(n);
-                            let count_names = r.count_var_names.clone().unwrap_or_default();
-                            let inflate_names = r.inflate_var_names.clone().unwrap_or_default();
-                            for i in 0..nc {
-                                params[i] = r.count_params[i];
-                                ses[i] = r.count_std_errors[i];
-                                tv[i] = r.count_z_values[i];
-                                pv[i] = r.count_p_values[i];
-                                let nm = count_names
-                                    .get(i)
-                                    .cloned()
-                                    .unwrap_or_else(|| format!("x{i}"));
-                                names.push(format!("count_{nm}"));
-                            }
-                            for i in 0..ni {
-                                params[nc + i] = r.inflate_params[i];
-                                ses[nc + i] = r.inflate_std_errors[i];
-                                tv[nc + i] = r.inflate_z_values[i];
-                                pv[nc + i] = r.inflate_p_values[i];
-                                let nm = inflate_names
-                                    .get(i)
-                                    .cloned()
-                                    .unwrap_or_else(|| format!("x{i}"));
-                                names.push(format!("inflate_{nm}"));
-                            }
-                            map = self.build_tidy_simple(names, &params, &ses, &tv, &pv);
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::AutoRegResult(r) => {
                             map = self.build_tidy_simple(
@@ -550,69 +573,6 @@ impl Interpreter {
                             map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
                             map.insert("smd_before".into(), Value::List(Arc::new(smd_before)));
                             map.insert("smd_after".into(), Value::List(Arc::new(smd_after)));
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::MNLogitResult(r) => {
-                            let k = r.params.nrows();
-                            let j = r.params.ncols();
-                            let mut term = Vec::new();
-                            let mut outcome = Vec::new();
-                            let mut estimate = Vec::new();
-                            let mut se = Vec::new();
-                            let mut stat = Vec::new();
-                            let mut p = Vec::new();
-                            let vnames = r.variable_names.clone().unwrap_or_default();
-                            for col in 0..j {
-                                let out = r
-                                    .category_labels
-                                    .get(col)
-                                    .map(|v| format!("{v:.0}"))
-                                    .unwrap_or_else(|| format!("cat{col}"));
-                                for row in 0..k {
-                                    let name = vnames
-                                        .get(row)
-                                        .cloned()
-                                        .unwrap_or_else(|| format!("x{row}"));
-                                    term.push(name);
-                                    outcome.push(out.clone());
-                                    estimate.push(r.params[[row, col]]);
-                                    se.push(r.std_errors[[row, col]]);
-                                    stat.push(r.z_values[[row, col]]);
-                                    p.push(r.p_values[[row, col]]);
-                                }
-                            }
-                            let n = estimate.len();
-                            map.insert(
-                                "term".into(),
-                                Value::List(Arc::new(term.into_iter().map(Value::Str).collect())),
-                            );
-                            map.insert(
-                                "outcome".into(),
-                                Value::List(Arc::new(
-                                    outcome.into_iter().map(Value::Str).collect(),
-                                )),
-                            );
-                            map.insert(
-                                "estimate".into(),
-                                Value::List(Arc::new(
-                                    estimate.into_iter().map(Value::Float).collect(),
-                                )),
-                            );
-                            map.insert(
-                                "std_error".into(),
-                                Value::List(Arc::new(se.into_iter().map(Value::Float).collect())),
-                            );
-                            map.insert(
-                                "statistic".into(),
-                                Value::List(Arc::new(stat.into_iter().map(Value::Float).collect())),
-                            );
-                            map.insert(
-                                "p_value".into(),
-                                Value::List(Arc::new(p.into_iter().map(Value::Float).collect())),
-                            );
-                            let nan_col = vec![Value::Float(f64::NAN); n];
-                            map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
-                            map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
                         }
                         #[cfg(feature = "greeners-survival")]
                         Value::KMResult(r) => {

@@ -1048,12 +1048,6 @@ impl Interpreter {
                 Value::TobitResult(r) => (r.log_likelihood, r.params.len(), r.n_obs),
                 #[cfg(feature = "greeners-bayesian")]
                 Value::MixedResult(r) => (r.log_likelihood, r.fixed_effects.len(), r.n_obs),
-                #[cfg(feature = "greeners-glm")]
-                Value::ZeroInflatedResult(r) => (
-                    r.log_likelihood,
-                    r.count_params.len() + r.inflate_params.len(),
-                    r.n_obs,
-                ),
                 #[cfg(feature = "greeners-ols")]
                 Value::RollingResult(_) | Value::RecursiveLSResult(_) => {
                     return Err(HayashiError::Runtime(format!(
@@ -1243,8 +1237,6 @@ impl Interpreter {
                 Value::TobitResult(r) => r.log_likelihood,
                 #[cfg(feature = "greeners-bayesian")]
                 Value::MixedResult(r) => r.log_likelihood,
-                #[cfg(feature = "greeners-glm")]
-                Value::ZeroInflatedResult(r) => r.log_likelihood,
                 _ => {
                     return Err(
                         self.rt_err(format!("akaike_weights: '{label}' has no log-likelihood"))
@@ -1258,8 +1250,6 @@ impl Interpreter {
                 Value::TobitResult(r) => r.params.len(),
                 #[cfg(feature = "greeners-bayesian")]
                 Value::MixedResult(r) => r.fixed_effects.len(),
-                #[cfg(feature = "greeners-glm")]
-                Value::ZeroInflatedResult(r) => r.count_params.len() + r.inflate_params.len(),
                 _ => 0,
             };
             labels.push(label);
@@ -1326,11 +1316,6 @@ impl Interpreter {
 Value::TobitResult(r) => (r.log_likelihood, r.params.len()),
                         #[cfg(feature = "greeners-bayesian")]
 Value::MixedResult(r) => (r.log_likelihood, r.fixed_effects.len()),
-                        #[cfg(feature = "greeners-glm")]
-Value::ZeroInflatedResult(r) => (
-                r.log_likelihood,
-                r.count_params.len() + r.inflate_params.len(),
-            ),
                         #[cfg(feature = "greeners-glm")]
                         #[cfg(feature = "greeners-timeseries")]
 Value::GarchResult(r) => (r.log_likelihood, r.params.len()),

@@ -282,8 +282,6 @@ impl Value {
             Value::CoxResult(r) => Some(model_view_from_cox(r)),
             #[cfg(feature = "greeners-bayesian")]
             Value::MixedResult(r) => Some(model_view_from_mixed(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::ZeroInflatedResult(r) => Some(model_view_from_zero_inflated(r)),
             #[cfg(feature = "greeners-panel")]
             Value::ThresholdResult(r) => Some(model_view_from_threshold(r)),
             #[cfg(feature = "greeners-causal")]
@@ -739,59 +737,6 @@ fn model_view_from_mixed(r: &Arc<greeners::mixed::MixedResult>) -> ModelView {
         fitted_values: None,
         x: None,
         extras,
-    }
-}
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_zero_inflated(
-    r: &Arc<greeners::zero_inflated::ZeroInflatedResult>,
-) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    if let Some(alpha) = r.alpha {
-        fit.insert("alpha".into(), Value::Float(alpha));
-    }
-
-    let mut names = Vec::new();
-    for i in 0..r.count_params.len() {
-        names.push(format!("count_x{i}"));
-    }
-    for i in 0..r.inflate_params.len() {
-        names.push(format!("inflate_x{i}"));
-    }
-    let mut params = r.count_params.to_vec();
-    params.extend(r.inflate_params.iter());
-    let mut se = r.count_std_errors.to_vec();
-    se.extend(r.inflate_std_errors.iter());
-    let mut z = r.count_z_values.to_vec();
-    z.extend(r.inflate_z_values.iter());
-    let mut p = r.count_p_values.to_vec();
-    p.extend(r.inflate_p_values.iter());
-
-    ModelView {
-        type_name: "ZeroInflatedResult".into(),
-        summary: format!(
-            "{}(count={}, inflate={}, n={})",
-            r.model_name,
-            r.count_params.len(),
-            r.inflate_params.len(),
-            r.n_obs
-        ),
-        variable_names: names,
-        params: Array1::from(params),
-        std_errors: Array1::from(se),
-        test_values: Array1::from(z),
-        p_values: Array1::from(p),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
     }
 }
 #[cfg(feature = "greeners-panel")]
@@ -1605,7 +1550,7 @@ pub fn model_view_to_children(mv: &ModelView) -> Vec<(String, Value)> {
             ));
         }
     } else if let Some(x) = mv.x.as_ref() {
-        if !x.is_empty() {
+        if !x.is_empty() && x.ncols() == mv.params.len() {
             let fitted = x.dot(&mv.params);
             vars.push((
                 "fitted_values".into(),

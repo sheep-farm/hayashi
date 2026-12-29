@@ -247,8 +247,6 @@ pub enum Value {
     SynthResult(Arc<greeners::synth::SynthResult>),
     #[cfg(feature = "greeners-causal")]
     PsmResult(Arc<greeners::psm::PsmResult>),
-    #[cfg(feature = "greeners-glm")]
-    MNLogitResult(Arc<greeners::mnlogit::MNLogitResult>),
     #[cfg(feature = "greeners-causal")]
     DidResult(Arc<greeners::did::DidResult>),
     #[cfg(feature = "greeners-survival")]
@@ -257,8 +255,6 @@ pub enum Value {
     CoxResult(Arc<greeners::survival::CoxResult>),
     #[cfg(feature = "greeners-ols")]
     RlmResult(Arc<greeners::rlm::RlmResult>),
-    #[cfg(feature = "greeners-glm")]
-    ZeroInflatedResult(Arc<greeners::zero_inflated::ZeroInflatedResult>),
     #[cfg(feature = "greeners-bayesian")]
     MixedResult(Arc<greeners::mixed::MixedResult>),
     #[cfg(feature = "greeners-glm")]
@@ -645,8 +641,6 @@ impl std::fmt::Display for Value {
             Value::SynthResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
             Value::PsmResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::MNLogitResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
             Value::DidResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-survival")]
@@ -655,8 +649,6 @@ impl std::fmt::Display for Value {
             Value::CoxResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]
             Value::RlmResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::ZeroInflatedResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-bayesian")]
             Value::MixedResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]

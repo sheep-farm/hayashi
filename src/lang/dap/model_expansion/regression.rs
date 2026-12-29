@@ -143,56 +143,6 @@ pub fn fe2sls_fit_dict(r: &greeners::panel::PanelIvResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-pub fn zero_inflated_children(
-    r: &greeners::zero_inflated::ZeroInflatedResult,
-) -> Vec<(String, Value)> {
-    let mut vars = Vec::new();
-    let count_names = r.count_var_names.clone().unwrap_or_default();
-    let inflate_names = r.inflate_var_names.clone().unwrap_or_default();
-
-    let count_coef = coef_dataframe(
-        &count_names,
-        &r.count_params,
-        &r.count_std_errors,
-        &r.count_z_values,
-        &r.count_p_values,
-        None,
-        None,
-    );
-    vars.push(("count_coefficients".into(), count_coef));
-
-    let inflate_coef = coef_dataframe(
-        &inflate_names,
-        &r.inflate_params,
-        &r.inflate_std_errors,
-        &r.inflate_z_values,
-        &r.inflate_p_values,
-        None,
-        None,
-    );
-    vars.push(("inflate_coefficients".into(), inflate_coef));
-
-    vars.push(("fit".into(), zero_inflated_fit_dict(r)));
-    vars
-}
-#[cfg(feature = "greeners-glm")]
-pub fn zero_inflated_fit_dict(r: &greeners::zero_inflated::ZeroInflatedResult) -> Value {
-    let mut entries: Vec<(&str, Value)> = vec![
-        ("model_name", Value::Str(r.model_name.clone())),
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("iterations", Value::Int(r.iterations as i64)),
-        ("converged", Value::Bool(r.converged)),
-        ("inference", Value::Str(format!("{:?}", r.inference_type))),
-    ];
-    if let Some(alpha) = r.alpha {
-        entries.push(("alpha", Value::Float(alpha)));
-    }
-    fit_dict(&entries)
-}
 #[cfg(feature = "greeners-bayesian")]
 pub fn mixed_children(r: &greeners::mixed::MixedResult) -> Vec<(String, Value)> {
     let mut vars = Vec::new();
@@ -245,38 +195,7 @@ pub fn glsar_fit_dict(r: &greeners::glsar::GlsarResult) -> Value {
         ("df_resid", Value::Int(r.df_resid as i64)),
     ])
 }
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
 #[cfg(feature = "greeners-glm")]
-pub fn mnlogit_children(r: &greeners::mnlogit::MNLogitResult) -> Vec<(String, Value)> {
-    let mut vars = Vec::new();
-    let names = r.variable_names.clone().unwrap_or_default();
-    let categories = &r.category_labels;
-    for (j, cat) in categories.iter().enumerate().skip(1) {
-        let cat_name = format!("category_{cat:.0}");
-        let cat_params = r.params.column(j - 1).to_owned();
-        let cat_se = r.std_errors.column(j - 1).to_owned();
-        let cat_z = r.z_values.column(j - 1).to_owned();
-        let cat_p = r.p_values.column(j - 1).to_owned();
-        let coef = coef_dataframe(&names, &cat_params, &cat_se, &cat_z, &cat_p, None, None);
-        vars.push((cat_name, coef));
-    }
-    vars.push(("fit".into(), mnlogit_fit_dict(r)));
-    vars
-}
-#[cfg(feature = "greeners-glm")]
-pub fn mnlogit_fit_dict(r: &greeners::mnlogit::MNLogitResult) -> Value {
-    fit_dict(&[
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("pseudo_r2", Value::Float(r.pseudo_r2)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_categories", Value::Int(r.n_categories as i64)),
-        ("iterations", Value::Int(r.iterations as i64)),
-        ("converged", Value::Bool(r.converged)),
-    ])
-}
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-glm")]
 pub fn conditional_children(r: &greeners::conditional::ConditionalResult) -> Vec<(String, Value)> {

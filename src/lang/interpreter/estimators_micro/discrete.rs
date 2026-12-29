@@ -1,4 +1,3 @@
-use super::super::helpers::*;
 use super::super::*;
 
 impl Interpreter {
@@ -288,16 +287,37 @@ impl Interpreter {
         _opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let result = greeners::MNLogit::fit_with_names(&y_vec, &x_mat, Some(var_names))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::MNLogitResult(Arc::new(result)))
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("mlogit", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "mlogit: no plugin registered for builtin 'mlogit' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-glm")]
@@ -358,6 +378,50 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-glm")]
+    fn zero_inflated_plugin(
+        &mut self,
+        kind: &str,
+        args: &[Expr],
+        opts: &[Opt],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<Value> {
+        let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        if let Some(inflate) = opt_map.get("inflate") {
+            plugin_options.insert("inflate".into(), inflate.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin(kind, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{kind}: no plugin registered for builtin '{kind}' (register GreenersPlugin as 'greeners')"
+        )))
+    }
+
+    #[cfg(feature = "greeners-glm")]
     pub(super) fn zip(
         &mut self,
         func: &str,
@@ -365,70 +429,6 @@ impl Interpreter {
         opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_count) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let count_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        // inflate= optional: list of column names for inflation equation
-        // If omitted, uses the same X matrix as the count model
-        let (x_inflate_opt, inflate_names_opt): (
-            Option<ndarray::Array2<f64>>,
-            Option<Vec<String>>,
-        ) = match opt_map.get("inflate") {
-            Some(Value::List(lst)) => {
-                let inames: Vec<String> = lst
-                    .iter()
-                    .map(|v| match v {
-                        Value::Str(s) => Ok(s.clone()),
-                        _ => Err(HayashiError::Type(
-                            "inflate= must be a list of strings".into(),
-                        )),
-                    })
-                    .collect::<Result<_>>()?;
-                // intercept + colunas especificadas
-                let n = df.n_rows();
-                let k = inames.len() + 1;
-                let mut xi = ndarray::Array2::<f64>::ones((n, k));
-                for (j, name) in inames.iter().enumerate() {
-                    xi.column_mut(j + 1).assign(&get_col_f64(&df, name)?);
-                }
-                let mut full_names = vec!["_cons".to_string()];
-                full_names.extend(inames);
-                (Some(xi), Some(full_names))
-            }
-            None => (None, None),
-            _ => {
-                return Err(HayashiError::Type(
-                    "inflate= must be a list of strings".into(),
-                ))
-            }
-        };
-
-        let use_negbin = func == "zinb";
-        let result = if use_negbin {
-            greeners::ZINB::fit_with_names(
-                &y_vec,
-                &x_count,
-                x_inflate_opt.as_ref(),
-                Some(count_names),
-                inflate_names_opt,
-            )
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?
-        } else {
-            greeners::ZIP::fit_with_names(
-                &y_vec,
-                &x_count,
-                x_inflate_opt.as_ref(),
-                Some(count_names),
-                inflate_names_opt,
-            )
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?
-        };
-        Ok(Value::ZeroInflatedResult(Arc::new(result)))
+        self.zero_inflated_plugin(func, args, opts, opt_map)
     }
 }
