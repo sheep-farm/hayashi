@@ -672,10 +672,6 @@ impl Interpreter {
                 Self::predict_beta_generic(&m.to_model_view(), k, df)
             }
             (Value::Model(m), k) => m.predict(k, None),
-            #[cfg(feature = "greeners-ols")]
-            (Value::TobitResult(r), k) => self.predict_tobit_vals(r, k, df),
-            #[cfg(feature = "greeners-ols")]
-            (Value::HeckmanResult(r), k) => self.predict_heckman_vals(r, k, df),
             #[cfg(feature = "greeners-survival")]
             (Value::CoxResult(r), k) => self.predict_cox_vals(r, k, df),
             #[cfg(feature = "greeners-bayesian")]
@@ -839,37 +835,6 @@ impl Interpreter {
             ))),
         }
     }
-
-    #[cfg(feature = "greeners-ols")]
-    fn predict_tobit_vals(
-        &self,
-        r: &greeners::tobit::TobitResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict Tobit: kind '{k}' unknown — use: xb"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-ols")]
-    fn predict_heckman_vals(
-        &self,
-        r: &greeners::heckman::HeckmanResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict Heckman: kind '{k}' unknown — use: xb"
-            ))),
-        }
-    }
-
     #[cfg(feature = "greeners-survival")]
     fn predict_cox_vals(
         &self,

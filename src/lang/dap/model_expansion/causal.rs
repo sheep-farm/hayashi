@@ -246,46 +246,6 @@ pub fn cox_fit_dict(r: &greeners::survival::CoxResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-ols")]
-pub fn heckman_children(r: &greeners::heckman::HeckmanResult) -> Vec<(String, Value)> {
-    let mut vars = Vec::new();
-    let outcome_names = r.variable_names.clone().unwrap_or_default();
-    let select_names = r.select_names.clone().unwrap_or_default();
-    let outcome_coef = coef_dataframe(
-        &outcome_names,
-        &r.params,
-        &r.std_errors,
-        &r.t_values,
-        &r.p_values,
-        None,
-        None,
-    );
-    let select_zeros: Array1<f64> = Array1::zeros(r.select_params.len());
-    let select_coef = coef_dataframe(
-        &select_names,
-        &r.select_params,
-        &r.select_se,
-        &select_zeros,
-        &select_zeros,
-        None,
-        None,
-    );
-    vars.push(("outcome_coefficients".into(), outcome_coef));
-    vars.push(("selection_coefficients".into(), select_coef));
-    vars.push(("fit".into(), heckman_fit_dict(r)));
-    vars
-}
-#[cfg(feature = "greeners-ols")]
-pub fn heckman_fit_dict(r: &greeners::heckman::HeckmanResult) -> Value {
-    fit_dict(&[
-        ("delta", Value::Float(r.delta)),
-        ("delta_se", Value::Float(r.delta_se)),
-        ("rho", Value::Float(r.rho)),
-        ("sigma", Value::Float(r.sigma)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_selected", Value::Int(r.n_selected as i64)),
-    ])
-}
-
 pub fn lowess_children(r: &greeners::nonparametric::LowessResult) -> Vec<(String, Value)> {
     vec![
         ("smoothed".into(), array1_to_series("smoothed", &r.smoothed)),

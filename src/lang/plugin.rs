@@ -388,42 +388,7 @@ pub fn value_to_json(
             map.insert("df_overid".into(), serde_json::json!(r.df_overid));
             serde_json::Value::Object(map)
         }
-        #[cfg(feature = "greeners-glm")]
         #[cfg(feature = "greeners-ols")]
-        Value::TobitResult(r) => {
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("tobit"));
-            map.insert(
-                "variable".into(),
-                serde_json::json!(r.variable_names.clone().unwrap_or_default()),
-            );
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("t".into(), serde_json::json!(r.t_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            map.insert("log_lik".into(), serde_json::json!(r.log_likelihood));
-            map.insert("sigma".into(), serde_json::json!(r.sigma));
-            map.insert("n".into(), serde_json::json!(r.n_obs));
-            map.insert("n_censored".into(), serde_json::json!(r.n_censored));
-            serde_json::Value::Object(map)
-        }
-        #[cfg(feature = "greeners-ols")]
-        Value::HeckmanResult(r) => {
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("heckman"));
-            map.insert(
-                "variable".into(),
-                serde_json::json!(r.variable_names.clone().unwrap_or_default()),
-            );
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("t".into(), serde_json::json!(r.t_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            map.insert("rho".into(), serde_json::json!(r.rho));
-            map.insert("delta".into(), serde_json::json!(r.delta));
-            map.insert("n".into(), serde_json::json!(r.n_obs));
-            serde_json::Value::Object(map)
-        }
         #[cfg(feature = "greeners-panel")]
         Value::AbResult(r) => {
             let mut map = serde_json::Map::new();

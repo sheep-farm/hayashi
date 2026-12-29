@@ -63,20 +63,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             .enumerate()
             .map(|(i, item): (usize, &Value)| (format!("[{i}]"), item.clone()))
             .collect(),
-        #[cfg(feature = "greeners-ols")]
-        Value::TobitResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: tobit_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-glm")]
         #[cfg(feature = "greeners-ols")]
         Value::GmmResult(r) => regression_children(RegressionCtx {
@@ -206,8 +192,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::KMResult(r) => km_children(r),
         #[cfg(feature = "greeners-survival")]
         Value::CoxResult(r) => cox_children(r),
-        #[cfg(feature = "greeners-ols")]
-        Value::HeckmanResult(r) => heckman_children(r),
         Value::LowessResult(r) => lowess_children(r),
         #[cfg(feature = "greeners-imputation")]
         Value::MiceResult(r) => mice_children(r),
@@ -301,16 +285,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::List(lst) => (format!("List({} items)", lst.len()), "List"),
         Value::Dict(d) => (format!("Dict({} entries)", d.len()), "Dict"),
         Value::Series(s) => (format!("Series({}: {} values)", s.name, s.len()), "Series"),
-        #[cfg(feature = "greeners-ols")]
-        Value::TobitResult(r) => (
-            format!(
-                "Tobit(k={}, n={}), sigma={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.sigma
-            ),
-            "TobitResult",
-        ),
         #[cfg(feature = "greeners-ols")]
         Value::GmmResult(r) => (
             format!(
@@ -545,14 +519,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.concordance
             ),
             "CoxResult",
-        ),
-        #[cfg(feature = "greeners-ols")]
-        Value::HeckmanResult(r) => (
-            format!(
-                "Heckman(n={}, selected={}), rho={:.4}",
-                r.n_obs, r.n_selected, r.rho
-            ),
-            "HeckmanResult",
         ),
         Value::LowessResult(r) => (
             format!("Lowess(n={}, frac={:.4})", r.n_obs, r.frac),

@@ -229,6 +229,13 @@ regression (`BetaResult`) and GLS-AR (`GlsarResult`) models. RLM accepts
 `link` (`logit`, `probit`, `cloglog`) and prediction kinds `pr`/`mu`/`fitted`;
 GLSAR accepts `ar`/`lags` and `iter`.
 
+`greeners::tobit` (`tobit`) exposes lower-censored Tobit MLE (`TobitResult`)
+with the censorship limit in `ll`; `greeners::heckman` (`heckman`) exposes
+the two-step Heckman model (`HeckmanResult`). The host passes outcome and
+selection equations as separate tables/column lists to the plugin, which
+returns outcome coefficients as the main model, selection coefficients as an
+extra table, and rho/delta/sigma metadata for DAP, glance and `esttab`.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -291,7 +298,7 @@ references in core code.
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
-`betareg` and `glsar` in this way, so registering it makes the corresponding
+`betareg`, `glsar`, `tobit` and `heckman` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

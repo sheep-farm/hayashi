@@ -237,10 +237,6 @@ pub enum Value {
     PcseResult(Arc<greeners::panel::PcseResult>),
     #[cfg(feature = "greeners-panel")]
     PanelGlsResult(Arc<greeners::panel::PanelGlsResult>),
-    #[cfg(feature = "greeners-ols")]
-    TobitResult(Arc<greeners::tobit::TobitResult>),
-    #[cfg(feature = "greeners-ols")]
-    HeckmanResult(Arc<greeners::heckman::HeckmanResult>),
     #[cfg(feature = "greeners-causal")]
     RdResult(Arc<greeners::rd::RdResult>),
     #[cfg(feature = "greeners-causal")]
@@ -625,10 +621,6 @@ impl std::fmt::Display for Value {
             Value::PcseResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-panel")]
             Value::PanelGlsResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::TobitResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::HeckmanResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
             Value::RdResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]

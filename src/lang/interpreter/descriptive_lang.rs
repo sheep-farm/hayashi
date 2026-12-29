@@ -118,6 +118,10 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
             Some(Value::Str(kind)) if kind == "probit" => "Probit".to_string(),
             _ => "Binary".to_string(),
         }
+    } else if mv.type_name == "TobitResult" {
+        "Tobit".to_string()
+    } else if mv.type_name == "HeckmanResult" {
+        "Heckman".to_string()
     } else if mv.type_name == "RlmResult" {
         "RLM".to_string()
     } else if mv.type_name == "BetaResult" {
@@ -142,6 +146,21 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
     } else {
         mv.type_name.clone()
     };
+    let mut coefs = coefs;
+    if mv.type_name == "TobitResult" {
+        if let Some(sigma) = fit_float(&mv.fit, &["sigma"]) {
+            coefs.push(("_sigma".into(), sigma, None, None));
+        }
+    } else if mv.type_name == "HeckmanResult" {
+        let delta = fit_float(&mv.fit, &["delta"]).unwrap_or(f64::NAN);
+        let delta_se = fit_float(&mv.fit, &["delta_se"]);
+        let n_selected = fit_float(&mv.fit, &["n_selected"]).unwrap_or(0.0);
+        let dp = match delta_se {
+            Some(se) if se > 0.0 && delta.is_finite() => t_pvalue_two(delta / se, n_selected),
+            _ => f64::NAN,
+        };
+        coefs.push(("_lambda".into(), delta, delta_se, Some(dp)));
+    }
     ModelInfo {
         label,
         coefs,
@@ -1889,9 +1908,7 @@ impl Interpreter {
             if let Some(mv) = val.to_model_view() {
                 let skip = matches!(
                     mv.type_name.as_str(),
-                    "TobitResult"
-                        | "HeckmanResult"
-                        | "PanelGlsResult"
+                    "PanelGlsResult"
                         | "ZeroInflatedResult"
                         | "SurResult"
                         | "RollingResult"
@@ -1946,43 +1963,6 @@ impl Interpreter {
                         _ => "esttab() does not support this model type",
                     };
                     return Err(HayashiError::Runtime(message.into()));
-                }
-                #[cfg(feature = "greeners-ols")]
-                Value::TobitResult(r) => {
-                    let mut info = esttab_extract_std(
-                        "Tobit",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    );
-                    info.coefs.push(("_sigma".into(), r.sigma, None, None));
-                    models.push(info);
-                }
-                #[cfg(feature = "greeners-ols")]
-                Value::HeckmanResult(r) => {
-                    let mut info = esttab_extract_std(
-                        "Heckman",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    );
-                    let dz = if r.delta_se > 0.0 {
-                        r.delta / r.delta_se
-                    } else {
-                        f64::NAN
-                    };
-                    let dp = if dz.is_finite() {
-                        t_pvalue_two(dz, r.n_selected as f64)
-                    } else {
-                        f64::NAN
-                    };
-                    info.coefs
-                        .push(("_lambda".into(), r.delta, Some(r.delta_se), Some(dp)));
-                    models.push(info);
                 }
                 #[cfg(feature = "greeners-panel")]
                 Value::AbResult(r) => {

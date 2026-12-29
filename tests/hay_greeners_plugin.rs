@@ -422,3 +422,46 @@ predict props bp = mb, "pr"
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_tobit_and_heckman_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let tdf = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+  "y": [0.0, 0.0, 1.0, 2.0, 5.0, 6.0, 8.0, 9.0]
+})
+let mt = tobit(y ~ x, tdf)
+assert(nrow(tidy(mt)) == 2, "tobit tidy rows")
+assert(glance(mt)["n_censored"][0] == 2, "tobit censored count")
+assert(glance(mt)["sigma"][0] > 0.0, "tobit sigma")
+let dt = greeners::tobit(tdf, "y", ["x"], ll=0.0)
+assert(abs(coef(dt, "x") - coef(mt, "x")) < 1e-8, "direct tobit matches global")
+predict tdf tyh = mt, "xb"
+esttab(mt) |> nrow()
+
+seed(42)
+input hdf
+id
+1
+end
+for i in 1..=8 { hdf = append(hdf, hdf) }
+hdf |> filter(_n <= 200)
+generate hdf x = rnormal()
+generate hdf z = rnormal()
+generate hdf e = rnormal()
+generate hdf v = rnormal()
+generate hdf s = (0.5 + 1.5 * z + v) > 0
+generate hdf y = (1.0 + 2.0 * x + e) * s
+let mh = heckman(y ~ x - 1, s ~ z - 1, hdf)
+assert(nrow(tidy(mh)) == 1, "heckman outcome tidy rows")
+assert(glance(mh)["rho"][0] > -1.5, "heckman rho")
+let dh = greeners::heckman(hdf, "y", ["x"], hdf, "s", ["z"], intercept_out=false, intercept_sel=false)
+assert(abs(coef(dh, "x") - coef(mh, "x")) < 1e-8, "direct heckman matches global")
+predict hdf hyh = mh, "xb"
+esttab(mh) |> nrow()
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

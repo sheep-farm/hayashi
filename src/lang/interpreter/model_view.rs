@@ -263,8 +263,6 @@ impl Value {
     pub fn to_model_view(&self) -> Option<ModelView> {
         match self {
             #[cfg(feature = "greeners-ols")]
-            Value::TobitResult(r) => Some(model_view_from_tobit(r)),
-            #[cfg(feature = "greeners-ols")]
             Value::GmmResult(r) => Some(model_view_from_gmm(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => Some(model_view_from_garch(r)),
@@ -397,37 +395,7 @@ impl ModelView {
     }
 }
 
-// ── Arc<GreenersResult> converters ───────────────────────────────────────────
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
-fn model_view_from_tobit(r: &Arc<greeners::tobit::TobitResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-
-    ModelView {
-        type_name: "TobitResult".into(),
-        summary: format!(
-            "Tobit(k={}, n={}), logLik={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.log_likelihood
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-glm")]
+// ── Arc<GreenersResult> converters ───────────────────────────────────────────#[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-ols")]
 #[cfg(feature = "greeners-ols")]
 fn model_view_from_gmm(r: &Arc<greeners::gmm::GmmResult>) -> ModelView {

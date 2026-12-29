@@ -91,44 +91,51 @@ impl Interpreter {
             }
         };
 
-        // Outcome equation
         let (df_out, g_out, out_display) =
             self.prepare_formula_allow_no_intercept(&out_ast, &df)?;
-        let (y_vec_raw, x_out) = df_out
-            .to_design_matrix(&g_out)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut out_names = out_display;
-        if g_out.intercept {
-            out_names.insert(0, "_cons".to_string());
-        }
-
-        // Selection equation
         let (df_sel, g_sel, sel_display) =
             self.prepare_formula_allow_no_intercept(&sel_ast, &df)?;
-        let (z_vec, x_sel) = df_sel
-            .to_design_matrix(&g_sel)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut sel_names = sel_display;
-        if g_sel.intercept {
-            sel_names.insert(0, "_cons".to_string());
+
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("intercept_out".into(), Value::Bool(g_out.intercept));
+        plugin_options.insert("intercept_sel".into(), Value::Bool(g_sel.intercept));
+        if g_out.independents.is_empty() {
+            plugin_options.insert("intercept_only_out".into(), Value::Bool(true));
         }
-
-        // Heckman: y and x_out may contain NaN for unselected obs (z=0).
-        // Replace NaN/Inf with 0.0 in those rows (values are not used in outcome equation).
-        let y_vec = y_vec_raw.mapv(|v| if v.is_finite() { v } else { 0.0 });
-        let x_out = x_out.mapv(|v| if v.is_finite() { v } else { 0.0 });
-
-        let result = greeners::heckman::Heckman::fit(
-            &y_vec,
-            &x_out,
-            &z_vec,
-            &x_sel,
-            Some(out_names),
-            Some(sel_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::HeckmanResult(Arc::new(result)))
+        if g_sel.independents.is_empty() {
+            plugin_options.insert("intercept_only_sel".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms_out".into(),
+            Value::List(Arc::new(
+                out_display.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        plugin_options.insert(
+            "terms_sel".into(),
+            Value::List(Arc::new(
+                sel_display.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df_out),
+            Value::Str(g_out.dependent.clone()),
+            Value::List(Arc::new(
+                g_out.independents.iter().cloned().map(Value::Str).collect(),
+            )),
+            Value::DataFrame(df_sel),
+            Value::Str(g_sel.dependent.clone()),
+            Value::List(Arc::new(
+                g_sel.independents.iter().cloned().map(Value::Str).collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("heckman", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "heckman: no plugin registered for builtin 'heckman' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(all(feature = "greeners-glm", feature = "greeners-ols"))]
@@ -140,22 +147,44 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
         let ll_limit = match opt_map.get("ll") {
             Some(Value::Float(v)) => *v,
             Some(Value::Int(v)) => *v as f64,
             None => 0.0,
             _ => return Err(HayashiError::Runtime("tobit(): ll must be numeric".into())),
         };
-        let result = greeners::tobit::Tobit::fit(&y_vec, &x_mat, ll_limit, Some(var_names))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::TobitResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert("ll".into(), Value::Float(ll_limit));
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("tobit", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "tobit: no plugin registered for builtin 'tobit' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-glm")]

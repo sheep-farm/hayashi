@@ -1047,8 +1047,6 @@ impl Interpreter {
                     (ll, k, n)
                 }
 
-                #[cfg(feature = "greeners-ols")]
-                Value::TobitResult(r) => (r.log_likelihood, r.params.len(), r.n_obs),
                 #[cfg(feature = "greeners-bayesian")]
                 Value::MixedResult(r) => (r.log_likelihood, r.fixed_effects.len(), r.n_obs),
                 #[cfg(feature = "greeners-ols")]
@@ -1236,8 +1234,6 @@ impl Interpreter {
                     }
                 }
 
-                #[cfg(feature = "greeners-ols")]
-                Value::TobitResult(r) => r.log_likelihood,
                 #[cfg(feature = "greeners-bayesian")]
                 Value::MixedResult(r) => r.log_likelihood,
                 _ => {
@@ -1249,8 +1245,6 @@ impl Interpreter {
             let k = match &val {
                 Value::Model(m) => m.to_model_view().params.len(),
 
-                #[cfg(feature = "greeners-ols")]
-                Value::TobitResult(r) => r.params.len(),
                 #[cfg(feature = "greeners-bayesian")]
                 Value::MixedResult(r) => r.fixed_effects.len(),
                 _ => 0,
@@ -1315,8 +1309,6 @@ impl Interpreter {
                 (ll, mv.params.len())
             }
 
-                        #[cfg(feature = "greeners-ols")]
-Value::TobitResult(r) => (r.log_likelihood, r.params.len()),
                         #[cfg(feature = "greeners-bayesian")]
 Value::MixedResult(r) => (r.log_likelihood, r.fixed_effects.len()),
                         #[cfg(feature = "greeners-glm")]

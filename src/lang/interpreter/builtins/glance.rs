@@ -58,30 +58,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.df_overid as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-glm")]
-                        #[cfg(feature = "greeners-ols")]
-                        Value::TobitResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_censored".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_censored as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::HeckmanResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("rho".into(), scalar(r.rho));
-                            map.insert("delta".into(), scalar(r.delta));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::ArimaResult(r) => {
                             let scalar = |v: f64| self.gf(v);

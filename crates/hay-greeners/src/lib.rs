@@ -145,6 +145,14 @@ impl Plugin for GreenersPlugin {
                 name: "glsar",
                 function: "glsar",
             },
+            PluginBuiltin {
+                name: "tobit",
+                function: "tobit",
+            },
+            PluginBuiltin {
+                name: "heckman",
+                function: "heckman",
+            },
         ]
     }
 
@@ -184,6 +192,8 @@ impl Plugin for GreenersPlugin {
             "rlm" => handle_rlm(args, options),
             "betareg" => handle_betareg(args, options),
             "glsar" => handle_glsar(args, options),
+            "tobit" => handle_tobit(args, options),
+            "heckman" => handle_heckman(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -1444,6 +1454,261 @@ fn handle_glsar(
     model
         .extras
         .insert("converged".into(), PluginValue::Bool(result.converged));
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_tobit(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["ll", "intercept", "terms", "intercept_only"])?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let ll = match options.get("ll") {
+        None | Some(PluginValue::Nil) => 0.0,
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        Some(_) => return Err(PluginError::new("tobit: ll must be numeric")),
+    };
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "tobit: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("tobit: y column must be a string"))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "tobit",
+    )?;
+    let result = greeners::tobit::Tobit::fit(&y, &x, ll, Some(display_terms.clone()))
+        .map_err(|error| PluginError::new(format!("tobit failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Tobit(k={}, n={}), sigma={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.sigma
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x.ncols() {
+        terms.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let mut model = PluginModel::new("TobitResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.fit.insert("sigma".into(), result.sigma);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_censored".into(), result.n_censored as f64);
+    model.fit.insert("df_resid".into(), result.df_resid as f64);
+    model
+        .fit
+        .insert("iterations".into(), result.iterations as f64);
+    model.fit.insert("ll".into(), result.ll);
+    model
+        .extras
+        .insert("sigma".into(), PluginValue::Float(result.sigma));
+    model.extras.insert(
+        "n_censored".into(),
+        PluginValue::Int(result.n_censored as i64),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_heckman(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "intercept_out",
+            "intercept_sel",
+            "intercept_only_out",
+            "intercept_only_sel",
+            "terms_out",
+            "terms_sel",
+        ],
+    )?;
+    let intercept_out = parse_bool_option(options, "intercept_out", true)?;
+    let intercept_sel = parse_bool_option(options, "intercept_sel", true)?;
+    let out_table = match arg(args, 0, "outcome data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "heckman: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("heckman: outcome column must be a string"))?;
+    let sel_table = match arg(args, 3, "selection data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "heckman: selection data must be a DataFrame/table",
+            ))
+        }
+    };
+    let z_name = arg(args, 4, "selection")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("heckman: selection column must be a string"))?;
+
+    let mut out_opts = BTreeMap::new();
+    out_opts.insert("intercept".into(), PluginValue::Bool(intercept_out));
+    if let Some(value) = options.get("intercept_only_out") {
+        out_opts.insert("intercept_only".into(), value.clone());
+    }
+    if let Some(value) = options.get("terms_out") {
+        out_opts.insert("terms".into(), value.clone());
+    }
+    let (mut y, mut x_out, out_terms) = build_table_design(
+        out_table,
+        y_name,
+        args.get(2),
+        &out_opts,
+        intercept_out,
+        "_cons",
+        "heckman",
+    )?;
+
+    let mut sel_opts = BTreeMap::new();
+    sel_opts.insert("intercept".into(), PluginValue::Bool(intercept_sel));
+    if let Some(value) = options.get("intercept_only_sel") {
+        sel_opts.insert("intercept_only".into(), value.clone());
+    }
+    if let Some(value) = options.get("terms_sel") {
+        sel_opts.insert("terms".into(), value.clone());
+    }
+    let (z, x_sel, sel_terms) = build_table_design(
+        sel_table,
+        z_name,
+        args.get(5),
+        &sel_opts,
+        intercept_sel,
+        "_cons",
+        "heckman",
+    )?;
+    if y.len() != z.len() {
+        return Err(PluginError::new(
+            "heckman: outcome and selection data must have the same number of rows",
+        ));
+    }
+    y.mapv_inplace(|value| if value.is_finite() { value } else { 0.0 });
+    x_out.mapv_inplace(|value| if value.is_finite() { value } else { 0.0 });
+    let result = greeners::heckman::Heckman::fit(
+        &y,
+        &x_out,
+        &z,
+        &x_sel,
+        Some(out_terms.clone()),
+        Some(sel_terms.clone()),
+    )
+    .map_err(|error| PluginError::new(format!("heckman failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Heckman(n={}, selected={}), rho={:.4}",
+        result.n_obs, result.n_selected, result.rho
+    );
+    let outcome_terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| out_terms.clone());
+    let selection_terms = result
+        .select_names
+        .clone()
+        .unwrap_or_else(|| sel_terms.clone());
+    let outcome_table = coef_table(
+        &outcome_terms,
+        result.params.as_slice().unwrap_or(&[]),
+        result.std_errors.as_slice().unwrap_or(&[]),
+        result.t_values.as_slice().unwrap_or(&[]),
+        result.p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let select_zeros = vec![0.0; result.select_params.len()];
+    let selection_table = coef_table(
+        &selection_terms,
+        result.select_params.as_slice().unwrap_or(&[]),
+        result.select_se.as_slice().unwrap_or(&[]),
+        &select_zeros,
+        &select_zeros,
+    )?;
+    let design_names: Vec<String> = if outcome_terms.len() == x_out.ncols() {
+        outcome_terms.clone()
+    } else {
+        (0..x_out.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let mut model = PluginModel::new("HeckmanResult", summary)
+        .with_coefficients(
+            outcome_terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x_out, &design_names)?);
+    model.fit.insert("rho".into(), result.rho);
+    model.fit.insert("delta".into(), result.delta);
+    model.fit.insert("delta_se".into(), result.delta_se);
+    model.fit.insert("sigma".into(), result.sigma);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_selected".into(), result.n_selected as f64);
+    model
+        .extras
+        .insert("delta".into(), PluginValue::Float(result.delta));
+    model
+        .extras
+        .insert("delta_se".into(), PluginValue::Float(result.delta_se));
+    model
+        .extras
+        .insert("rho".into(), PluginValue::Float(result.rho));
+    model
+        .extras
+        .insert("sigma".into(), PluginValue::Float(result.sigma));
+    model.extras.insert(
+        "n_selected".into(),
+        PluginValue::Int(result.n_selected as i64),
+    );
+    model.extras.insert(
+        "outcome_coefficients".into(),
+        PluginValue::Table(outcome_table),
+    );
+    model.extras.insert(
+        "selection_coefficients".into(),
+        PluginValue::Table(selection_table),
+    );
     Ok(PluginValue::Model(model))
 }
 

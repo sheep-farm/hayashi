@@ -167,27 +167,6 @@ impl Interpreter {
                                 &r.p_values,
                             );
                         }
-                        #[cfg(feature = "greeners-glm")]
-                        #[cfg(feature = "greeners-ols")]
-                        Value::TobitResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::HeckmanResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-panel")]
                         Value::AbResult(r) => {
                             map = self.build_tidy_simple(

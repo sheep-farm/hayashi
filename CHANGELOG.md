@@ -170,6 +170,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `greeners_bridge` converts only at the remaining legacy estimator boundaries.
   Added `scripts/check_core_neutrality.sh` to keep new core code off Greeners
   data types.
+- **Tobit/Heckman plugins:** `tobit` and `heckman` now run through
+  `GreenersPlugin`. Removed `Value::TobitResult` and `Value::HeckmanResult`;
+  tidy/glance/DAP/prediction use generic plugin models, `esttab` keeps the
+  `_sigma`/`_lambda` rows and Heckman selection coefficients travel as an
+  extra model table.
 
 ### Changed
 

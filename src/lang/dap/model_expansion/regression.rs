@@ -29,17 +29,6 @@ pub fn iv_fit_dict(r: &greeners::iv::IvResult) -> Value {
         ("inference", Value::Str(format!("{:?}", r.inference_type))),
     ])
 }
-#[cfg(feature = "greeners-panel")]
-pub fn tobit_fit_dict(r: &greeners::tobit::TobitResult) -> Value {
-    fit_dict(&[
-        ("sigma", Value::Float(r.sigma)),
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_censored", Value::Int(r.n_censored as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("iterations", Value::Int(r.iterations as i64)),
-    ])
-}
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-ols")]
 pub fn gmm_fit_dict(r: &greeners::gmm::GmmResult) -> Value {
