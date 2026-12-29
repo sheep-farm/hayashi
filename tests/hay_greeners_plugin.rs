@@ -228,3 +228,33 @@ assert(abs(coef(direct, "x") - coef(m, "x")) < 1e-8, "direct qreg matches global
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_fe_re_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "output": [10.2, 11.0, 12.5, 11.8, 19.3, 20.1, 23.1, 20.7,
+             14.6, 15.3, 17.9, 15.2, 24.8, 25.5, 27.3, 26.1],
+  "capital": [5.0, 5.0, 6.0, 5.0, 10.0, 10.0, 12.0, 11.0,
+              7.0, 7.0, 8.0, 7.0, 13.0, 13.0, 14.0, 14.0],
+  "labor": [8.0, 9.0, 9.0, 10.0, 12.0, 13.0, 14.0, 13.0,
+            10.0, 11.0, 11.0, 12.0, 15.0, 16.0, 16.0, 17.0],
+  "firm": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0,
+           3.0, 3.0, 3.0, 3.0, 4.0, 4.0, 4.0, 4.0]
+})
+let mfe = fe(output ~ capital + labor, df, id="firm")
+assert(nrow(tidy(mfe)) == 2, "global fe tidy rows")
+assert(glance(mfe)["n_entities"][0] == 4, "global fe entities")
+let direct_fe = greeners::fe(df, "output", ["capital", "labor"], id="firm")
+assert(abs(coef(direct_fe, "capital") - coef(mfe, "capital")) < 1e-8, "direct fe matches global")
+let mre = re(output ~ capital + labor, df, id="firm")
+assert(nrow(tidy(mre)) == 3, "global re tidy rows")
+assert(glance(mre)["theta"][0] > 0, "global re theta")
+let direct_re = greeners::re(df, "output", ["capital", "labor"], id="firm")
+assert(abs(coef(direct_re, "capital") - coef(mre, "capital")) < 1e-8, "direct re matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

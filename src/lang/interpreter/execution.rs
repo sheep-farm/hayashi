@@ -669,10 +669,6 @@ impl Interpreter {
             (Value::NegBinResult(r), k) => self.predict_negbin_vals(r, k),
             #[cfg(feature = "greeners-glm")]
             (Value::OrderedResult(r), k) => self.predict_ordered_vals(r, k, df),
-            #[cfg(feature = "greeners-panel")]
-            (Value::PanelResult(r), k) => self.predict_panel_vals(r, k, df),
-            #[cfg(feature = "greeners-panel")]
-            (Value::ReResult(r), k) => self.predict_re_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
             (Value::TobitResult(r), k) => self.predict_tobit_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
@@ -830,36 +826,6 @@ impl Interpreter {
             }
             k => Err(HayashiError::Runtime(format!(
                 "predict Ordered: kind '{k}' unknown — use: pr, prN, yhat, xb"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-panel")]
-    fn predict_panel_vals(
-        &self,
-        r: &greeners::panel::PanelResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict FE: kind '{k}' unknown — use: xb"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-panel")]
-    fn predict_re_vals(
-        &self,
-        r: &greeners::panel::RandomEffectsResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict RE: kind '{k}' unknown — use: xb"
             ))),
         }
     }

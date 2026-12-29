@@ -49,8 +49,6 @@ pub(in crate::lang::interpreter) fn extract_params(v: &Value) -> Option<Vec<f64>
         Value::PoissonResult(r) => Some(r.params.to_vec()),
         #[cfg(feature = "greeners-glm")]
         Value::NegBinResult(r) => Some(r.params.to_vec()),
-        #[cfg(feature = "greeners-panel")]
-        Value::PanelResult(r) => Some(r.params.to_vec()),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => Some(r.params.to_vec()),
         _ => None,
@@ -65,8 +63,6 @@ pub(in crate::lang::interpreter) fn extract_se(v: &Value) -> Option<Vec<f64>> {
         Value::PoissonResult(r) => Some(r.std_errors.to_vec()),
         #[cfg(feature = "greeners-glm")]
         Value::NegBinResult(r) => Some(r.std_errors.to_vec()),
-        #[cfg(feature = "greeners-panel")]
-        Value::PanelResult(r) => Some(r.std_errors.to_vec()),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => Some(r.std_errors.to_vec()),
         _ => None,
@@ -81,8 +77,6 @@ pub(in crate::lang::interpreter) fn extract_var_names(v: &Value) -> Vec<String> 
         Value::PoissonResult(r) => r.variable_names.clone().unwrap_or_default(),
         #[cfg(feature = "greeners-glm")]
         Value::NegBinResult(r) => r.variable_names.clone().unwrap_or_default(),
-        #[cfg(feature = "greeners-panel")]
-        Value::PanelResult(r) => r.variable_names.clone().unwrap_or_default(),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => r.variable_names.clone().unwrap_or_default(),
         _ => vec![],

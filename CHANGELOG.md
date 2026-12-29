@@ -120,6 +120,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `intercept_only`, `terms`). Removed the `Value::QuantileResult` variant and
   its DAP/tidy/glance/esttab/predict special cases; models flow through
   `ModelView`, with `esttab` preserving the `QReg(τ=...)` label.
+- **Panel FE/RE plugin:** `greeners::fe`, `greeners::re`, `fe(...)` and
+  `re(...)` now run through `GreenersPlugin`. FE accepts covariance/cluster/
+  Newey-West options; RE supports intercept terms. Removed the
+  `Value::PanelResult` and `Value::ReResult` variants, their DAP/tidy/glance/
+  plugin serialization arms, and the legacy `predict_panel_vals`/
+  `predict_re_vals` special cases. Hausman tests, diagnostics, `ftest_robust`,
+  `esttab` (`FE`/`RE` labels) and prediction consume generic `ModelView`.
 
 ### Changed
 

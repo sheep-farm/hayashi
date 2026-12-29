@@ -63,34 +63,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             .enumerate()
             .map(|(i, item): (usize, &Value)| (format!("[{i}]"), item.clone()))
             .collect(),
-        #[cfg(feature = "greeners-panel")]
-        Value::PanelResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: panel_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
-        #[cfg(feature = "greeners-panel")]
-        Value::ReResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: re_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => regression_children(RegressionCtx {
             names: r.variable_names.clone().unwrap_or_default(),
@@ -442,30 +414,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::List(lst) => (format!("List({} items)", lst.len()), "List"),
         Value::Dict(d) => (format!("Dict({} entries)", d.len()), "Dict"),
         Value::Series(s) => (format!("Series({}: {} values)", s.name, s.len()), "Series"),
-        #[cfg(feature = "greeners-panel")]
-        Value::PanelResult(r) => (
-            format!(
-                "Panel(k={}, n={}, N={}), R2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.n_entities,
-                r.r_squared
-            ),
-            "PanelResult",
-        ),
-        #[cfg(feature = "greeners-panel")]
-        Value::ReResult(r) => (
-            format!(
-                "RE(k={}, N={}), R2={:.4}",
-                r.params.len(),
-                r.variable_names
-                    .as_ref()
-                    .map(|v: &Vec<String>| v.len())
-                    .unwrap_or(r.params.len()),
-                r.r_squared_overall
-            ),
-            "ReResult",
-        ),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => (
             format!(

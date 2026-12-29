@@ -371,43 +371,7 @@ pub fn value_to_json(
         }
         // ── Model serialization: expose coefficients and fit stats as JSON dict ──
         Value::Model(m) => m.to_json(),
-        #[cfg(feature = "greeners-glm")]
         #[cfg(feature = "greeners-panel")]
-        Value::PanelResult(r) => {
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("panel_fe"));
-            map.insert(
-                "variable".into(),
-                serde_json::json!(r.variable_names.clone().unwrap_or_default()),
-            );
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("t".into(), serde_json::json!(r.t_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            map.insert("r2".into(), serde_json::json!(r.r_squared));
-            map.insert("n".into(), serde_json::json!(r.n_obs));
-            map.insert("n_entities".into(), serde_json::json!(r.n_entities));
-            map.insert("sigma".into(), serde_json::json!(r.sigma));
-            serde_json::Value::Object(map)
-        }
-        #[cfg(feature = "greeners-panel")]
-        Value::ReResult(r) => {
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("panel_re"));
-            map.insert(
-                "variable".into(),
-                serde_json::json!(r.variable_names.clone().unwrap_or_default()),
-            );
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("t".into(), serde_json::json!(r.t_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            map.insert("r2".into(), serde_json::json!(r.r_squared_overall));
-            map.insert("sigma_u".into(), serde_json::json!(r.sigma_u));
-            map.insert("sigma_e".into(), serde_json::json!(r.sigma_e));
-            map.insert("theta".into(), serde_json::json!(r.theta));
-            serde_json::Value::Object(map)
-        }
         #[cfg(feature = "greeners-ols")]
         Value::GmmResult(r) => {
             let names: Vec<String> = (0..r.params.len()).map(|i| format!("x{i}")).collect();

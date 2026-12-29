@@ -26,7 +26,6 @@ use greeners::Formula as GFormula;
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-panel")]
-use greeners::RandomEffects;
 #[cfg(feature = "greeners-ols")]
 use greeners::IV;
 use greeners::OLS;

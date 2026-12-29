@@ -1403,33 +1403,40 @@ Value::ArimaResult(r) => {
     ) -> Result<Value> {
         let (formula_ast, df, _df_name, id_col) =
             self.extract_panel_args_allow_no_intercept(args, opt_map)?;
-        let (df, mut g_formula, _display) =
+        let (df, g_formula, display_names) =
             self.prepare_formula_allow_no_intercept(&formula_ast, &df)?;
-        // FE removes the intercept via within-transform; force intercept=false
-        g_formula.intercept = false;
-
-        let cov = resolve_cov_full(opt_map, &df)?;
-
-        // try int; fall back to float→int; then to string
-        let result = if let Ok(ids) = df.get_int(&id_col) {
-            let ids_vec: Vec<i64> = ids.to_vec();
-            FixedEffects::from_formula_with_cov(&g_formula, &df, &ids_vec, cov)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?
-        } else if let Ok(floats) = df.get(&id_col) {
-            let ids_vec: Vec<i64> = floats.iter().map(|&v| v as i64).collect();
-            FixedEffects::from_formula_with_cov(&g_formula, &df, &ids_vec, cov)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?
-        } else if let Ok(ids) = df.get_string(&id_col) {
-            let ids_vec: Vec<String> = ids.to_vec();
-            FixedEffects::from_formula_with_cov(&g_formula, &df, &ids_vec, cov)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "column '{id_col}' not found or not usable as entity ID"
-            )));
-        };
-
-        Ok(Value::PanelResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        for key in ["cov", "cluster", "cluster2", "nw"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        plugin_options.insert("id".into(), Value::Str(id_col));
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("fe", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "fe: no plugin registered for builtin 'fe' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-panel")]
@@ -1441,25 +1448,38 @@ Value::ArimaResult(r) => {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df, _df_name, id_col) = self.extract_panel_args(args, opt_map)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        // accepts float column of integer values (e.g. idcode read as f64)
-        let ids_owned: ndarray::Array1<i64>;
-        let ids = match df.get_int(&id_col) {
-            Ok(arr) => arr,
-            Err(_) => {
-                let floats = df.get(id_col.as_str()).map_err(|_| {
-                    HayashiError::Runtime(format!("column '{id_col}' must be integer for re()"))
-                })?;
-                ids_owned = floats.mapv(|v| v as i64);
-                &ids_owned
-            }
-        };
-
-        let result = RandomEffects::from_formula(&g_formula, &df, ids)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::ReResult(Arc::new(result)))
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("id".into(), Value::Str(id_col));
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("re", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "re: no plugin registered for builtin 're' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-panel")]
@@ -2691,38 +2711,23 @@ Value::ArimaResult(r) => {
             return Err(HayashiError::Runtime("hausman(fe_model, re_model)".into()));
         }
 
-        let fe = match self.eval_expr(&args[0])? {
-            #[cfg(feature = "greeners-panel")]
-            Value::PanelResult(r) => r,
-            _ => {
-                return Err(HayashiError::Type(
-                    "hausman(): first argument must be an FE model".into(),
-                ))
-            }
-        };
-        let re = match self.eval_expr(&args[1])? {
-            #[cfg(feature = "greeners-panel")]
-            Value::ReResult(r) => r,
-            _ => {
-                return Err(HayashiError::Type(
-                    "hausman(): second argument must be an RE model".into(),
-                ))
-            }
-        };
+        let fe_value = self.eval_expr(&args[0])?;
+        let fe = panel_model_view(
+            &fe_value,
+            "PanelResult",
+            "hausman(): first argument must be an FE model",
+        )?;
+        let re_value = self.eval_expr(&args[1])?;
+        let re = panel_model_view(
+            &re_value,
+            "ReResult",
+            "hausman(): second argument must be an RE model",
+        )?;
 
         // Common variables: FE has no intercept; RE has.
         // Align by name when available; otherwise assume same order.
-        let fe_names: Vec<String> = fe
-            .variable_names
-            .as_ref()
-            .cloned()
-            .unwrap_or_else(|| (0..fe.params.len()).map(|i| format!("x{}", i)).collect());
-
-        let re_names: Vec<String> = re
-            .variable_names
-            .as_ref()
-            .cloned()
-            .unwrap_or_else(|| (0..re.params.len()).map(|i| format!("x{}", i)).collect());
+        let fe_names = panel_model_names(&fe);
+        let re_names = panel_model_names(&re);
 
         // Pairs (β_FE, σ²_FE, β_RE, σ²_RE) for common variables (exclude intercept)
         let mut pairs: Vec<(String, f64, f64, f64, f64)> = Vec::new();
@@ -2847,34 +2852,22 @@ Value::ArimaResult(r) => {
             ));
         }
 
-        let fe = match self.eval_expr(&args[0])? {
-            #[cfg(feature = "greeners-panel")]
-            Value::PanelResult(r) => r,
-            _ => {
-                return Err(HayashiError::Type(
-                    "hausman_robust(): first argument must be an FE model".into(),
-                ))
-            }
-        };
-        let re = match self.eval_expr(&args[1])? {
-            #[cfg(feature = "greeners-panel")]
-            Value::ReResult(r) => r,
-            _ => {
-                return Err(HayashiError::Type(
-                    "hausman_robust(): second argument must be an RE model".into(),
-                ))
-            }
-        };
+        let fe_value = self.eval_expr(&args[0])?;
+        let fe = panel_model_view(
+            &fe_value,
+            "PanelResult",
+            "hausman_robust(): first argument must be an FE model",
+        )?;
+        let re_value = self.eval_expr(&args[1])?;
+        let re = panel_model_view(
+            &re_value,
+            "ReResult",
+            "hausman_robust(): second argument must be an RE model",
+        )?;
 
         // Align parameters by variable names (exclude intercept from RE)
-        let fe_names: Vec<String> = fe
-            .variable_names
-            .clone()
-            .unwrap_or_else(|| (0..fe.params.len()).map(|i| format!("x{}", i)).collect());
-        let re_names: Vec<String> = re
-            .variable_names
-            .clone()
-            .unwrap_or_else(|| (0..re.params.len()).map(|i| format!("x{}", i)).collect());
+        let fe_names = panel_model_names(&fe);
+        let re_names = panel_model_names(&re);
 
         // Find common variables (exclude const/intercept)
         let mut common_indices: Vec<(usize, usize)> = Vec::new();
@@ -2941,37 +2934,8 @@ Value::ArimaResult(r) => {
                 let n = mv
                     .n_obs()
                     .or_else(|| mv.x.as_ref().map(|x| x.nrows()))
-                    .unwrap_or(0);
+                    .unwrap_or_else(|| if mv.type_name == "ReResult" { 100 } else { 0 });
                 (mv.params.clone(), vcov, n, mv.variable_names.clone())
-            }
-            #[cfg(feature = "greeners-panel")]
-            Value::PanelResult(m) => {
-                let p = m.params.len();
-                let mut vcov = ndarray::Array2::<f64>::zeros((p, p));
-                for i in 0..p {
-                    vcov[(i, i)] = m.std_errors[i].powi(2);
-                }
-                (
-                    m.params.clone(),
-                    vcov,
-                    m.n_obs,
-                    m.variable_names.clone().unwrap_or_default(),
-                )
-            }
-            #[cfg(feature = "greeners-panel")]
-            Value::ReResult(m) => {
-                let p = m.params.len();
-                let mut vcov = ndarray::Array2::<f64>::zeros((p, p));
-                for i in 0..p {
-                    vcov[(i, i)] = m.std_errors[i].powi(2);
-                }
-                // RE result has no n_obs; use a large default for df_denom
-                (
-                    m.params.clone(),
-                    vcov,
-                    100,
-                    m.variable_names.clone().unwrap_or_default(),
-                )
             }
             _ => {
                 return Err(HayashiError::Type(
@@ -3273,5 +3237,30 @@ Value::ArimaResult(r) => {
                 }
             }
         }
+    }
+}
+
+fn panel_model_view(
+    value: &Value,
+    expected_type: &str,
+    context: &str,
+) -> Result<crate::lang::interpreter::model_view::ModelView> {
+    let Value::Model(model) = value else {
+        return Err(HayashiError::Type(context.into()));
+    };
+    let view = model.to_model_view();
+    if view.type_name != expected_type {
+        return Err(HayashiError::Type(context.into()));
+    }
+    Ok(view)
+}
+
+fn panel_model_names(view: &crate::lang::interpreter::model_view::ModelView) -> Vec<String> {
+    if view.variable_names.is_empty() {
+        (0..view.params.len())
+            .map(|index| format!("x{index}"))
+            .collect()
+    } else {
+        view.variable_names.clone()
     }
 }

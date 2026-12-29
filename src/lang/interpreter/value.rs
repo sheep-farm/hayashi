@@ -214,11 +214,8 @@ pub enum Value {
     Str(String),
     DataFrame(Arc<greeners::DataFrame>),
 
-    PanelResult(Arc<greeners::panel::PanelResult>),
     #[cfg(feature = "greeners-panel")]
     BetweenResult(Arc<greeners::panel::BetweenResult>),
-    #[cfg(feature = "greeners-panel")]
-    ReResult(Arc<greeners::panel::RandomEffectsResult>),
     #[cfg(feature = "greeners-timeseries")]
     ArimaResult(Arc<greeners::arima::ArimaResult>),
     #[cfg(feature = "greeners-timeseries")]
@@ -637,11 +634,7 @@ impl std::fmt::Display for Value {
             Value::Str(v) => write!(f, "{v}"),
             Value::DataFrame(df) => write!(f, "{df}"),
             #[cfg(feature = "greeners-panel")]
-            Value::PanelResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-panel")]
             Value::BetweenResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-panel")]
-            Value::ReResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::ArimaResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]

@@ -88,7 +88,11 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
         .or_else(|| fit_float(&mv.fit, &["r2", "r_squared", "r_squared_overall"]));
     let adj_r2 = fit_float(&mv.fit, &["adj_r2", "adj_r_squared"]);
     let ll = fit_float(&mv.fit, &["log_lik", "log_likelihood"]);
-    let label = if mv.type_name == "QuantileResult" {
+    let label = if mv.type_name == "PanelResult" {
+        "FE".to_string()
+    } else if mv.type_name == "ReResult" {
+        "RE".to_string()
+    } else if mv.type_name == "QuantileResult" {
         let tau = fit_float(&mv.fit, &["tau"]).unwrap_or(0.5);
         format!("QReg(τ={tau:.2})")
     } else if mv.type_name == "BinaryResult" {
@@ -1993,28 +1997,6 @@ impl Interpreter {
                     info.coefs
                         .push(("_lambda".into(), r.delta, Some(r.delta_se), Some(dp)));
                     models.push(info);
-                }
-                #[cfg(feature = "greeners-panel")]
-                Value::PanelResult(r) => {
-                    models.push(esttab_extract_std(
-                        "FE",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-panel")]
-                Value::ReResult(r) => {
-                    models.push(esttab_extract_std(
-                        "RE",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        0,
-                    ));
                 }
                 #[cfg(feature = "greeners-panel")]
                 Value::AbResult(r) => {

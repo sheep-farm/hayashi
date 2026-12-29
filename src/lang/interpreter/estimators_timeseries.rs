@@ -1289,16 +1289,19 @@ impl Interpreter {
             #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
             Value::Model(m) => {
                 let view = m.to_model_view();
-                if view.type_name == "IvResult" {
-                    self.diagnostics_iv(&view, &thick, &thin)?
-                } else {
-                    let ols = OlsView::from_model_view(view).ok_or_else(|| {
-                        HayashiError::Type(
-                            "diagnostics(): model must be a regression model with design matrix"
-                                .into(),
-                        )
-                    })?;
-                    self.diagnostics_ols(&ols, &thick, &thin)?
+                match view.type_name.as_str() {
+                    "IvResult" => self.diagnostics_iv(&view, &thick, &thin)?,
+                    "PanelResult" => self.diagnostics_panel(&view, &thick, &thin)?,
+                    "ReResult" => self.diagnostics_re(&view, &thick, &thin)?,
+                    _ => {
+                        let ols = OlsView::from_model_view(view).ok_or_else(|| {
+                            HayashiError::Type(
+                                "diagnostics(): model must be a regression model with design matrix"
+                                    .into(),
+                            )
+                        })?;
+                        self.diagnostics_ols(&ols, &thick, &thin)?
+                    }
                 }
             }
             #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-timeseries"))]
@@ -1309,10 +1312,6 @@ impl Interpreter {
             Value::VarResult(ref m) => self.diagnostics_var(m, &thick, &thin)?,
             #[cfg(feature = "greeners-timeseries")]
             Value::VecmResult(ref m) => self.diagnostics_vecm(m, &thick, &thin)?,
-            #[cfg(feature = "greeners-panel")]
-            Value::PanelResult(ref fe) => self.diagnostics_panel(fe, &thick, &thin)?,
-            #[cfg(feature = "greeners-panel")]
-            Value::ReResult(ref re) => self.diagnostics_re(re, &thick, &thin)?,
             _ => {
                 return Err(HayashiError::Type(
                     "diagnostics() suporta OLS, GARCH, ARIMA, VAR, VECM, IV, FE e RE".into(),
@@ -2057,35 +2056,47 @@ impl Interpreter {
     #[cfg(feature = "greeners-panel")]
     pub(super) fn diagnostics_panel(
         &mut self,
-        fe: &greeners::panel::PanelResult,
+        fe: &crate::lang::interpreter::model_view::ModelView,
         thick: &str,
         thin: &str,
     ) -> Result<HashMap<String, Value>> {
         let mut diagnostics: HashMap<String, Value> = HashMap::new();
         let k = fe.params.len();
+        let fit_f64 = |key: &str| match fe.fit.get(key) {
+            Some(Value::Float(value)) => Some(*value),
+            Some(Value::Int(value)) => Some(*value as f64),
+            _ => None,
+        };
+        let n = fe.n_obs().unwrap_or(0) as f64;
+        let n_entities = fit_f64("n_entities").unwrap_or(0.0) as usize;
+        let r_squared = fit_f64("r_squared")
+            .or_else(|| fit_f64("r2"))
+            .unwrap_or(f64::NAN);
+        let sigma = fit_f64("sigma").unwrap_or(f64::NAN);
+        let df_resid = fit_f64("df_resid").unwrap_or(0.0) as usize;
 
         println!("\n{thick}");
         println!(
             " DIAGNOSTICS — Fixed Effects  (n={}  N={}  T≈{:.1}  k={})",
-            fe.n_obs,
-            fe.n_entities,
-            fe.n_obs as f64 / fe.n_entities.max(1) as f64,
+            n as usize,
+            n_entities,
+            n / n_entities.max(1) as f64,
             k
         );
         println!("{thick}");
 
         diagnostics.insert("model".into(), Value::Str("Fixed Effects".into()));
-        diagnostics.insert("n".into(), Value::Int(fe.n_obs as i64));
-        diagnostics.insert("n_entities".into(), Value::Int(fe.n_entities as i64));
+        diagnostics.insert("n".into(), Value::Int(n as i64));
+        diagnostics.insert("n_entities".into(), Value::Int(n_entities as i64));
         diagnostics.insert("k".into(), Value::Int(k as i64));
-        diagnostics.insert("r2_within".into(), Value::Float(fe.r_squared));
-        diagnostics.insert("sigma".into(), Value::Float(fe.sigma));
-        diagnostics.insert("df_resid".into(), Value::Int(fe.df_resid as i64));
+        diagnostics.insert("r2_within".into(), Value::Float(r_squared));
+        diagnostics.insert("sigma".into(), Value::Float(sigma));
+        diagnostics.insert("df_resid".into(), Value::Int(df_resid as i64));
 
         println!("\n── Fit (Within)");
         println!(
             "   R² within = {:.4}   σ = {:.6}   df = {}",
-            fe.r_squared, fe.sigma, fe.df_resid
+            r_squared, sigma, df_resid
         );
 
         if let Some(coeffs) = self.fe_coefficients(fe)? {
@@ -2093,7 +2104,7 @@ impl Interpreter {
         }
 
         println!("\n── Tests Not Available");
-        println!("   Residuals not stored in PanelResult.");
+        println!("   Residuals not stored in panel model result.");
         println!("   • Hausman FE vs RE: use hausman(fe_model, re_model)");
         println!("   • JB / Ljung-Box: run on manually extracted residuals");
         println!("\n{thin}");
@@ -2103,9 +2114,12 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-panel")]
-    fn fe_coefficients(&self, fe: &greeners::panel::PanelResult) -> Result<Option<Value>> {
+    fn fe_coefficients(
+        &self,
+        fe: &crate::lang::interpreter::model_view::ModelView,
+    ) -> Result<Option<Value>> {
         let k = fe.params.len();
-        let names = fe.variable_names.as_deref().unwrap_or(&[]);
+        let names = &fe.variable_names;
         println!("\n── Coefficient Significance");
         println!(
             "   {:<22} {:>10} {:>8} {:>4}",
@@ -2118,14 +2132,15 @@ impl Interpreter {
         let mut fe_sig = Vec::new();
         for i in 0..k {
             let name = names.get(i).map(|s| s.as_str()).unwrap_or("?");
-            let s = Self::sig_stars(fe.p_values[i]);
+            let p_value = fe.p_values.get(i).copied().unwrap_or(f64::NAN);
+            let s = Self::sig_stars(p_value);
             println!(
                 "   {:<22} {:>10.4} {:>8.4} {:>4}",
-                name, fe.params[i], fe.p_values[i], s
+                name, fe.params[i], p_value, s
             );
             fe_var.push(Value::Str(name.to_string()));
             fe_coef.push(Value::Float(fe.params[i]));
-            fe_p.push(Value::Float(fe.p_values[i]));
+            fe_p.push(Value::Float(p_value));
             fe_sig.push(Value::Str(s.to_string()));
         }
         if fe_var.is_empty() {
@@ -2143,16 +2158,25 @@ impl Interpreter {
     #[cfg(feature = "greeners-panel")]
     pub(super) fn diagnostics_re(
         &mut self,
-        re: &greeners::panel::RandomEffectsResult,
+        re: &crate::lang::interpreter::model_view::ModelView,
         thick: &str,
         thin: &str,
     ) -> Result<HashMap<String, Value>> {
         let mut diagnostics: HashMap<String, Value> = HashMap::new();
         let k = re.params.len();
+        let fit_f64 = |key: &str| match re.fit.get(key) {
+            Some(Value::Float(value)) => Some(*value),
+            Some(Value::Int(value)) => Some(*value as f64),
+            _ => None,
+        };
+        let r_squared_overall = fit_f64("r_squared_overall").unwrap_or(f64::NAN);
+        let sigma_e = fit_f64("sigma_e").unwrap_or(f64::NAN);
+        let sigma_u = fit_f64("sigma_u").unwrap_or(f64::NAN);
+        let theta = fit_f64("theta").unwrap_or(f64::NAN);
 
         // Variance decomposition
-        let var_e = re.sigma_e * re.sigma_e; // variance of individual effects
-        let var_u = re.sigma_u * re.sigma_u; // idiosyncratic variance
+        let var_e = sigma_e * sigma_e;
+        let var_u = sigma_u * sigma_u;
         let var_tot = var_e + var_u;
         let icc = if var_tot > 1e-15 {
             var_e / var_tot
@@ -2166,25 +2190,25 @@ impl Interpreter {
 
         diagnostics.insert("model".into(), Value::Str("Random Effects".into()));
         diagnostics.insert("k".into(), Value::Int(k as i64));
-        diagnostics.insert("r2_overall".into(), Value::Float(re.r_squared_overall));
-        diagnostics.insert("sigma_e".into(), Value::Float(re.sigma_e));
-        diagnostics.insert("sigma_u".into(), Value::Float(re.sigma_u));
+        diagnostics.insert("r2_overall".into(), Value::Float(r_squared_overall));
+        diagnostics.insert("sigma_e".into(), Value::Float(sigma_e));
+        diagnostics.insert("sigma_u".into(), Value::Float(sigma_u));
         diagnostics.insert("var_e".into(), Value::Float(var_e));
         diagnostics.insert("var_u".into(), Value::Float(var_u));
         diagnostics.insert("icc".into(), Value::Float(icc));
-        diagnostics.insert("theta".into(), Value::Float(re.theta));
+        diagnostics.insert("theta".into(), Value::Float(theta));
 
         println!("\n── Fit");
-        println!("   Overall R² = {:.4}", re.r_squared_overall);
+        println!("   Overall R² = {:.4}", r_squared_overall);
 
         println!("\n── Variance Decomposition");
         println!(
             "   σ_e  (individual effects) = {:.6}   σ_e² = {:.6}",
-            re.sigma_e, var_e
+            sigma_e, var_e
         );
         println!(
             "   σ_u  (idiosyncratic)     = {:.6}   σ_u² = {:.6}",
-            re.sigma_u, var_u
+            sigma_u, var_u
         );
         println!(
             "   ICC  = σ_e²/(σ_e²+σ_u²)   = {:.4}   ({:.1}% of variance is between entities)",
@@ -2193,7 +2217,7 @@ impl Interpreter {
         );
         println!(
             "   θ    (GLS weight)            = {:.4}   (0→OLS  1→FE)",
-            re.theta
+            theta
         );
 
         if let Some(coeffs) = self.re_coefficients(re)? {
@@ -2210,7 +2234,10 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-panel")]
-    fn re_coefficients(&self, re: &greeners::panel::RandomEffectsResult) -> Result<Option<Value>> {
+    fn re_coefficients(
+        &self,
+        re: &crate::lang::interpreter::model_view::ModelView,
+    ) -> Result<Option<Value>> {
         let k = re.params.len();
         println!("\n── Coefficient Significance");
         println!(
@@ -2225,18 +2252,18 @@ impl Interpreter {
         for i in 0..k {
             let name = re
                 .variable_names
-                .as_ref()
-                .and_then(|v| v.get(i))
+                .get(i)
                 .map(|s| s.as_str())
                 .unwrap_or("const");
-            let s = Self::sig_stars(re.p_values[i]);
+            let p_value = re.p_values.get(i).copied().unwrap_or(f64::NAN);
+            let s = Self::sig_stars(p_value);
             println!(
                 "   {:<22} {:>10.4} {:>8.4} {:>4}",
-                name, re.params[i], re.p_values[i], s
+                name, re.params[i], p_value, s
             );
             re_var.push(Value::Str(name.to_string()));
             re_coef.push(Value::Float(re.params[i]));
-            re_p.push(Value::Float(re.p_values[i]));
+            re_p.push(Value::Float(p_value));
             re_sig.push(Value::Str(s.to_string()));
         }
         if re_var.is_empty() {

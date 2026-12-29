@@ -30,27 +30,6 @@ pub fn iv_fit_dict(r: &greeners::iv::IvResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-panel")]
-pub fn panel_fit_dict(r: &greeners::panel::PanelResult) -> Value {
-    fit_dict(&[
-        ("r2", Value::Float(r.r_squared)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_entities", Value::Int(r.n_entities as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("sigma", Value::Float(r.sigma)),
-        ("inference", Value::Str(format!("{:?}", r.inference_type))),
-    ])
-}
-#[cfg(feature = "greeners-panel")]
-pub fn re_fit_dict(r: &greeners::panel::RandomEffectsResult) -> Value {
-    fit_dict(&[
-        ("r2_overall", Value::Float(r.r_squared_overall)),
-        ("sigma_u", Value::Float(r.sigma_u)),
-        ("sigma_e", Value::Float(r.sigma_e)),
-        ("theta", Value::Float(r.theta)),
-        ("inference", Value::Str(format!("{:?}", r.inference_type))),
-    ])
-}
-#[cfg(feature = "greeners-glm")]
 pub fn tobit_fit_dict(r: &greeners::tobit::TobitResult) -> Value {
     fit_dict(&[
         ("sigma", Value::Float(r.sigma)),

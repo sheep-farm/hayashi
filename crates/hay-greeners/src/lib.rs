@@ -5,7 +5,9 @@
 //! `greeners`; the host converts neutral values to Hayashi values.
 
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
-use greeners::{CovarianceType, DataFrame, Formula, Logit, Probit, IV, OLS};
+use greeners::{
+    CovarianceType, DataFrame, FixedEffects, Formula, Logit, Probit, RandomEffects, IV, OLS,
+};
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
@@ -69,6 +71,14 @@ impl Plugin for GreenersPlugin {
                 name: "qreg",
                 function: "qreg",
             },
+            PluginBuiltin {
+                name: "fe",
+                function: "fe",
+            },
+            PluginBuiltin {
+                name: "re",
+                function: "re",
+            },
         ]
     }
 
@@ -90,6 +100,8 @@ impl Plugin for GreenersPlugin {
             "probit" => handle_binary("probit", args, options),
             "wls" => handle_wls(args, options),
             "qreg" => handle_qreg(args, options),
+            "fe" => handle_fe(args, options),
+            "re" => handle_re(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -666,6 +678,262 @@ fn ols_model_from_result(
             .extras
             .insert("nw_lags".into(), PluginValue::Int(*lags as i64));
     }
+    Ok(PluginValue::Model(model))
+}
+
+fn build_table_design(
+    table: &PluginTable,
+    y_name: &str,
+    x_arg: Option<&PluginValue>,
+    options: &BTreeMap<String, PluginValue>,
+    intercept: bool,
+    intercept_name: &str,
+    context: &str,
+) -> Result<(Array1<f64>, Array2<f64>, Vec<String>), PluginError> {
+    let intercept_only = parse_bool_option(options, "intercept_only", false)?;
+    let terms_option = string_list(options.get("terms"))?;
+    if table.column(y_name).is_none() {
+        return Err(PluginError::new(format!(
+            "{context}: DataFrame has no column '{y_name}'"
+        )));
+    }
+    let y = Array1::from_vec(column_f64(table, y_name)?);
+    let requested = string_list(x_arg)?.filter(|names| !names.is_empty());
+    let mut regressors = Vec::new();
+    let mut base_terms = Vec::new();
+    if !intercept_only {
+        if let Some(names) = requested {
+            if let Some(provided) = terms_option.as_ref() {
+                if provided.len() != names.len() {
+                    return Err(PluginError::new(format!(
+                        "{context}: terms has {} names but there are {} regressor terms",
+                        provided.len(),
+                        names.len()
+                    )));
+                }
+            }
+            for (index, name) in names.iter().enumerate() {
+                let expanded = expand_regressor(table, name)?;
+                let multiple = expanded.len() > 1;
+                for (expanded_name, values) in expanded {
+                    let term_name = if multiple {
+                        expanded_name.clone()
+                    } else if let Some(provided) = terms_option.as_ref() {
+                        provided[index].clone()
+                    } else {
+                        expanded_name.clone()
+                    };
+                    regressors.push((expanded_name, values));
+                    base_terms.push(term_name);
+                }
+            }
+        } else {
+            for (name, values) in numeric_columns(table)? {
+                if name != y_name {
+                    regressors.push((name.clone(), values));
+                    base_terms.push(name);
+                }
+            }
+        }
+    }
+    if regressors.is_empty() && !intercept {
+        return Err(PluginError::new(format!(
+            "{context}: no regressors and no intercept requested"
+        )));
+    }
+    let x = if regressors.is_empty() {
+        Array2::<f64>::ones((y.len(), 1))
+    } else {
+        build_design(intercept, &regressors).1
+    };
+    let display_terms = if intercept {
+        std::iter::once(intercept_name.to_string())
+            .chain(base_terms)
+            .collect()
+    } else {
+        base_terms
+    };
+    Ok((y, x, display_terms))
+}
+
+fn entity_ids_i64(
+    table: &PluginTable,
+    column: &str,
+    context: &str,
+) -> Result<Vec<i64>, PluginError> {
+    let array = table.column(column).ok_or_else(|| {
+        PluginError::new(format!("{context}: DataFrame has no column '{column}'"))
+    })?;
+    if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+        return Ok(values.iter().map(|value| value.unwrap_or(0)).collect());
+    }
+    if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+        return Ok(values
+            .iter()
+            .map(|value| value.unwrap_or(f64::NAN) as i64)
+            .collect());
+    }
+    Err(PluginError::new(format!(
+        "{context}: column '{column}' must be integer"
+    )))
+}
+
+fn handle_fe(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "id", "terms", "cov", "cov_type", "cluster", "cluster2", "nw", "nw_lags",
+        ],
+    )?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("fe: id option is required"))?;
+    let cov_option = options.get("cov").or_else(|| options.get("cov_type"));
+    let cluster_option = option_string(options, "cluster")?;
+    let cluster2_option = option_string(options, "cluster2")?;
+    if cluster2_option.is_some() && cluster_option.is_none() {
+        return Err(PluginError::new("fe: cluster2 requires cluster"));
+    }
+    let nw_option = options.get("nw").or_else(|| options.get("nw_lags"));
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "fe: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("fe: y column must be a string"))?;
+    let (y, x, display_terms) =
+        build_table_design(table, y_name, args.get(2), options, false, "", "fe")?;
+    let cov_type = if let Some(cluster) = cluster_option {
+        let ids = cluster_ids(table, &cluster)?;
+        if let Some(cluster2) = cluster2_option {
+            let ids2 = cluster_ids(table, &cluster2)?;
+            CovarianceType::ClusteredTwoWay(ids, ids2)
+        } else {
+            CovarianceType::Clustered(ids)
+        }
+    } else if let Some(nw_value) = nw_option {
+        CovarianceType::NeweyWest(parse_nw_lags(nw_value, table.num_rows())?)
+    } else {
+        parse_cov_type(cov_option)?
+    };
+    let id_array = table
+        .column(&id_col)
+        .ok_or_else(|| PluginError::new(format!("fe: DataFrame has no column '{id_col}'")))?;
+    let result = if id_array.as_any().is::<StringArray>() {
+        let ids: Vec<String> = id_array
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .expect("checked StringArray")
+            .iter()
+            .map(|value| value.unwrap_or("").to_string())
+            .collect();
+        FixedEffects::fit_with_names(&y, &x, &ids, Some(display_terms.clone()), cov_type)
+    } else {
+        let ids = entity_ids_i64(table, &id_col, "fe")?;
+        FixedEffects::fit_with_names(&y, &x, &ids, Some(display_terms.clone()), cov_type)
+    }
+    .map_err(|error| PluginError::new(format!("FE failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Fixed Effects(k={}, n={}, panels={}), R2={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.n_entities,
+        result.r_squared
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let mut model = PluginModel::new("PanelResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_entities".into(), result.n_entities as f64);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("df_resid".into(), result.df_resid as f64);
+    model.fit.insert("sigma".into(), result.sigma);
+    model.extras.insert(
+        "inference_type".into(),
+        PluginValue::Text(format!("{:?}", result.inference_type)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_re(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["id", "terms", "intercept", "intercept_only"])?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("re: id option is required"))?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "re: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("re: y column must be a string"))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "const",
+        "re",
+    )?;
+    let mut ids = entity_ids_i64(table, &id_col, "re")?;
+    let entity_ids = Array1::from_vec(std::mem::take(&mut ids));
+    let mut result = RandomEffects::fit(&y, &x, &entity_ids)
+        .map_err(|error| PluginError::new(format!("RE failed: {error}")))?;
+    result.variable_names = Some(display_terms);
+    let display = result.to_string();
+    let summary = format!(
+        "Random Effects(k={}), R2={:.4}",
+        result.params.len(),
+        result.r_squared_overall
+    );
+    let terms = result.variable_names.clone().unwrap_or_default();
+    let mut model = PluginModel::new("ReResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model
+        .fit
+        .insert("r_squared_overall".into(), result.r_squared_overall);
+    model.fit.insert("sigma_u".into(), result.sigma_u);
+    model.fit.insert("sigma_e".into(), result.sigma_e);
+    model.fit.insert("theta".into(), result.theta);
+    model.extras.insert(
+        "inference_type".into(),
+        PluginValue::Text(format!("{:?}", result.inference_type)),
+    );
     Ok(PluginValue::Model(model))
 }
 

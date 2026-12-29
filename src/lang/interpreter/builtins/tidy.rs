@@ -95,26 +95,6 @@ impl Interpreter {
                     map = mv.to_tidy_map();
                 } else {
                     match val {
-                        #[cfg(feature = "greeners-panel")]
-                        Value::PanelResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::ReResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::GmmResult(r) => {
                             let names: Vec<String> =
