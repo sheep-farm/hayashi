@@ -11,6 +11,17 @@ impl Interpreter {
                 for arg in args {
                     evaluated_args.push(self.eval_expr(arg)?);
                 }
+                let mut plugin_options = HashMap::new();
+                for opt in opts {
+                    let value = self.eval_expr(&opt.value).or_else(|error| {
+                        if let Expr::Var(name) = &opt.value {
+                            Ok(Value::Str(name.clone()))
+                        } else {
+                            Err(error)
+                        }
+                    })?;
+                    plugin_options.insert(opt.name.clone(), value);
+                }
                 // Injeta __seed__ como argumento extra quando set_seed() foi chamado.
                 // Plugins que declaram `seed: Option<Seed>` como último parâmetro
                 // receberão a semente; os demais ignoram o argumento extra silenciosamente.
@@ -22,7 +33,7 @@ impl Interpreter {
                     .remove(ns)
                     .expect("plugin namespace verified by contains_key but missing on remove");
                 let res = plugin
-                    .call(member, &evaluated_args)
+                    .call_with_options(member, &evaluated_args, &plugin_options)
                     .map_err(|e| HayashiError::Runtime(format!("plugin '{ns}' error: {e}")));
                 self.plugins.insert(ns.to_string(), plugin);
                 return res;

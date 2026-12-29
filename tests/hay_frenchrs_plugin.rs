@@ -31,6 +31,8 @@ let ms = frenchrs::markowitz_max_sharpe([0.05, 0.15], [[0.01, 0.0], [0.0, 0.01]]
 assert(ms["weights"][0] > 0.14 && ms["weights"][0] < 0.15, "max sharpe w0")
 let msc = frenchrs::markowitz_max_sharpe([0.05, 0.15], [[0.01, 0.0], [0.0, 0.01]], 0.03, {"max_weight": 0.7})
 assert(msc["weights"][1] < 0.701, "max sharpe cap")
+let msc_opt = frenchrs::markowitz_max_sharpe([0.05, 0.15], [[0.01, 0.0], [0.0, 0.01]], 0.03, max_weight=0.7)
+assert(msc_opt["weights"][1] < 0.701, "max sharpe named option")
 
 let target = frenchrs::markowitz_target_return([1.0, 2.0], [[1.0, 0.0], [0.0, 1.0]], 1.5, 0.0)
 assert(abs(target["weights"][0] - 0.5) < 1e-8, "target return")
@@ -54,6 +56,8 @@ assert(pruned["n_positions"] <= 2, "prune positions")
 
 let cm = frenchrs::capm([0.02, -0.04, 0.06, 0.02, -0.02], [0.01, -0.02, 0.03, 0.01, -0.01], 0.0)
 assert(abs(coef(cm, "beta") - 2.0) < 1e-8, "capm model coef")
+let cm_opt = frenchrs::capm([0.02, -0.04, 0.06, 0.02, -0.02], [0.01, -0.02, 0.03, 0.01, -0.01], 0.0, cov="HC1")
+assert(abs(coef(cm_opt, "beta") - 2.0) < 1e-8, "capm named cov option")
 assert(se(cm, "beta") < 1e-6, "capm model se")
 assert(glance(cm)["r_squared"][0] > 0.999, "capm model r2")
 "#,

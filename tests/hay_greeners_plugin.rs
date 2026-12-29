@@ -35,6 +35,8 @@ assert(abs(m["r2"] - 1.0) < 1e-8, "model field r2")
 
 let m_all = greeners::ols(df, "y", [], "ols")
 assert(abs(coef(m_all, "x1") - 2.0) < 1e-8, "all numeric columns form")
+let m_opt = greeners::ols(df, "y", ["x1", "x2"], cov="HC1")
+assert(abs(coef(m_opt, "x1") - 2.0) < 1e-8, "named cov option")
 
 let y = [2.0, 4.5, 5.0, 8.0, 9.5]
 let x = dataframe({"x1": [1.0, 2.0, 3.0, 4.0, 5.0], "x2": [2.0, 1.0, 4.0, 2.0, 3.0]})
@@ -80,6 +82,8 @@ let df = dataframe({
 })
 let m = greeners::fmb(df, "y", ["x"], "t", 0)
 assert(abs(coef(m, "const") - 1.0) < 0.1, "fmb intercept")
+let m_opt = greeners::fmb(df, "y", ["x"], time="t", nw=0)
+assert(abs(coef(m_opt, "x") - 2.0) < 0.1, "fmb named options")
 assert(abs(coef(m, "x") - 2.0) < 0.1, "fmb slope")
 assert(nrow(tidy(m)) == 2, "fmb tidy rows")
 assert(glance(m)["n_periods"][0] == 3, "fmb n_periods")

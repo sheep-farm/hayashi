@@ -10,6 +10,7 @@ use frenchrs::{
 };
 use hay_plugin_api::{Plugin, PluginError, PluginModel, PluginTable, PluginValue};
 use ndarray::{Array1, Array2};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Frenchrs in-process plugin.
@@ -47,6 +48,58 @@ impl Plugin for FrenchrsPlugin {
             "portfolio_risk_contributions" => handle_risk_contributions(args),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
+    }
+
+    fn call_with_options(
+        &mut self,
+        func_name: &str,
+        args: &[PluginValue],
+        options: &BTreeMap<String, PluginValue>,
+    ) -> Result<PluginValue, PluginError> {
+        if options.is_empty() {
+            return self.call(func_name, args);
+        }
+        let mut args = args.to_vec();
+        match func_name {
+            "capm" => {
+                apply_string_option(&mut args, 3, options, &["cov", "cov_type"])?;
+            }
+            "markowitz_min_variance" => apply_constraint_options(&mut args, 1, 1, options)?,
+            "markowitz_max_sharpe" => apply_constraint_options(&mut args, 3, 3, options)?,
+            "markowitz_target_return" => apply_constraint_options(&mut args, 4, 4, options)?,
+            "markowitz_efficient_frontier" | "markowitz_frontier" => {
+                apply_constraint_options(&mut args, 4, 4, options)?
+            }
+            "markowitz_prune_cardinality" => {
+                reject_unknown_options(
+                    options,
+                    &["max_positions", "tracking_error_target", "te_target"],
+                )?;
+                if let Some(value) = options.get("max_positions") {
+                    set_arg(&mut args, 2, value.clone());
+                }
+                if let Some(value) = options
+                    .get("tracking_error_target")
+                    .or_else(|| options.get("te_target"))
+                {
+                    set_arg(&mut args, 3, value.clone());
+                }
+            }
+            "portfolio_risk" => {
+                reject_unknown_options(options, &["confidence", "confidence_level"])?;
+                if let Some(value) = options
+                    .get("confidence_level")
+                    .or_else(|| options.get("confidence"))
+                {
+                    set_arg(&mut args, 3, value.clone());
+                }
+            }
+            "portfolio_risk_contributions" => {
+                reject_unknown_options(options, &[])?;
+            }
+            _ => return self.call(func_name, &args),
+        }
+        self.call(func_name, &args)
     }
 }
 
@@ -671,4 +724,66 @@ fn handle_risk_contributions(args: &[PluginValue]) -> Result<PluginValue, Plugin
         ("sum", PluginValue::Float(contributions.sum())),
         ("table", PluginValue::Table(table)),
     ]))
+}
+
+const CONSTRAINT_KEYS: [&str; 7] = [
+    "lower_bounds",
+    "lower",
+    "upper_bounds",
+    "upper",
+    "budget",
+    "min_weight",
+    "max_weight",
+];
+
+fn set_arg(args: &mut Vec<PluginValue>, index: usize, value: PluginValue) {
+    while args.len() <= index {
+        args.push(PluginValue::Nil);
+    }
+    args[index] = value;
+}
+
+fn reject_unknown_options(
+    options: &BTreeMap<String, PluginValue>,
+    allowed: &[&str],
+) -> Result<(), PluginError> {
+    for key in options.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(PluginError::new(format!("unknown option '{key}'")));
+        }
+    }
+    Ok(())
+}
+
+fn apply_string_option(
+    args: &mut Vec<PluginValue>,
+    index: usize,
+    options: &BTreeMap<String, PluginValue>,
+    keys: &[&str],
+) -> Result<(), PluginError> {
+    reject_unknown_options(options, keys)?;
+    if let Some(value) = keys.iter().find_map(|key| options.get(*key)) {
+        set_arg(args, index, value.clone());
+    }
+    Ok(())
+}
+
+fn apply_constraint_options(
+    args: &mut Vec<PluginValue>,
+    base_len: usize,
+    constraints_index: usize,
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<(), PluginError> {
+    reject_unknown_options(options, &CONSTRAINT_KEYS)?;
+    let mut constraint_map = BTreeMap::new();
+    for key in CONSTRAINT_KEYS {
+        if let Some(value) = options.get(key) {
+            constraint_map.insert(key.to_string(), value.clone());
+        }
+    }
+    if !constraint_map.is_empty() {
+        args.truncate(base_len);
+        set_arg(args, constraints_index, PluginValue::Dict(constraint_map));
+    }
+    Ok(())
 }

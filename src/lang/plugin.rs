@@ -19,6 +19,18 @@ pub trait HayashiPlugin {
     fn name(&self) -> &str;
     fn call(&mut self, func_name: &str, args: &[Value]) -> Result<Value, String>;
 
+    /// Options-aware call. External native/WASM plugins keep the legacy
+    /// positional call unless they implement this method.
+    fn call_with_options(
+        &mut self,
+        func_name: &str,
+        args: &[Value],
+        options: &HashMap<String, Value>,
+    ) -> Result<Value, String> {
+        let _ = options;
+        self.call(func_name, args)
+    }
+
     /// Plugin contract version. Legacy native/WASM plugins report 1; the
     /// in-process contract is `hay_plugin_api::PLUGIN_API_VERSION` (2).
     fn api_version(&self) -> u32 {

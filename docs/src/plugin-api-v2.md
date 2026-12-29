@@ -121,6 +121,26 @@ Arguments are `(table, y_col, x_cols, time_col [, nw_lags])`; the result is a
 generic `FamaMacBethResult` model with periods/observations/Newey-West lag fit
 metadata.
 
+## Named options
+
+Plugins receive named call options through `Plugin::call_with_options`
+(`BTreeMap<String, PluginValue>`). Hayashi evaluates named arguments and
+passes them alongside positional arguments; external C ABI/WASM plugins keep
+the positional-only fallback.
+
+```hayashi
+greeners::ols(df, "y", ["x1", "x2"], cov="HC1")
+greeners::fmb(df, "y", ["x"], time="t", nw=0)
+frenchrs::capm(asset, market, rf, cov="HC1")
+frenchrs::markowitz_max_sharpe(mu, cov, rf, max_weight=0.7)
+frenchrs::portfolio_risk(returns, rf, 252.0, confidence_level=0.95)
+```
+
+Options are validated per function; unknown option names return a plugin
+error. Constraint options for Markowitz accept `lower_bounds`/`lower`,
+`upper_bounds`/`upper`, `budget`, `min_weight`, `max_weight`; `prune_cardinality`
+accepts `max_positions` and `tracking_error_target`/`te_target`.
+
 ## Design rules
 
 - Plugin crates depend on `hay-plugin-api`, not on `hayashi-lang`.

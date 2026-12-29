@@ -9,6 +9,7 @@ use greeners::{CovarianceType, DataFrame, Formula, OLS};
 use hay_plugin_api::{Plugin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
+use std::collections::BTreeMap;
 
 /// Greeners in-process plugin.
 #[derive(Default)]
@@ -39,6 +40,39 @@ impl Plugin for GreenersPlugin {
             "fmb" | "fama_macbeth" => handle_fmb(args),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
+    }
+
+    fn call_with_options(
+        &mut self,
+        func_name: &str,
+        args: &[PluginValue],
+        options: &BTreeMap<String, PluginValue>,
+    ) -> Result<PluginValue, PluginError> {
+        if options.is_empty() {
+            return self.call(func_name, args);
+        }
+        let mut args = args.to_vec();
+        match func_name {
+            "ols" => {
+                reject_unknown_options(options, &["cov", "cov_type"])?;
+                if let Some(cov) = options.get("cov").or_else(|| options.get("cov_type")) {
+                    let is_table = matches!(args.first(), Some(PluginValue::Table(_)));
+                    let cov_index = if is_table { 3 } else { 2 };
+                    set_arg(&mut args, cov_index, cov.clone());
+                }
+            }
+            "fmb" | "fama_macbeth" => {
+                reject_unknown_options(options, &["time", "nw", "nw_lags"])?;
+                if let Some(time) = options.get("time") {
+                    set_arg(&mut args, 3, time.clone());
+                }
+                if let Some(nw) = options.get("nw").or_else(|| options.get("nw_lags")) {
+                    set_arg(&mut args, 4, nw.clone());
+                }
+            }
+            _ => return self.call(func_name, &args),
+        }
+        self.call(func_name, &args)
     }
 }
 
@@ -396,4 +430,23 @@ fn handle_fmb(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
         .insert("n_obs_total".into(), result.n_obs_total as f64);
     model.fit.insert("nw_lags".into(), result.nw_lags as f64);
     Ok(PluginValue::Model(model))
+}
+
+fn set_arg(args: &mut Vec<PluginValue>, index: usize, value: PluginValue) {
+    while args.len() <= index {
+        args.push(PluginValue::Nil);
+    }
+    args[index] = value;
+}
+
+fn reject_unknown_options(
+    options: &BTreeMap<String, PluginValue>,
+    allowed: &[&str],
+) -> Result<(), PluginError> {
+    for key in options.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(PluginError::new(format!("unknown option '{key}'")));
+        }
+    }
+    Ok(())
 }

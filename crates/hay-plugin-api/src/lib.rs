@@ -384,6 +384,18 @@ pub trait Plugin {
     }
 
     fn call(&mut self, func_name: &str, args: &[PluginValue]) -> Result<PluginValue, PluginError>;
+
+    /// Options-aware call (named args such as `cov="HC1"` or `time="t"`).
+    /// Plugins that do not use named options keep the default delegation to
+    /// [`Plugin::call`].
+    fn call_with_options(
+        &mut self,
+        func_name: &str,
+        args: &[PluginValue],
+        _options: &BTreeMap<String, PluginValue>,
+    ) -> Result<PluginValue, PluginError> {
+        self.call(func_name, args)
+    }
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@ use hayashi_lang::lang::host_api::Session;
 use hayashi_lang::plugin_api::{
     Plugin, PluginError, PluginModel, PluginTable, PluginValue, PLUGIN_API_VERSION,
 };
+use std::collections::BTreeMap;
 
 struct DemoPlugin;
 
@@ -77,6 +78,26 @@ impl Plugin for DemoPlugin {
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
+
+    fn call_with_options(
+        &mut self,
+        func: &str,
+        args: &[PluginValue],
+        options: &BTreeMap<String, PluginValue>,
+    ) -> Result<PluginValue, PluginError> {
+        if func == "scale" {
+            let x = args
+                .first()
+                .and_then(PluginValue::as_f64)
+                .ok_or_else(|| PluginError::new("scale: expected number"))?;
+            let factor = options
+                .get("factor")
+                .and_then(PluginValue::as_f64)
+                .ok_or_else(|| PluginError::new("scale: missing factor option"))?;
+            return Ok(PluginValue::Float(x * factor));
+        }
+        self.call(func, args)
+    }
 }
 
 struct LegacyVersionPlugin;
@@ -133,6 +154,7 @@ assert(gl["r2"][0] == 0.9, "glance fit")
 assert(m["r2"] == 0.9, "model field")
 assert(coef(m, "x") == 2, "plugin model coef")
 assert(se(m, "x") == 0.2, "plugin model se")
+assert(demo::scale(3, factor=4) == 12, "named plugin option")
 "#,
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);

@@ -58,13 +58,26 @@ impl HayashiPlugin for InProcessPlugin {
     }
 
     fn call(&mut self, func_name: &str, args: &[Value]) -> Result<Value, String> {
+        self.call_with_options(func_name, args, &HashMap::new())
+    }
+
+    fn call_with_options(
+        &mut self,
+        func_name: &str,
+        args: &[Value],
+        options: &HashMap<String, Value>,
+    ) -> Result<Value, String> {
         let mut plugin_args = Vec::with_capacity(args.len());
         for arg in args {
             plugin_args.push(value_to_plugin_value(arg)?);
         }
+        let mut plugin_options = BTreeMap::new();
+        for (key, value) in options {
+            plugin_options.insert(key.clone(), value_to_plugin_value(value)?);
+        }
         let result = self
             .inner
-            .call(func_name, &plugin_args)
+            .call_with_options(func_name, &plugin_args, &plugin_options)
             .map_err(|error| format!("plugin '{}': {error}", self.inner.name()))?;
         plugin_value_to_value(result)
     }
