@@ -247,16 +247,9 @@ pub enum Value {
     #[cfg(feature = "greeners-timeseries")]
     SVarResult(Arc<greeners::svar::SVarResult>),
     #[cfg(feature = "greeners-ml")]
-    KmeansResult(Arc<greeners::kmeans::KmeansResult>),
-    #[cfg(feature = "greeners-ml")]
-    DbscanResult(Arc<greeners::dbscan::DbscanResult>),
-    IsotonicResult(Arc<greeners::isotonic::IsotonicResult>),
-    KdeResult(Arc<greeners::nonparametric::KDEResult>),
-    #[cfg(feature = "greeners-ml")]
     BartResult(Arc<greeners::bart::BartResult>),
     #[cfg(feature = "greeners-ml")]
     GpResult(Arc<greeners::gp::GpResult>),
-    GmmClusteringResult(Arc<greeners::gmm_clustering::GmmResult>),
     #[cfg(feature = "greeners-ml")]
     HierarchicalResult(Arc<greeners::hierarchical::HierarchicalResult>),
     #[cfg(feature = "greeners-timeseries")]
@@ -587,16 +580,9 @@ impl std::fmt::Display for Value {
             #[cfg(feature = "greeners-timeseries")]
             Value::SVarResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ml")]
-            Value::KmeansResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ml")]
-            Value::DbscanResult(r) => write!(f, "{r}"),
-            Value::IsotonicResult(r) => write!(f, "{r}"),
-            Value::KdeResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ml")]
             Value::BartResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ml")]
             Value::GpResult(r) => write!(f, "{r}"),
-            Value::GmmClusteringResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ml")]
             Value::HierarchicalResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]

@@ -276,6 +276,11 @@ probability matrices and regime parameters travel as tables/dicts; prediction
 reads regime probabilities from extras (`regime`, `regimeN`), while VARMA
 remains print/diagnostic-only.
 
+`greeners::kmeans`, `greeners::dbscan`, `greeners::gmm_clust`, `greeners::kde`
+and `greeners::isotonic` expose clustering, density and isotonic estimators
+with labels/centroids/responsibilities/support/density/block arrays in model
+extras and fit metadata for `glance()` and DAP expansion.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -340,8 +345,8 @@ references in core code.
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
 `betareg`, `glsar`, `tobit`, `heckman`, `mixed`, `be`, `pcse`, `xtgls`,
 `feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit`, `gmm`, `autoreg`, `ardl`, `ets`, `decompose`,
-`stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma` and `locallevel` in this
-way, so registering it makes the corresponding
+`stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma`, `locallevel`, `kmeans`, `dbscan`, `gmm_clust`,
+`kde` and `isotonic` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

@@ -658,3 +658,45 @@ assert(abs(glance(dll)["log_lik"][0] - glance(ll)["log_lik"][0]) < 1e-8, "direct
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_ml_clustering_density_and_isotonic_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x1": [1.0, 1.1, 0.9, 1.0, 5.0, 5.1, 4.9, 5.0, 10.0, 10.1, 9.9, 10.0],
+  "x2": [1.0, 1.1, 1.0, 0.9, 5.0, 5.1, 5.0, 4.9, 10.0, 10.1, 10.0, 9.9]
+})
+let km = kmeans(df, x="x1,x2", k=3)
+assert(glance(km)["n_clusters"][0] == 3, "kmeans clusters")
+let dkm = greeners::kmeans(df, x="x1,x2", k=3)
+assert(abs(glance(dkm)["inertia"][0] - glance(km)["inertia"][0]) < 1e-8, "direct kmeans matches global")
+
+let db = dbscan(df, x="x1,x2", eps=2.0, minpts=3)
+assert(glance(db)["n_clusters"][0] == 3, "dbscan clusters")
+let ddb = greeners::dbscan(df, x="x1,x2", eps=2.0, minpts=3)
+assert(glance(ddb)["n_clusters"][0] == glance(db)["n_clusters"][0], "direct dbscan matches global")
+
+let gm = gmm_clust(df, x="x1,x2", k=3, iter=50)
+assert(glance(gm)["n_clusters"][0] == 3, "gmm clusters")
+let dgm = greeners::gmm_clust(df, x="x1,x2", k=3, iter=50)
+assert(abs(glance(dgm)["bic"][0] - glance(gm)["bic"][0]) < 1e-8, "direct gmm_clust matches global")
+
+let kd = kde(df, x1, bw=0.5, kernel="gaussian")
+assert(glance(kd)["bandwidth"][0] == 0.5, "kde bandwidth")
+let dkd = greeners::kde(df, "x1", bw=0.5, kernel="gaussian")
+assert(abs(glance(dkd)["peak_x"][0] - glance(kd)["peak_x"][0]) < 1e-8, "direct kde matches global")
+
+let iso_df = dataframe({
+  "y": [1.0, 2.0, 3.0, 2.0, 4.0, 5.0, 4.0, 6.0, 7.0, 8.0],
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+})
+let iso = isotonic(y ~ x, iso_df)
+assert(glance(iso)["n_obs"][0] == 10, "isotonic observations")
+let diso = greeners::isotonic(iso_df, "y", "x")
+assert(abs(glance(diso)["r_squared"][0] - glance(iso)["r_squared"][0]) < 1e-8, "direct isotonic matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

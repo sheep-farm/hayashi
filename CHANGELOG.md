@@ -204,6 +204,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   transition/probability matrices and filtered/smoothed states travel as
   model tables/extras, and regime prediction reads the extra probability
   columns.
+- **ML clustering/density/isotonic plugins:** `kmeans`, `dbscan`, `gmm_clust`,
+  `kde` and `isotonic` now run through `GreenersPlugin`. Removed
+  `Value::KmeansResult`, `Value::DbscanResult`, `Value::GmmClusteringResult`,
+  `Value::KdeResult` and `Value::IsotonicResult`; labels, centroids,
+  covariances/responsibilities, support/density and isotonic blocks travel in
+  model extras with generic fit metadata.
 
 ### Changed
 

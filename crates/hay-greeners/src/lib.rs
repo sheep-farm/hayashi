@@ -245,6 +245,26 @@ impl Plugin for GreenersPlugin {
                 name: "locallevel",
                 function: "locallevel",
             },
+            PluginBuiltin {
+                name: "kmeans",
+                function: "kmeans",
+            },
+            PluginBuiltin {
+                name: "dbscan",
+                function: "dbscan",
+            },
+            PluginBuiltin {
+                name: "gmm_clust",
+                function: "gmm_clust",
+            },
+            PluginBuiltin {
+                name: "kde",
+                function: "kde",
+            },
+            PluginBuiltin {
+                name: "isotonic",
+                function: "isotonic",
+            },
         ]
     }
 
@@ -309,6 +329,11 @@ impl Plugin for GreenersPlugin {
             "msauto" => handle_msauto(args, options),
             "varma" => handle_varma(args, options),
             "locallevel" => handle_locallevel(args, options),
+            "kmeans" => handle_kmeans(args, options),
+            "dbscan" => handle_dbscan(args, options),
+            "gmm_clust" => handle_gmm_clustering(args, options),
+            "kde" => handle_kde(args, options),
+            "isotonic" => handle_isotonic(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -3660,6 +3685,379 @@ fn handle_locallevel(
     model
         .extras
         .insert("smoothed".into(), PluginValue::float_array(smoothed));
+    Ok(PluginValue::Model(model))
+}
+
+fn x_option_matrix(
+    table: &PluginTable,
+    options: &BTreeMap<String, PluginValue>,
+    context: &str,
+) -> Result<(Array2<f64>, Vec<String>), PluginError> {
+    let x_str = option_string(options, "x")?
+        .ok_or_else(|| PluginError::new(format!("{context}: x option is required")))?;
+    let names: Vec<String> = x_str
+        .split(',')
+        .map(|part| part.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect();
+    let n = table.num_rows();
+    let mut matrix = Array2::<f64>::zeros((n, names.len()));
+    for (j, name) in names.iter().enumerate() {
+        let values = column_f64(table, name)?;
+        if values.len() != n {
+            return Err(PluginError::new(format!(
+                "{context}: column '{name}' length mismatch"
+            )));
+        }
+        matrix.column_mut(j).assign(&Array1::from(values));
+    }
+    Ok((matrix, names))
+}
+
+fn handle_kmeans(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["x", "k", "iter", "tol"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "kmeans: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let (x, feature_names) = x_option_matrix(table, options, "kmeans")?;
+    let k = match options.get("k") {
+        Some(PluginValue::Int(v)) if *v > 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v > 0.0 => *v as usize,
+        _ => return Err(PluginError::new("kmeans: k option is required")),
+    };
+    let result = greeners::kmeans::KMeans::fit(&x, k, None, None)
+        .map_err(|error| PluginError::new(format!("kmeans failed: {error}")))?;
+    let display = result.to_string();
+    let pct = if result.total_ss > 1e-15 {
+        result.between_ss / result.total_ss * 100.0
+    } else {
+        0.0
+    };
+    let summary = format!(
+        "KMeans(n={}, k={}), inertia={:.4}",
+        result.n_obs, result.n_clusters, result.inertia
+    );
+    let mut model = PluginModel::new("KmeansResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_features", result.n_features as f64),
+        ("n_clusters", result.n_clusters as f64),
+        ("n_iter", result.n_iter as f64),
+        ("inertia", result.inertia),
+        ("between_ss", result.between_ss),
+        ("total_ss", result.total_ss),
+        ("pct_explained", pct),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "labels".into(),
+        PluginValue::int_array(result.labels.iter().map(|&l| l as i64).collect()),
+    );
+    let centroid_names: Vec<String> = feature_names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            if name.is_empty() {
+                format!("x{i}")
+            } else {
+                name.clone()
+            }
+        })
+        .collect();
+    model.extras.insert(
+        "centroids".into(),
+        PluginValue::Table(matrix_table(&result.centroids, &centroid_names)?),
+    );
+    model.extras.insert(
+        "cluster_sizes".into(),
+        PluginValue::int_array(result.cluster_sizes.iter().map(|&s| s as i64).collect()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_dbscan(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["x", "eps", "minpts"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "dbscan: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let (x, _) = x_option_matrix(table, options, "dbscan")?;
+    let eps = match options.get("eps") {
+        Some(PluginValue::Float(v)) => *v,
+        Some(PluginValue::Int(v)) => *v as f64,
+        _ => return Err(PluginError::new("dbscan: eps option is required")),
+    };
+    let min_pts = match options.get("minpts") {
+        Some(PluginValue::Int(v)) if *v > 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v > 0.0 => *v as usize,
+        _ => return Err(PluginError::new("dbscan: minpts option is required")),
+    };
+    let result = greeners::dbscan::DBSCAN::fit(&x, eps, min_pts)
+        .map_err(|error| PluginError::new(format!("dbscan failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "DBSCAN(n={}, clusters={}, noise={})",
+        result.n_obs, result.n_clusters, result.n_noise
+    );
+    let mut model = PluginModel::new("DbscanResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_features", result.n_features as f64),
+        ("n_clusters", result.n_clusters as f64),
+        ("n_noise", result.n_noise as f64),
+        ("n_core", result.n_core as f64),
+        ("eps", result.eps),
+        ("min_pts", result.min_pts as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "labels".into(),
+        PluginValue::int_array(result.labels.iter().map(|&l| l).collect()),
+    );
+    model.extras.insert(
+        "cluster_sizes".into(),
+        PluginValue::int_array(result.cluster_sizes.iter().map(|&s| s as i64).collect()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_gmm_clustering(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["x", "k", "iter", "tol"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "gmm_clust: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let (x, feature_names) = x_option_matrix(table, options, "gmm_clust")?;
+    let k = match options.get("k") {
+        Some(PluginValue::Int(v)) if *v > 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v > 0.0 => *v as usize,
+        _ => return Err(PluginError::new("gmm_clust: k option is required")),
+    };
+    let max_iter = match options.get("iter") {
+        Some(PluginValue::Int(v)) if *v > 0 => Some(*v as usize),
+        Some(PluginValue::Float(v)) if *v > 0.0 => Some(*v as usize),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("gmm_clust: iter must be integer")),
+    };
+    let tol = match options.get("tol") {
+        Some(PluginValue::Float(v)) => Some(*v),
+        Some(PluginValue::Int(v)) => Some(*v as f64),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("gmm_clust: tol must be numeric")),
+    };
+    let result = greeners::gmm_clustering::GmmClustering::fit(&x, k, max_iter, tol)
+        .map_err(|error| PluginError::new(format!("gmm_clust failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "GaussianMixture(n={}, k={}), BIC={:.4}",
+        result.n_obs, result.n_clusters, result.bic
+    );
+    let mut model = PluginModel::new("GmmClusteringResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_features", result.n_features as f64),
+        ("n_clusters", result.n_clusters as f64),
+        ("n_iter", result.n_iter as f64),
+        ("converged", if result.converged { 1.0 } else { 0.0 }),
+        ("log_likelihood", result.log_likelihood),
+        ("log_lik", result.log_likelihood),
+        ("aic", result.aic),
+        ("bic", result.bic),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
+    model.extras.insert(
+        "labels".into(),
+        PluginValue::int_array(result.labels.iter().map(|&l| l as i64).collect()),
+    );
+    let feature_cols: Vec<String> = (0..result.means.ncols())
+        .map(|i| {
+            feature_names
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| format!("x{i}"))
+        })
+        .collect();
+    model.extras.insert(
+        "means".into(),
+        PluginValue::Table(matrix_table(&result.means, &feature_cols)?),
+    );
+    let mut covariance_tables = Vec::new();
+    for matrix in &result.covariances {
+        covariance_tables.push(PluginValue::Table(matrix_table(matrix, &feature_cols)?));
+    }
+    model
+        .extras
+        .insert("covariances".into(), PluginValue::List(covariance_tables));
+    model.extras.insert(
+        "weights".into(),
+        PluginValue::float_array(result.weights.to_vec()),
+    );
+    let cluster_names: Vec<String> = (0..result.responsibilities.ncols())
+        .map(|i| format!("cluster_{i}"))
+        .collect();
+    model.extras.insert(
+        "responsibilities".into(),
+        PluginValue::Table(matrix_table(&result.responsibilities, &cluster_names)?),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_kde(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["bw", "kernel"])?;
+    let (data, _) = series_arg(args, 1, "kde")?;
+    let bw_opt = match options.get("bw") {
+        Some(PluginValue::Float(v)) => Some(*v),
+        Some(PluginValue::Int(v)) => Some(*v as f64),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("kde: bw must be numeric")),
+    };
+    let kernel_name = option_string(options, "kernel")?.unwrap_or_else(|| "gaussian".to_string());
+    let kernel = match kernel_name.as_str() {
+        "gaussian" | "normal" => greeners::Kernel::Gaussian,
+        "epanechnikov" => greeners::Kernel::Epanechnikov,
+        "triangular" => greeners::Kernel::Triangular,
+        "uniform" => greeners::Kernel::Uniform,
+        other => {
+            return Err(PluginError::new(format!(
+                "kde: kernel='{other}' unknown — use: gaussian, epanechnikov, triangular, uniform"
+            )))
+        }
+    };
+    let result = greeners::KDEUnivariate::fit(&data, bw_opt, kernel)
+        .map_err(|error| PluginError::new(format!("kde failed: {error}")))?;
+    let display = result.to_string();
+    let support_min = result.support.iter().cloned().fold(f64::INFINITY, f64::min);
+    let support_max = result
+        .support
+        .iter()
+        .cloned()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let (peak_idx, peak_density) = result
+        .density
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|(i, &v)| (i, v))
+        .unwrap_or((0, 0.0));
+    let peak_x = result.support.get(peak_idx).copied().unwrap_or(0.0);
+    let summary = format!(
+        "KDE(n={}, bw={:.4}), peak={:.4}",
+        result.n_obs, result.bandwidth, peak_density
+    );
+    let mut model = PluginModel::new("KdeResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("bandwidth", result.bandwidth),
+        ("n_points", result.support.len() as f64),
+        ("support_min", support_min),
+        ("support_max", support_max),
+        ("peak_density", peak_density),
+        ("peak_x", peak_x),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "support".into(),
+        PluginValue::float_array(result.support.to_vec()),
+    );
+    model.extras.insert(
+        "density".into(),
+        PluginValue::float_array(result.density.to_vec()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_isotonic(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["decreasing"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "isotonic: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("isotonic: y column must be a string"))?;
+    let x_name = arg(args, 2, "x")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("isotonic: x column must be a string"))?;
+    let decreasing = parse_bool_option(options, "decreasing", false)?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let x = Array1::from(column_f64(table, x_name)?);
+    let result = greeners::isotonic::IsotonicRegression::fit(&x, &y, !decreasing, None)
+        .map_err(|error| PluginError::new(format!("isotonic failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Isotonic(n={}, blocks={}), R2={:.4}",
+        result.n_obs, result.n_blocks, result.r_squared
+    );
+    let mut model = PluginModel::new("IsotonicResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_blocks", result.n_blocks as f64),
+        ("increasing", if result.increasing { 1.0 } else { 0.0 }),
+        ("r_squared", result.r_squared),
+        ("mse", result.mse),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model
+        .extras
+        .insert("increasing".into(), PluginValue::Bool(result.increasing));
+    for (key, values) in [
+        ("x", result.x.to_vec()),
+        ("y", result.y.to_vec()),
+        ("weights", result.weights.to_vec()),
+        ("fitted", result.fitted.to_vec()),
+        ("x_steps", result.x_steps.clone()),
+        ("y_steps", result.y_steps.clone()),
+    ] {
+        model
+            .extras
+            .insert(key.into(), PluginValue::float_array(values));
+    }
+    model.fitted_values = Some(result.fitted.to_vec());
     Ok(PluginValue::Model(model))
 }
 

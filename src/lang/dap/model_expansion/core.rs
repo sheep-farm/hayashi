@@ -100,16 +100,9 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::RecursiveLSResult(r) => recursive_ls_children(r),
         Value::DiagResult(r) => diag_children(r),
         #[cfg(feature = "greeners-ml")]
-        Value::KmeansResult(r) => kmeans_children(r),
-        #[cfg(feature = "greeners-ml")]
-        Value::DbscanResult(r) => dbscan_children(r),
-        Value::IsotonicResult(r) => isotonic_children(r),
-        Value::KdeResult(r) => kde_children(r),
-        #[cfg(feature = "greeners-ml")]
         Value::BartResult(r) => bart_children(r),
         #[cfg(feature = "greeners-ml")]
         Value::GpResult(r) => gp_children(r),
-        Value::GmmClusteringResult(r) => gmm_clustering_children(r),
         #[cfg(feature = "greeners-ml")]
         Value::HierarchicalResult(r) => hierarchical_children(r),
         #[cfg(feature = "greeners-timeseries")]
@@ -305,38 +298,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             "DiagResult",
         ),
         #[cfg(feature = "greeners-ml")]
-        Value::KmeansResult(r) => (
-            format!(
-                "KMeans(k={}, n={}), inertia={:.4}",
-                r.n_clusters, r.n_obs, r.inertia
-            ),
-            "KmeansResult",
-        ),
-        #[cfg(feature = "greeners-ml")]
-        Value::DbscanResult(r) => (
-            format!(
-                "DBSCAN(clusters={}, noise={}), n={}",
-                r.n_clusters, r.n_noise, r.n_obs
-            ),
-            "DbscanResult",
-        ),
-        Value::IsotonicResult(r) => (
-            format!(
-                "Isotonic(n={}, increasing={}), R2={:.4}",
-                r.n_obs, r.increasing, r.r_squared
-            ),
-            "IsotonicResult",
-        ),
-        Value::KdeResult(r) => (
-            format!(
-                "KDE(n={}, bandwidth={:.4}, points={})",
-                r.n_obs,
-                r.bandwidth,
-                r.support.len()
-            ),
-            "KdeResult",
-        ),
-        #[cfg(feature = "greeners-ml")]
         Value::BartResult(r) => (
             format!(
                 "BART(trees={}, depth={}), n={}, R2={:.4}",
@@ -354,13 +315,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.r_squared
             ),
             "GpResult",
-        ),
-        Value::GmmClusteringResult(r) => (
-            format!(
-                "GMM(k={}, n={}), loglik={:.4}, converged={}",
-                r.n_clusters, r.n_obs, r.log_likelihood, r.converged
-            ),
-            "GmmClusteringResult",
         ),
         #[cfg(feature = "greeners-ml")]
         Value::HierarchicalResult(r) => (
