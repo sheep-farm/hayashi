@@ -150,214 +150,261 @@ impl Interpreter {
                             }
                             println!("{sep2}\n");
                         } else {
-                            let bm =
-                                crate::lang::interpreter::binary_view::BinaryView::from_model_view(
-                                    m.to_model_view(),
-                                )
-                                .ok_or_else(|| {
-                                    HayashiError::Type("margins: expected binary model".into())
-                                })?;
-                            let mut x_use = bm.x.clone();
-                            for (var, val) in &at_vals {
-                                if let Some(idx) = bm.variable_names.iter().position(|n| n == var) {
-                                    x_use = greeners::margins::Margins::with_at(&x_use, idx, *val);
-                                }
-                            }
-                            let vcov = Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
-                            let mut ame_result = if bm.kind == "logit" {
-                                match &vcov {
-                                    Some(v) => greeners::margins::Margins::ame_logit_with_vcov(
-                                        &bm.params,
-                                        &x_use,
-                                        &bm.variable_names,
-                                        v,
-                                    ),
-                                    None => greeners::margins::Margins::ame_logit(
-                                        &bm.params,
-                                        &x_use,
-                                        &bm.variable_names,
-                                    ),
-                                }
-                            } else {
-                                match &vcov {
-                                    Some(v) => greeners::margins::Margins::ame_probit_with_vcov(
-                                        &bm.params,
-                                        &x_use,
-                                        &bm.variable_names,
-                                        v,
-                                    ),
-                                    None => greeners::margins::Margins::ame_probit(
-                                        &bm.params,
-                                        &x_use,
-                                        &bm.variable_names,
-                                    ),
-                                }
+                            let ordered_type = view.type_name == "OrderedResult";
+                            let ordered_x = view.x.clone();
+                            let ordered_slope_names: Vec<String> =
+                                match view.extras.get("slope_names") {
+                                    Some(Value::List(items)) => items
+                                        .iter()
+                                        .filter_map(|item| match item {
+                                            Value::Str(name) => Some(name.clone()),
+                                            _ => None,
+                                        })
+                                        .collect(),
+                                    _ => view.variable_names.clone(),
+                                };
+                            let ordered_beta = view
+                                .params
+                                .slice(ndarray::s![..ordered_slope_names.len()])
+                                .to_owned();
+                            let ordered_cuts: Vec<f64> = match view.extras.get("thresholds") {
+                                Some(Value::List(items)) => items
+                                    .iter()
+                                    .filter_map(|item| match item {
+                                        Value::Float(v) => Some(*v),
+                                        Value::Int(v) => Some(*v as f64),
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
                             };
-                            if let Ok(normal_dist) = Normal::new(0.0, 1.0) {
-                                for i in 0..ame_result.effects.len() {
-                                    let se = ame_result.std_errors[i];
-                                    if se.is_finite() && se > 1e-15 {
-                                        let z = ame_result.effects[i] / se;
-                                        ame_result.z_values[i] = z;
-                                        ame_result.p_values[i] =
-                                            2.0 * (1.0 - normal_dist.cdf(z.abs()));
+                            let ordered_j = match view.extras.get("n_categories") {
+                                Some(Value::Int(value)) => *value as usize,
+                                Some(Value::Float(value)) => *value as usize,
+                                _ => ordered_cuts.len() + 1,
+                            };
+                            let ordered_model_name = match view.extras.get("model_name") {
+                                Some(Value::Str(name)) => name.clone(),
+                                _ => "Ordered".to_string(),
+                            };
+                            if ordered_type {
+                                let x = ordered_x.as_ref().ok_or_else(|| {
+                                    HayashiError::Type(
+                                        "margins: ordered model has no design matrix".into(),
+                                    )
+                                })?;
+                                let n = x.nrows();
+                                let beta = &ordered_beta;
+                                let cuts = &ordered_cuts;
+                                let j = ordered_j;
+                                let model_name = ordered_model_name;
+                                let is_logit = model_name.to_lowercase().contains("logit");
+                                let link_pdf = |u: f64| -> f64 {
+                                    if is_logit {
+                                        let p = logistic(u);
+                                        p * (1.0 - p)
+                                    } else {
+                                        norm_pdf(u)
+                                    }
+                                };
+                                let fb: Vec<String> =
+                                    (0..beta.len()).map(|i| format!("x{i}")).collect();
+                                let names = if ordered_slope_names.is_empty() {
+                                    &fb
+                                } else {
+                                    &ordered_slope_names
+                                };
+                                let xb: Vec<f64> = (0..n).map(|i| x.row(i).dot(beta)).collect();
+                                let k = beta.len();
+                                println!("\n{sep2}");
+                                println!(
+                                    " Average Marginal Effects — {}",
+                                    model_name.to_uppercase()
+                                );
+                                println!(" dP(Y=j)/dx — one panel per category");
+                                println!("{sep2}");
+                                print!("{:<22}", "Variable");
+                                for cat_j in 0..j {
+                                    print!("  {:>10}", format!("P(Y={})", cat_j + 1));
+                                }
+                                println!();
+                                println!("{sep}");
+                                for k_idx in 0..k {
+                                    let name = names.get(k_idx).map(String::as_str).unwrap_or("?");
+                                    if name == "_cons" || name == "const" {
+                                        continue;
+                                    }
+                                    print!("{:<22}", name);
+                                    for cat_j in 0..j {
+                                        let f_lo: f64 = if cat_j == 0 {
+                                            0.0
+                                        } else {
+                                            (0..n)
+                                                .map(|i| link_pdf(cuts[cat_j - 1] - xb[i]))
+                                                .sum::<f64>()
+                                                / n as f64
+                                        };
+                                        let f_hi: f64 = if cat_j == j - 1 {
+                                            0.0
+                                        } else {
+                                            (0..n)
+                                                .map(|i| link_pdf(cuts[cat_j] - xb[i]))
+                                                .sum::<f64>()
+                                                / n as f64
+                                        };
+                                        let ame = (f_lo - f_hi) * beta[k_idx];
+                                        print!("  {:>10.5}", ame);
+                                        var_vec.push(Value::Str(name.to_string()));
+                                        dy_dx_vec.push(Value::Float(ame));
+                                        se_vec.push(Value::Float(f64::NAN));
+                                        z_vec.push(Value::Float(f64::NAN));
+                                        p_vec.push(Value::Float(f64::NAN));
+                                        cat_vec.push(Value::Str(format!("P(Y={})", cat_j + 1)));
+                                    }
+                                    println!();
+                                }
+                                println!("{sep}");
+                                println!("n = {n}   Categories: {j}   Model: {model_name}");
+                                println!("{sep2}\n");
+                            } else {
+                                let bm =
+                                    crate::lang::interpreter::binary_view::BinaryView::from_model_view(
+                                        m.to_model_view(),
+                                    )
+                                    .ok_or_else(|| {
+                                        HayashiError::Type("margins: expected binary model".into())
+                                    })?;
+
+                                let mut x_use = bm.x.clone();
+                                for (var, val) in &at_vals {
+                                    if let Some(idx) =
+                                        bm.variable_names.iter().position(|n| n == var)
+                                    {
+                                        x_use =
+                                            greeners::margins::Margins::with_at(&x_use, idx, *val);
                                     }
                                 }
-                            }
-                            let at_label = if at_vals.is_empty() {
-                                String::new()
-                            } else {
-                                format!(
-                                    "  at({})",
-                                    at_vals
-                                        .iter()
-                                        .map(|(k, v)| format!("{k}={v}"))
-                                        .collect::<Vec<_>>()
-                                        .join(", ")
-                                )
-                            };
-                            let has_se = ame_result.std_errors.iter().any(|s| s.is_finite());
-                            println!("\n{sep2}");
-                            println!(
-                                " Average Marginal Effects — {}{at_label}",
-                                bm.kind.to_uppercase()
-                            );
-                            println!("{sep2}");
-                            if has_se {
-                                println!(
-                                    "{:<18} {:>10} {:>10} {:>8} {:>8}",
-                                    "Variable", "dy/dx", "Std.Err.", "z", "P>|z|"
-                                );
-                            } else {
-                                println!("{:<22} {:>14}", "Variable", "dy/dx");
-                            }
-                            println!("{sep}");
-                            for (i, name) in ame_result.variable_names.iter().enumerate() {
-                                if !show_var(name) {
-                                    continue;
+                                let vcov =
+                                    Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
+                                let mut ame_result = if bm.kind == "logit" {
+                                    match &vcov {
+                                        Some(v) => greeners::margins::Margins::ame_logit_with_vcov(
+                                            &bm.params,
+                                            &x_use,
+                                            &bm.variable_names,
+                                            v,
+                                        ),
+                                        None => greeners::margins::Margins::ame_logit(
+                                            &bm.params,
+                                            &x_use,
+                                            &bm.variable_names,
+                                        ),
+                                    }
+                                } else {
+                                    match &vcov {
+                                        Some(v) => {
+                                            greeners::margins::Margins::ame_probit_with_vcov(
+                                                &bm.params,
+                                                &x_use,
+                                                &bm.variable_names,
+                                                v,
+                                            )
+                                        }
+                                        None => greeners::margins::Margins::ame_probit(
+                                            &bm.params,
+                                            &x_use,
+                                            &bm.variable_names,
+                                        ),
+                                    }
+                                };
+                                if let Ok(normal_dist) = Normal::new(0.0, 1.0) {
+                                    for i in 0..ame_result.effects.len() {
+                                        let se = ame_result.std_errors[i];
+                                        if se.is_finite() && se > 1e-15 {
+                                            let z = ame_result.effects[i] / se;
+                                            ame_result.z_values[i] = z;
+                                            ame_result.p_values[i] =
+                                                2.0 * (1.0 - normal_dist.cdf(z.abs()));
+                                        }
+                                    }
                                 }
+                                let at_label = if at_vals.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(
+                                        "  at({})",
+                                        at_vals
+                                            .iter()
+                                            .map(|(k, v)| format!("{k}={v}"))
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    )
+                                };
+                                let has_se = ame_result.std_errors.iter().any(|s| s.is_finite());
+                                println!("\n{sep2}");
+                                println!(
+                                    " Average Marginal Effects — {}{at_label}",
+                                    bm.kind.to_uppercase()
+                                );
+                                println!("{sep2}");
                                 if has_se {
-                                    let sig = if ame_result.p_values[i] < 0.01 {
-                                        "***"
-                                    } else if ame_result.p_values[i] < 0.05 {
-                                        "**"
-                                    } else if ame_result.p_values[i] < 0.10 {
-                                        "*"
-                                    } else {
-                                        ""
-                                    };
                                     println!(
-                                        "{:<18} {:>10.6} {:>10.6} {:>8.3} {:>8.4} {sig}",
-                                        name,
-                                        ame_result.effects[i],
-                                        ame_result.std_errors[i],
-                                        ame_result.z_values[i],
-                                        ame_result.p_values[i]
+                                        "{:<18} {:>10} {:>10} {:>8} {:>8}",
+                                        "Variable", "dy/dx", "Std.Err.", "z", "P>|z|"
                                     );
                                 } else {
-                                    println!("{:<22} {:>14.6}", name, ame_result.effects[i]);
+                                    println!("{:<22} {:>14}", "Variable", "dy/dx");
                                 }
-                                var_vec.push(Value::Str(name.clone()));
-                                dy_dx_vec.push(Value::Float(ame_result.effects[i]));
-                                se_vec.push(Value::Float(if has_se {
-                                    ame_result.std_errors[i]
-                                } else {
-                                    f64::NAN
-                                }));
-                                z_vec.push(Value::Float(if has_se {
-                                    ame_result.z_values[i]
-                                } else {
-                                    f64::NAN
-                                }));
-                                p_vec.push(Value::Float(if has_se {
-                                    ame_result.p_values[i]
-                                } else {
-                                    f64::NAN
-                                }));
-                                cat_vec.push(Value::Str("".into()));
+                                println!("{sep}");
+                                for (i, name) in ame_result.variable_names.iter().enumerate() {
+                                    if !show_var(name) {
+                                        continue;
+                                    }
+                                    if has_se {
+                                        let sig = if ame_result.p_values[i] < 0.01 {
+                                            "***"
+                                        } else if ame_result.p_values[i] < 0.05 {
+                                            "**"
+                                        } else if ame_result.p_values[i] < 0.10 {
+                                            "*"
+                                        } else {
+                                            ""
+                                        };
+                                        println!(
+                                            "{:<18} {:>10.6} {:>10.6} {:>8.3} {:>8.4} {sig}",
+                                            name,
+                                            ame_result.effects[i],
+                                            ame_result.std_errors[i],
+                                            ame_result.z_values[i],
+                                            ame_result.p_values[i]
+                                        );
+                                    } else {
+                                        println!("{:<22} {:>14.6}", name, ame_result.effects[i]);
+                                    }
+                                    var_vec.push(Value::Str(name.clone()));
+                                    dy_dx_vec.push(Value::Float(ame_result.effects[i]));
+                                    se_vec.push(Value::Float(if has_se {
+                                        ame_result.std_errors[i]
+                                    } else {
+                                        f64::NAN
+                                    }));
+                                    z_vec.push(Value::Float(if has_se {
+                                        ame_result.z_values[i]
+                                    } else {
+                                        f64::NAN
+                                    }));
+                                    p_vec.push(Value::Float(if has_se {
+                                        ame_result.p_values[i]
+                                    } else {
+                                        f64::NAN
+                                    }));
+                                    cat_vec.push(Value::Str("".into()));
+                                }
+                                println!("{sep}");
+                                println!("n = {}", ame_result.n_obs);
+                                println!("{sep2}\n");
                             }
-                            println!("{sep}");
-                            println!("n = {}", ame_result.n_obs);
-                            println!("{sep2}\n");
                         }
-                    }
-
-                    // ── Ordered Logit / Probit ────────────────────────────────
-                    // AME_k(Y=j) = (1/n) Σ_i [f(κ_{j-1} - X_iβ) - f(κ_j - X_iβ)] * β_k
-                    // (com κ_0 = -∞ → f(κ_0 - ·) = 0;  κ_J = +∞ → f(κ_J - ·) = 0)
-                    #[cfg(feature = "greeners-glm")]
-                    Value::OrderedResult(r) => {
-                        let x = r.x_data();
-                        let n = x.nrows();
-                        let beta = &r.params;
-                        let cuts = &r.thresholds;
-                        let j = r.n_categories;
-                        let is_logit = r.model_name.to_lowercase().contains("logit");
-                        let link_pdf = |u: f64| -> f64 {
-                            if is_logit {
-                                let p = logistic(u);
-                                p * (1.0 - p)
-                            } else {
-                                norm_pdf(u)
-                            }
-                        };
-                        let fb: Vec<String> = (0..beta.len()).map(|i| format!("x{i}")).collect();
-                        let names = r.variable_names.as_ref().unwrap_or(&fb);
-                        // Xβ for each observation
-                        let xb: Vec<f64> = (0..n).map(|i| x.row(i).dot(beta)).collect();
-                        // AME[var_k, cat_j]
-                        let k = beta.len();
-                        println!("\n{sep2}");
-                        println!(
-                            " Average Marginal Effects — {}",
-                            r.model_name.to_uppercase()
-                        );
-                        println!(" dP(Y=j)/dx — one panel per category");
-                        println!("{sep2}");
-                        // header
-                        print!("{:<22}", "Variable");
-                        for cat_j in 0..j {
-                            print!("  {:>10}", format!("P(Y={})", cat_j + 1));
-                        }
-                        println!();
-                        println!("{sep}");
-                        for k_idx in 0..k {
-                            let name = names.get(k_idx).map(String::as_str).unwrap_or("?");
-                            if name == "_cons" || name == "const" {
-                                continue;
-                            }
-                            print!("{:<22}", name);
-                            for cat_j in 0..j {
-                                // f(κ_{j-1} - Xβ) — zero para cat_j=0 (sem threshold inferior)
-                                let f_lo: f64 = if cat_j == 0 {
-                                    0.0
-                                } else {
-                                    (0..n)
-                                        .map(|i| link_pdf(cuts[cat_j - 1] - xb[i]))
-                                        .sum::<f64>()
-                                        / n as f64
-                                };
-                                // f(κ_j - Xβ) — zero para cat_j=J-1 (sem threshold superior)
-                                let f_hi: f64 = if cat_j == j - 1 {
-                                    0.0
-                                } else {
-                                    (0..n).map(|i| link_pdf(cuts[cat_j] - xb[i])).sum::<f64>()
-                                        / n as f64
-                                };
-                                let ame = (f_lo - f_hi) * beta[k_idx];
-                                print!("  {:>10.5}", ame);
-                                var_vec.push(Value::Str(name.to_string()));
-                                dy_dx_vec.push(Value::Float(ame));
-                                se_vec.push(Value::Float(f64::NAN));
-                                z_vec.push(Value::Float(f64::NAN));
-                                p_vec.push(Value::Float(f64::NAN));
-                                cat_vec.push(Value::Str(format!("P(Y={})", cat_j + 1)));
-                            }
-                            println!();
-                        }
-                        println!("{sep}");
-                        println!("n = {n}   Categories: {j}   Model: {}", r.model_name);
-                        println!("{sep2}\n");
                     }
 
                     _ => {

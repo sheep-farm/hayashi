@@ -204,6 +204,17 @@ let n = greeners::nbreg(df, "y", ["x1", "x2"], cov="HC1")
 Both accept `terms`, `intercept`, `intercept_only` and the OLS covariance/
 cluster/Newey-West options.
 
+`greeners::ologit` and `greeners::oprobit` (top-level `ologit`/`oprobit`)
+expose ordered models (`OrderedResult`):
+
+```hayashi
+let m = greeners::ologit(df, "y", ["x1", "x2"])
+```
+
+They accept `terms`; thresholds are exposed as `_cutN` rows in `tidy()`,
+`margins()` reads the design matrix/cutpoints from model extras, and
+prediction supports `xb`, `yhat`, `pr` and `prN`.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -255,7 +266,7 @@ Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
-`poisson` and `nbreg` in this way, so registering it makes the corresponding
+`poisson`, `nbreg`, `ologit` and `oprobit` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

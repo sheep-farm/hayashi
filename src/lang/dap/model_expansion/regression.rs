@@ -143,20 +143,6 @@ pub fn fe2sls_fit_dict(r: &greeners::panel::PanelIvResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-glm")]
-pub fn ordered_fit_dict(r: &greeners::ordered::OrderedResult) -> Value {
-    fit_dict(&[
-        ("model_name", Value::Str(r.model_name.clone())),
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("pseudo_r2", Value::Float(r.pseudo_r2)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_categories", Value::Int(r.n_categories as i64)),
-        ("iterations", Value::Int(r.iterations as i64)),
-        ("converged", Value::Bool(r.converged)),
-        ("inference", Value::Str(format!("{:?}", r.inference_type))),
-    ])
-}
 #[cfg(feature = "greeners-glm")]
 pub fn zero_inflated_children(
     r: &greeners::zero_inflated::ZeroInflatedResult,

@@ -278,8 +278,6 @@ impl Value {
             Value::ArdlResult(r) => Some(model_view_from_ardl(r)),
             #[cfg(feature = "greeners-ols")]
             Value::GlsarResult(r) => Some(model_view_from_glsar(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::OrderedResult(r) => Some(model_view_from_ordered(r)),
             #[cfg(feature = "greeners-survival")]
             Value::CoxResult(r) => Some(model_view_from_cox(r)),
             #[cfg(feature = "greeners-bayesian")]
@@ -652,49 +650,6 @@ fn model_view_from_glsar(r: &Arc<greeners::glsar::GlsarResult>) -> ModelView {
         params: r.params.clone(),
         std_errors: r.std_errors.clone(),
         test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_ordered(r: &Arc<greeners::ordered::OrderedResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("pseudo_r2".into(), Value::Float(r.pseudo_r2));
-    fit.insert("n_categories".into(), Value::Int(r.n_categories as i64));
-
-    let mut names = r.variable_names.clone().unwrap_or_default();
-    for i in 0..r.thresholds.len() {
-        names.push(format!("_cut{}", i + 1));
-    }
-    let mut params = r.params.to_vec();
-    params.extend(&r.thresholds);
-    let mut se = r.std_errors.to_vec();
-    se.extend(&r.threshold_std_errors);
-
-    ModelView {
-        type_name: "OrderedResult".into(),
-        summary: format!(
-            "{}(k={}, n={}), pseudo-R2={:.4}",
-            r.model_name,
-            r.params.len(),
-            r.n_obs,
-            r.pseudo_r2
-        ),
-        variable_names: names,
-        params: Array1::from(params),
-        std_errors: Array1::from(se),
-        test_values: r.z_values.clone(),
         p_values: r.p_values.clone(),
         conf_lower: None,
         conf_upper: None,

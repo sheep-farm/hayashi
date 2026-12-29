@@ -7,7 +7,7 @@
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
 use greeners::{
     CorrStructure, CovarianceType, DataFrame, Family, FixedEffects, Formula, Link, Logit, NegBin,
-    Poisson, Probit, RandomEffects, GEE, GLM, IV, OLS,
+    OrderedLogit, OrderedProbit, Poisson, Probit, RandomEffects, GEE, GLM, IV, OLS,
 };
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
@@ -112,6 +112,14 @@ impl Plugin for GreenersPlugin {
                 name: "nbreg",
                 function: "nbreg",
             },
+            PluginBuiltin {
+                name: "ologit",
+                function: "ologit",
+            },
+            PluginBuiltin {
+                name: "oprobit",
+                function: "oprobit",
+            },
         ]
     }
 
@@ -143,6 +151,8 @@ impl Plugin for GreenersPlugin {
             "glm" => handle_glm(args, options),
             "poisson" => handle_count("poisson", args, options),
             "nbreg" | "negbin" => handle_count("nbreg", args, options),
+            "ologit" => handle_ordered("ologit", args, options),
+            "oprobit" => handle_ordered("oprobit", args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -719,6 +729,93 @@ fn ols_model_from_result(
             .extras
             .insert("nw_lags".into(), PluginValue::Int(*lags as i64));
     }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_ordered(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: y column must be a string")))?;
+    let (y, x, display_terms) =
+        build_table_design(table, y_name, args.get(2), options, false, "", kind)?;
+    let result = if kind == "ologit" {
+        OrderedLogit::fit_with_names(&y, &x, Some(display_terms.clone()))
+    } else {
+        OrderedProbit::fit_with_names(&y, &x, Some(display_terms.clone()))
+    }
+    .map_err(|error| PluginError::new(format!("{kind} failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "{}(k={}, n={}), pseudo-R2={:.4}",
+        result.model_name,
+        result.params.len(),
+        result.n_obs,
+        result.pseudo_r2
+    );
+    let slope_names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let mut terms = slope_names.clone();
+    for index in 0..result.thresholds.len() {
+        terms.push(format!("_cut{}", index + 1));
+    }
+    let mut params = result.params.to_vec();
+    params.extend(result.thresholds.iter().copied());
+    let mut std_errors = result.std_errors.to_vec();
+    std_errors.extend(result.threshold_std_errors.iter().copied());
+    let mut test_values = result.z_values.to_vec();
+    test_values.resize(params.len(), f64::NAN);
+    let mut p_values = result.p_values.to_vec();
+    p_values.resize(params.len(), f64::NAN);
+    let design_names: Vec<String> = if slope_names.len() == x.ncols() {
+        slope_names.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let mut model = PluginModel::new("OrderedResult", summary)
+        .with_coefficients(terms, params, std_errors, test_values, p_values)
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("pseudo_r2".into(), result.pseudo_r2);
+    model
+        .fit
+        .insert("n_categories".into(), result.n_categories as f64);
+    model.extras.insert(
+        "model_name".into(),
+        PluginValue::Text(result.model_name.clone()),
+    );
+    model.extras.insert(
+        "n_categories".into(),
+        PluginValue::Int(result.n_categories as i64),
+    );
+    model.extras.insert(
+        "slope_names".into(),
+        PluginValue::List(slope_names.into_iter().map(PluginValue::Text).collect()),
+    );
+    model.extras.insert(
+        "thresholds".into(),
+        PluginValue::float_array(result.thresholds.clone()),
+    );
     Ok(PluginValue::Model(model))
 }
 

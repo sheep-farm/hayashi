@@ -228,6 +228,36 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-glm")]
+    fn ordered_plugin(&mut self, kind: &str, args: &[Expr], opts: &[Opt]) -> Result<Value> {
+        let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let plugin_options = HashMap::from([(
+            "terms".to_string(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        )]);
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin(kind, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{kind}: no plugin registered for builtin '{kind}' (register GreenersPlugin as 'greeners')"
+        )))
+    }
+
+    #[cfg(feature = "greeners-glm")]
     pub(super) fn ologit(
         &mut self,
         _func: &str,
@@ -235,11 +265,7 @@ impl Interpreter {
         opts: &[Opt],
         _opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let result = greeners::OrderedLogit::from_formula(&g_formula, &df)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::OrderedResult(Arc::new(result)))
+        self.ordered_plugin("ologit", args, opts)
     }
 
     #[cfg(feature = "greeners-glm")]
@@ -250,11 +276,7 @@ impl Interpreter {
         opts: &[Opt],
         _opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let result = greeners::OrderedProbit::from_formula(&g_formula, &df)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::OrderedResult(Arc::new(result)))
+        self.ordered_plugin("oprobit", args, opts)
     }
 
     #[cfg(feature = "greeners-glm")]

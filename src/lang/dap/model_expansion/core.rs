@@ -190,20 +190,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             x: None,
         }),
         #[cfg(feature = "greeners-glm")]
-        Value::OrderedResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.z_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: ordered_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
-        #[cfg(feature = "greeners-glm")]
         Value::ZeroInflatedResult(r) => zero_inflated_children(r),
         #[cfg(feature = "greeners-bayesian")]
         Value::MixedResult(r) => mixed_children(r),
@@ -449,16 +435,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.r_squared
             ),
             "FE2SLSResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::OrderedResult(r) => (
-            format!(
-                "Ordered(k={}, n={}), pseudoR2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.pseudo_r2
-            ),
-            "OrderedResult",
         ),
         #[cfg(feature = "greeners-glm")]
         Value::ZeroInflatedResult(r) => (

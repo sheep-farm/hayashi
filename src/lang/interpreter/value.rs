@@ -248,8 +248,6 @@ pub enum Value {
     #[cfg(feature = "greeners-causal")]
     PsmResult(Arc<greeners::psm::PsmResult>),
     #[cfg(feature = "greeners-glm")]
-    OrderedResult(Arc<greeners::ordered::OrderedResult>),
-    #[cfg(feature = "greeners-glm")]
     MNLogitResult(Arc<greeners::mnlogit::MNLogitResult>),
     #[cfg(feature = "greeners-causal")]
     DidResult(Arc<greeners::did::DidResult>),
@@ -647,8 +645,6 @@ impl std::fmt::Display for Value {
             Value::SynthResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
             Value::PsmResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::OrderedResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]
             Value::MNLogitResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]

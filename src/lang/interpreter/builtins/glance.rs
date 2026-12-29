@@ -82,14 +82,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::OrderedResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert("pseudo_r2".into(), scalar(r.pseudo_r2));
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::ArimaResult(r) => {
                             let scalar = |v: f64| self.gf(v);

@@ -321,3 +321,31 @@ assert(abs(coef(dn, "x") - coef(mn, "x")) < 1e-8, "direct nbreg matches global")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_ordered_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+  "y": [1.0, 2.0, 1.0, 2.0, 2.0, 3.0, 2.0, 3.0, 3.0, 2.0]
+})
+let ml = ologit(y ~ x, df)
+assert(nrow(tidy(ml)) == 3, "ologit tidy rows")
+assert(glance(ml)["n_categories"][0] == 3, "ologit categories")
+assert(nrow(margins(ml)) == 3, "ologit margins rows")
+let dl = greeners::ologit(df, "y", ["x"])
+assert(abs(coef(dl, "x") - coef(ml, "x")) < 1e-8, "direct ologit matches global")
+let mp = oprobit(y ~ x, df)
+assert(nrow(tidy(mp)) == 3, "oprobit tidy rows")
+let dp = greeners::oprobit(df, "y", ["x"])
+assert(abs(coef(dp, "x") - coef(mp, "x")) < 1e-8, "direct oprobit matches global")
+ic(ml, mp)
+predict df p1 = ml, "pr1"
+predict df p3 = ml, "pr"
+predict df yh = ml, "yhat"
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

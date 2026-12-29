@@ -662,9 +662,10 @@ impl Interpreter {
             }
         }
         match (model_val, kind) {
+            (Value::Model(m), k) if m.type_name() == "OrderedResult" => {
+                Self::predict_ordered_generic(&m.to_model_view(), k, df)
+            }
             (Value::Model(m), k) => m.predict(k, None),
-            #[cfg(feature = "greeners-glm")]
-            (Value::OrderedResult(r), k) => self.predict_ordered_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
             (Value::TobitResult(r), k) => self.predict_tobit_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
@@ -741,49 +742,99 @@ impl Interpreter {
         let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
         Ok(x.dot(params).to_vec())
     }
-    #[cfg(feature = "greeners-glm")]
-    fn predict_ordered_vals(
-        &self,
-        r: &greeners::ordered::OrderedResult,
+    fn predict_ordered_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
         df: &DataFrame,
     ) -> Result<Vec<f64>> {
-        let x = build_x_from_varnames(df, r.variable_names.as_deref().unwrap_or(&[]))?;
-        match kind {
-            "xb" => Ok(x.dot(&r.params).to_vec()),
-            "yhat" => {
-                let probs = r.predict_proba(&x);
-                Ok((0..probs.nrows())
-                    .map(|i| {
-                        let row = probs.row(i);
-                        let (cat, _) = row
-                            .iter()
-                            .enumerate()
-                            .max_by(|(_, a), (_, b)| nan_last_cmp(a, b))
-                            .unwrap_or((0, &0.0));
-                        (cat + 1) as f64
-                    })
-                    .collect())
+        let slope_names: Vec<String> = view
+            .extras
+            .get("slope_names")
+            .and_then(|value| match value {
+                Value::List(items) => Some(
+                    items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Value::Str(name) => Some(name.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .unwrap_or_else(|| view.variable_names.clone());
+        let k_slopes = slope_names.len();
+        let beta = view.params.slice(ndarray::s![..k_slopes]).to_owned();
+        let cuts: Vec<f64> = match view.extras.get("thresholds") {
+            Some(Value::List(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::Float(v) => Some(*v),
+                    Value::Int(v) => Some(*v as f64),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let n_categories = match view.extras.get("n_categories") {
+            Some(Value::Int(value)) => *value as usize,
+            Some(Value::Float(value)) => *value as usize,
+            _ => cuts.len() + 1,
+        };
+        let model_name = match view.extras.get("model_name") {
+            Some(Value::Str(name)) => name.clone(),
+            _ => "Ordered".to_string(),
+        };
+        let is_logit = model_name.to_lowercase().contains("logit");
+        let link_cdf = |u: f64| -> f64 {
+            if is_logit {
+                1.0 / (1.0 + (-u).exp())
+            } else {
+                norm_cdf(u)
             }
+        };
+        let x = build_x_from_varnames(df, &slope_names)?;
+        let probs_row = |i: usize| -> Vec<f64> {
+            let xb = x.row(i).dot(&beta);
+            let mut probs = Vec::with_capacity(n_categories);
+            let mut prev = 0.0;
+            for cut in cuts.iter().take(n_categories.saturating_sub(1)) {
+                let cur = link_cdf(cut - xb);
+                probs.push((cur - prev).max(1e-15));
+                prev = cur;
+            }
+            probs.push((1.0 - prev).max(1e-15));
+            probs
+        };
+        match kind {
+            "xb" => Ok(x.dot(&beta).to_vec()),
+            "yhat" => Ok((0..x.nrows())
+                .map(|i| {
+                    let probs = probs_row(i);
+                    let (cat, _) = probs
+                        .iter()
+                        .enumerate()
+                        .max_by(|(_, a), (_, b)| nan_last_cmp(a, b))
+                        .unwrap_or((0, &0.0));
+                    (cat + 1) as f64
+                })
+                .collect()),
             s if s.starts_with("pr") && s.len() > 2 => {
                 let cat: usize = s[2..].parse::<usize>().map_err(|_| {
                     HayashiError::Runtime(format!(
                         "predict Ordered: '{s}' — use prN where N is the category (1-indexed)"
                     ))
                 })?;
-                if cat == 0 || cat > r.n_categories {
+                if cat == 0 || cat > n_categories {
                     return Err(HayashiError::Runtime(format!(
-                        "predict Ordered: category {cat} out of range 1..{}",
-                        r.n_categories
+                        "predict Ordered: category {cat} out of range 1..{n_categories}"
                     )));
                 }
-                let probs = r.predict_proba(&x);
-                Ok((0..probs.nrows()).map(|i| probs[[i, cat - 1]]).collect())
+                Ok((0..x.nrows()).map(|i| probs_row(i)[cat - 1]).collect())
             }
             "pr" => {
-                let probs = r.predict_proba(&x);
-                let last = r.n_categories - 1;
-                Ok((0..probs.nrows()).map(|i| probs[[i, last]]).collect())
+                let last = n_categories - 1;
+                Ok((0..x.nrows()).map(|i| probs_row(i)[last]).collect())
             }
             k => Err(HayashiError::Runtime(format!(
                 "predict Ordered: kind '{k}' unknown — use: pr, prN, yhat, xb"

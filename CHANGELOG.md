@@ -143,6 +143,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::ThreeSLSResult` and `Value::PenalizedResult` variants (those models
   are already stored as `Value::Model`) and their dead tidy/glance/DAP/plugin
   paths.
+- **Ordered logit/probit plugin:** `ologit`/`oprobit` and their
+  `greeners::` namespace forms now run through `GreenersPlugin`. Removed
+  `Value::OrderedResult`; `margins()` and prediction consume the generic
+  `ModelView` design matrix and extras (cutpoints, category count, model name),
+  and thresholds appear as `_cutN` coefficients in `tidy()`.
 
 ### Changed
 
