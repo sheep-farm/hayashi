@@ -143,6 +143,36 @@ impl Model for GenericModel {
         self.view.fitted_values.clone()
     }
 
+    fn predict(&self, kind: &str, _newdata: Option<&greeners::DataFrame>) -> Result<Vec<f64>> {
+        match kind {
+            "xb" | "fitted" => {
+                if let Some(values) = self.fitted_values() {
+                    return Ok(values.to_vec());
+                }
+                if let Some(x) = self.view.x.as_ref() {
+                    return Ok(x.dot(&self.view.params).to_vec());
+                }
+                Err(HayashiError::Runtime(format!(
+                    "predict: kind '{kind}' needs a design matrix for {}",
+                    self.view.type_name
+                )))
+            }
+            "residuals" | "resid" | "e" => self
+                .residuals()
+                .map(|values| values.to_vec())
+                .ok_or_else(|| {
+                    HayashiError::Runtime(format!(
+                        "predict: kind '{kind}' not available for {}",
+                        self.view.type_name
+                    ))
+                }),
+            other => Err(HayashiError::Runtime(format!(
+                "predict: kind '{other}' not supported for {}",
+                self.view.type_name
+            ))),
+        }
+    }
+
     fn field(&self, name: &str) -> Result<Value> {
         self.fields
             .get(name)

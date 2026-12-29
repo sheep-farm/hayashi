@@ -246,8 +246,25 @@ fn scalar_f64(value: &Value) -> Option<f64> {
     }
 }
 
-fn numeric_list(values: &[f64]) -> Value {
-    Value::List(Arc::new(values.iter().map(|&v| Value::Float(v)).collect()))
+fn numeric_series(name: &str, values: &[f64]) -> Value {
+    Value::Series(Arc::new(crate::lang::interpreter::Series::new(
+        name,
+        values.iter().map(|&v| Value::Float(v)).collect(),
+    )))
+}
+
+fn variable_dataframe(terms: &[String], values: &[f64], column: &str) -> Result<Value, String> {
+    let term_col: arrow::array::ArrayRef =
+        Arc::new(arrow::array::StringArray::from(terms.to_vec()));
+    let value_col: arrow::array::ArrayRef =
+        Arc::new(arrow::array::Float64Array::from(values.to_vec()));
+    let table = PluginTable::try_new(vec![
+        ("variable".to_string(), term_col),
+        (column.to_string(), value_col),
+    ])
+    .map_err(|error| error.to_string())?;
+    let df = plugin_table_to_dataframe(&table)?;
+    Ok(Value::DataFrame(Arc::new(df)))
 }
 
 fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
@@ -277,6 +294,18 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     for (key, value) in model.extras {
         extras.insert(key, plugin_value_to_value(value)?);
     }
+    let coef_df = variable_dataframe(&terms, params.as_slice().unwrap_or(&[]), "coef")?;
+    let se_df = variable_dataframe(&terms, std_errors.as_slice().unwrap_or(&[]), "std_err")?;
+    let t_df = variable_dataframe(&terms, test_values.as_slice().unwrap_or(&[]), "t")?;
+    let p_df = variable_dataframe(&terms, p_values.as_slice().unwrap_or(&[]), "p_value")?;
+    let conf_lower_df = match &conf_lower {
+        Some(values) => Some(variable_dataframe(
+            &terms,
+            values.as_slice().unwrap_or(&[]),
+            "conf_low",
+        )?),
+        None => None,
+    };
     let mut fields = fit.clone();
     fields.extend(extras.clone());
     fields.insert(
@@ -287,42 +316,58 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
         "variable_names".into(),
         Value::List(Arc::new(terms.iter().cloned().map(Value::Str).collect())),
     );
-    fields.insert(
-        "params".into(),
-        numeric_list(params.as_slice().unwrap_or(&[])),
-    );
-    fields.insert(
-        "std_errors".into(),
-        numeric_list(std_errors.as_slice().unwrap_or(&[])),
-    );
+    fields.insert("params".into(), coef_df.clone());
+    fields.insert("coef".into(), coef_df.clone());
+    fields.insert("coefficients".into(), coef_df);
+    fields.insert("std_errors".into(), se_df.clone());
+    fields.insert("se".into(), se_df.clone());
+    fields.insert("std_err".into(), se_df);
+    fields.insert("t_values".into(), t_df.clone());
+    fields.insert("t".into(), t_df);
+    fields.insert("p_values".into(), p_df.clone());
+    fields.insert("p".into(), p_df);
     fields.insert("summary".into(), Value::Str(summary.clone()));
     fields.insert(
         "display".into(),
         Value::Str(display.clone().unwrap_or_else(|| summary.clone())),
     );
     fields.insert("type_name".into(), Value::Str(type_name.clone()));
-    if let Some(ref values) = conf_lower {
-        fields.insert(
-            "conf_lower".into(),
-            numeric_list(values.as_slice().unwrap_or(&[])),
-        );
+    if let Some(df) = conf_lower_df {
+        fields.insert("conf_lower".into(), df);
     }
     if let Some(ref values) = conf_upper {
         fields.insert(
             "conf_upper".into(),
-            numeric_list(values.as_slice().unwrap_or(&[])),
+            variable_dataframe(&terms, values.as_slice().unwrap_or(&[]), "conf_high")?,
         );
     }
     if let Some(ref values) = residuals {
         fields.insert(
             "residuals".into(),
-            numeric_list(values.as_slice().unwrap_or(&[])),
+            numeric_series("residuals", values.as_slice().unwrap_or(&[])),
         );
     }
     if let Some(ref values) = fitted_values {
-        let fitted = numeric_list(values.as_slice().unwrap_or(&[]));
+        let fitted = numeric_series("fitted", values.as_slice().unwrap_or(&[]));
         fields.insert("fitted".into(), fitted.clone());
         fields.insert("fitted_values".into(), fitted);
+    }
+    // Legacy field aliases shared by OLS-like models.
+    for (legacy, canonical) in [
+        ("r_squared", "r2"),
+        ("adj_r_squared", "adj_r2"),
+        ("f_statistic", "f_stat"),
+        ("log_likelihood", "log_lik"),
+    ] {
+        if let Some(value) = fields.get(canonical).cloned() {
+            fields.entry(legacy.to_string()).or_insert(value);
+        }
+    }
+    if let Some(value) = fields.get("n").cloned() {
+        fields.entry("n_obs".to_string()).or_insert(value);
+    }
+    if let Some(value) = fields.get("n_obs").cloned() {
+        fields.entry("n".to_string()).or_insert(value);
     }
     let view = ModelView {
         type_name,

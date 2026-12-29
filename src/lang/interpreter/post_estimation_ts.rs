@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 #[allow(unused_imports)]
 use super::models::BinaryModel;
-#[allow(unused_imports)]
-use super::models::OlsModel;
+use crate::lang::interpreter::ols_view::OlsView;
 
 #[cfg(feature = "greeners-timeseries")]
 mod timeseries_models;
@@ -1022,19 +1021,10 @@ impl Interpreter {
                 if args.len() < 2 {
                     return Err(HayashiError::Runtime("nlcom(model, expression)".into()));
                 }
-                let m = match self.eval_expr(&args[0])? {
-                    Value::Model(m) => m,
-                    _ => return Err(HayashiError::Type("nlcom() requires an OLS model".into())),
-                };
-                let ols = m
-                    .as_any()
-                    .downcast_ref::<OlsModel>()
-                    .ok_or_else(|| HayashiError::Type("nlcom() requires an OLS model".into()))?;
-                let names =
-                    ols.result.variable_names.as_ref().ok_or_else(|| {
-                        HayashiError::Runtime("model has no variable names".into())
-                    })?;
-                let params = &ols.result.params;
+                let model_val = self.eval_expr(&args[0])?;
+                let ols = OlsView::require(&model_val, "nlcom")?;
+                let names = ols.variable_names.clone();
+                let params = ols.params.clone();
                 let k = params.len();
                 let expr = &args[1];
 
@@ -1099,16 +1089,11 @@ impl Interpreter {
                     }
                 }
 
-                // V = σ²(X'X)⁻¹
-                let xt_x = ols.x.t().dot(&ols.x);
-                let xt_x_inv = xt_x.inv().map_err(|e| self.rt_err(format!("nlcom: {e}")))?;
-                let sigma2 = ols.result.sigma * ols.result.sigma;
-                let vcov = &xt_x_inv * sigma2;
-
-                // SE = sqrt(g' V g)
+                // SE = sqrt(g' V g), V = σ²(X'X)⁻¹
+                let vcov = ols.vcov_homoskedastic()?;
                 let se = (grad.dot(&vcov.dot(&grad))).max(0.0).sqrt();
                 let t = if se > 1e-15 { g / se } else { f64::NAN };
-                let p = t_pvalue_two(t, ols.result.df_resid as f64);
+                let p = t_pvalue_two(t, ols.df_resid as f64);
 
                 println!("\n{:=^60}", " nlcom ");
                 println!("  g(β̂) = {g:.6}");
@@ -1137,25 +1122,10 @@ impl Interpreter {
                     ));
                 }
 
-                let m = match self.eval_expr(&args[0])? {
-                    Value::Model(m) => m,
-                    _ => {
-                        return Err(HayashiError::Type(
-                            "lincom() only supports OLS models".into(),
-                        ))
-                    }
-                };
-                let ols = m.as_any().downcast_ref::<OlsModel>().ok_or_else(|| {
-                    HayashiError::Type("lincom() only supports OLS models".into())
-                })?;
+                let model_val = self.eval_expr(&args[0])?;
+                let ols = OlsView::require(&model_val, "lincom")?;
 
-                // nomes dos coeficientes via API do Greeners (sem parse de CSV)
-                let var_names: Vec<String> =
-                    ols.result.variable_names.clone().ok_or_else(|| {
-                        HayashiError::Runtime(
-                            "model has no variable_names — use from_formula".into(),
-                        )
-                    })?;
+                let var_names: Vec<String> = ols.variable_names.clone();
 
                 let k = var_names.len();
 
@@ -1199,16 +1169,12 @@ impl Interpreter {
                 }
 
                 // estimativa pontual c'β
-                let estimate = c.dot(&ols.result.params);
+                let estimate = c.dot(&ols.params);
 
-                // inference delegated to Greeners: t_test uses (X'X)⁻¹σ² internally
-                let (t, p) = ols
-                    .result
-                    .t_test(&c, 0.0, &ols.x)
-                    .map_err(|e| self.rt_err(format!("lincom: {e}")))?;
+                let (t, p) = ols.t_test(&c, 0.0)?;
 
                 let se = if t.abs() > 1e-15 { estimate / t } else { 0.0 };
-                let df_t = ols.result.df_resid as f64;
+                let df_t = ols.df_resid as f64;
                 let tc = t_critical_95(df_t);
 
                 // readable label for the combination

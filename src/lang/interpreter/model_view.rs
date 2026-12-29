@@ -47,7 +47,7 @@ pub struct ModelView {
 impl ModelView {
     /// Number of observations, when available in `fit`.
     pub fn n_obs(&self) -> Option<usize> {
-        match self.fit.get("n_obs") {
+        match self.fit.get("n_obs").or_else(|| self.fit.get("n")) {
             Some(Value::Int(n)) => Some(*n as usize),
             Some(Value::Float(n)) => Some(*n as usize),
             _ => None,

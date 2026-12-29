@@ -67,7 +67,7 @@ impl Interpreter {
             )),
         ];
         if let Some(value) = self.call_builtin_plugin("ols", plugin_args, plugin_options)? {
-            return legacy_ols_from_plugin(value);
+            return Ok(value);
         }
 
         let cov = resolve_cov_full(opt_map, &df)?;
@@ -249,23 +249,22 @@ impl Interpreter {
                 ))
             }
         };
-        match &model_val {
-        Value::Model(m) => {
-            let m = m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .ok_or_else(|| self.rt_err("expected an OLS model".to_string()))?;
-            let vnames = m.result.variable_names.as_deref().unwrap_or(&[]);
-            let indices: Vec<usize> = tested.iter().map(|v| {
-                vnames.iter().position(|n| n == v)
-                    .ok_or_else(|| HayashiError::Runtime(
-                        format!("testparm: variable '{v}' not found in model")
-                    ))
-            }).collect::<Result<_>>()?;
-            let (f_stat, p_val) = m.result.f_test(&indices, &m.x)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let ols = crate::lang::interpreter::ols_view::OlsView::require(&model_val, "testparm")?;
+        {
+            let vnames = &ols.variable_names;
+            let indices: Vec<usize> = tested
+                .iter()
+                .map(|v| {
+                    vnames.iter().position(|n| n == v).ok_or_else(|| {
+                        HayashiError::Runtime(format!(
+                            "testparm: variable '{v}' not found in model"
+                        ))
+                    })
+                })
+                .collect::<Result<_>>()?;
+            let (f_stat, p_val) = ols.f_test(&indices)?;
             let df1 = indices.len();
-            let df2 = m.result.df_resid;
+            let df2 = ols.df_resid;
             println!("\n{:=^62}", " testparm — Joint F Test ");
             println!(" H0: {} = 0 (simultaneously)", tested.join(" = "));
             println!("{:-^62}", "");
@@ -288,16 +287,13 @@ impl Interpreter {
             map.insert("df1".into(), Value::Int(df1 as i64));
             map.insert("df2".into(), Value::Int(df2 as i64));
             map.insert("p_value".into(), Value::Float(p_val));
-            map.insert("variables".into(), Value::List(Arc::new(
-                tested.into_iter().map(Value::Str).collect()
-            )));
+            map.insert(
+                "variables".into(),
+                Value::List(Arc::new(tested.into_iter().map(Value::Str).collect())),
+            );
             map.insert("conclusion".into(), Value::Str(verdict.into()));
             Ok(Value::Dict(Arc::new(map)))
         }
-        _ => Err(HayashiError::Runtime(
-            "testparm: current support only for OLS/WLS — other models use chi2; implement via wald_test()".into()
-        )),
-    }
     }
 
     pub(super) fn anova(
@@ -474,117 +470,4 @@ impl Interpreter {
             fields,
         ))
     }
-}
-
-#[cfg(feature = "greeners-ols")]
-fn legacy_ols_from_plugin(value: Value) -> Result<Value> {
-    let Value::Model(model) = value else {
-        return Err(HayashiError::Runtime(
-            "plugin 'ols' returned a non-model value".into(),
-        ));
-    };
-    let view = model.to_model_view();
-    let x = view.x.clone().ok_or_else(|| {
-        HayashiError::Runtime("plugin 'ols' did not return a design matrix".into())
-    })?;
-    let residuals = view
-        .residuals
-        .clone()
-        .ok_or_else(|| HayashiError::Runtime("plugin 'ols' did not return residuals".into()))?;
-    let fit_f64 = |key: &str| -> Option<f64> {
-        match view.fit.get(key) {
-            Some(Value::Float(value)) => Some(*value),
-            Some(Value::Int(value)) => Some(*value as f64),
-            _ => None,
-        }
-    };
-    let r_squared = fit_f64("r2")
-        .or_else(|| fit_f64("r_squared"))
-        .unwrap_or(f64::NAN);
-    let adj_r_squared = fit_f64("adj_r2")
-        .or_else(|| fit_f64("adj_r_squared"))
-        .unwrap_or(f64::NAN);
-    let f_statistic = fit_f64("f_stat")
-        .or_else(|| fit_f64("f_statistic"))
-        .unwrap_or(f64::NAN);
-    let prob_f = fit_f64("prob_f").unwrap_or(f64::NAN);
-    let log_likelihood = fit_f64("log_lik")
-        .or_else(|| fit_f64("log_likelihood"))
-        .unwrap_or(f64::NAN);
-    let aic = fit_f64("aic").unwrap_or(f64::NAN);
-    let bic = fit_f64("bic").unwrap_or(f64::NAN);
-    let sigma = fit_f64("sigma").unwrap_or(f64::NAN);
-    let n_obs = match view.fit.get("n_obs").or_else(|| view.fit.get("n")) {
-        Some(Value::Int(value)) => *value as usize,
-        Some(Value::Float(value)) => *value as usize,
-        _ => x.nrows(),
-    };
-    let k = view.params.len();
-    let df_resid = fit_f64("df_resid")
-        .map(|value| value as usize)
-        .unwrap_or_else(|| n_obs.saturating_sub(k));
-    let df_model = fit_f64("df_model")
-        .map(|value| value as usize)
-        .unwrap_or_else(|| k.saturating_sub(1));
-    let cov_type = match view.extras.get("cov_type") {
-        Some(Value::Str(label)) => match label.as_str() {
-            "HC1" => CovarianceType::HC1,
-            "HC2" => CovarianceType::HC2,
-            "HC3" => CovarianceType::HC3,
-            "HC4" => CovarianceType::HC4,
-            "NeweyWest" => {
-                let lags = match view.extras.get("nw_lags") {
-                    Some(Value::Int(value)) => *value as usize,
-                    Some(Value::Float(value)) => *value as usize,
-                    _ => 0,
-                };
-                CovarianceType::NeweyWest(lags)
-            }
-            "Clustered" => CovarianceType::Clustered(Vec::new()),
-            "ClusteredTwoWay" => CovarianceType::ClusteredTwoWay(Vec::new(), Vec::new()),
-            _ => CovarianceType::NonRobust,
-        },
-        _ => CovarianceType::NonRobust,
-    };
-    let inference_type = match view.extras.get("inference_type") {
-        Some(Value::Str(label)) if label == "Normal" => greeners::InferenceType::Normal,
-        _ => greeners::InferenceType::StudentT,
-    };
-    let conf_lower = view
-        .conf_lower
-        .clone()
-        .unwrap_or_else(|| ndarray::Array1::from_vec(vec![f64::NAN; k]));
-    let conf_upper = view
-        .conf_upper
-        .clone()
-        .unwrap_or_else(|| ndarray::Array1::from_vec(vec![f64::NAN; k]));
-    let result = greeners::OlsResult {
-        params: view.params.clone(),
-        std_errors: view.std_errors.clone(),
-        t_values: view.test_values.clone(),
-        p_values: view.p_values.clone(),
-        conf_lower,
-        conf_upper,
-        r_squared,
-        adj_r_squared,
-        f_statistic,
-        prob_f,
-        log_likelihood,
-        aic,
-        bic,
-        n_obs,
-        df_resid,
-        df_model,
-        sigma,
-        cov_type,
-        inference_type,
-        variable_names: Some(view.variable_names.clone()),
-        omitted_vars: Vec::new(),
-        x_clean: Some(x.clone()),
-    };
-    Ok(Value::Model(Arc::new(OlsModel {
-        result: Arc::new(result),
-        residuals,
-        x,
-    })))
 }

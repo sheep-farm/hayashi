@@ -1,6 +1,6 @@
 use super::helpers::*;
 #[allow(unused_imports)]
-use super::models::{BinaryModel, OlsModel};
+use super::models::BinaryModel;
 use super::*;
 use crate::lang::dap::model_expansion;
 use std::sync::Arc;
@@ -42,35 +42,6 @@ fn esttab_stars(p: Option<f64>) -> &'static str {
         Some(p) if p < 0.10 => "*",
         _ => "",
     }
-}
-
-fn esttab_parse_csv(csv: &str) -> Vec<CoefRow> {
-    let mut rows = Vec::new();
-    let mut first = true;
-    for line in csv.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if first {
-            first = false;
-            continue;
-        } // header
-        let f: Vec<&str> = line.splitn(6, ',').collect();
-        if f.len() >= 5 {
-            let raw = f[0].trim().trim_matches('"');
-            let name = if raw == "const" {
-                "_cons".to_string()
-            } else {
-                raw.to_string()
-            };
-            let coef = f[1].trim().parse::<f64>().unwrap_or(f64::NAN);
-            let se = f[2].trim().parse::<f64>().unwrap_or(f64::NAN);
-            let p = f[4].trim().parse::<f64>().unwrap_or(1.0);
-            rows.push((name, coef, Some(se), Some(p)));
-        }
-    }
-    rows
 }
 
 fn esttab_extract_std(
@@ -118,8 +89,26 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
         .or_else(|| fit_float(&mv.fit, &["r2", "r_squared", "r_squared_overall"]));
     let adj_r2 = fit_float(&mv.fit, &["adj_r2", "adj_r_squared"]);
     let ll = fit_float(&mv.fit, &["log_lik", "log_likelihood"]);
+    let label = if mv.type_name == "OlsResult" {
+        let suffix = match mv.extras.get("cov_type") {
+            Some(Value::Str(cov)) => match cov.as_str() {
+                "HC1" => " (robust)",
+                "HC2" => " (HC2)",
+                "HC3" => " (HC3)",
+                "HC4" => " (HC4)",
+                "NeweyWest" => " (NW)",
+                "Clustered" => " (cluster)",
+                "ClusteredTwoWay" => " (2w-cluster)",
+                _ => "",
+            },
+            _ => "",
+        };
+        format!("OLS{suffix}")
+    } else {
+        mv.type_name.clone()
+    };
     ModelInfo {
-        label: mv.type_name.clone(),
+        label,
         coefs,
         n,
         r2,
@@ -1865,8 +1854,7 @@ impl Interpreter {
             if let Some(mv) = val.to_model_view() {
                 let skip = matches!(
                     mv.type_name.as_str(),
-                    "OlsResult"
-                        | "BinaryResult"
+                    "BinaryResult"
                         | "OrderedResult"
                         | "TobitResult"
                         | "HeckmanResult"
@@ -1915,32 +1903,7 @@ impl Interpreter {
             }
             match val {
                 Value::Model(m) => {
-                    if let Some(ols) = m.as_any().downcast_ref::<OlsModel>() {
-                        use greeners::export::ExportableResult;
-                        let coefs = esttab_parse_csv(&ols.result.to_csv());
-                        let n = ols.residuals.len();
-                        let cov_label = match &ols.result.cov_type {
-                            CovarianceType::NonRobust => "",
-                            CovarianceType::HC1 => " (robust)",
-                            CovarianceType::HC2 => " (HC2)",
-                            CovarianceType::HC3 => " (HC3)",
-                            CovarianceType::HC4 => " (HC4)",
-                            CovarianceType::NeweyWest(l) => {
-                                let _ = l;
-                                " (NW)"
-                            }
-                            CovarianceType::Clustered(_) => " (cluster)",
-                            CovarianceType::ClusteredTwoWay(_, _) => " (2w-cluster)",
-                        };
-                        models.push(ModelInfo {
-                            label: format!("OLS{cov_label}"),
-                            coefs,
-                            n,
-                            r2: Some(ols.result.r_squared),
-                            adj_r2: Some(ols.result.adj_r_squared),
-                            ll: Some(ols.result.log_likelihood),
-                        });
-                    } else if let Some(bm) = m.as_any().downcast_ref::<BinaryModel>() {
+                    if let Some(bm) = m.as_any().downcast_ref::<BinaryModel>() {
                         let label = if bm.kind == "logit" {
                             "Logit"
                         } else {

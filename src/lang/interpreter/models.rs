@@ -304,9 +304,25 @@ impl Model for OlsModel {
             conf_upper: Some(r.conf_upper.clone()),
             fit,
             residuals: Some(self.residuals.clone()),
-            fitted_values: None,
+            fitted_values: Some(self.x.dot(&r.params)),
             x: Some(self.x.clone()),
-            extras: std::collections::HashMap::new(),
+            extras: {
+                let mut extras = std::collections::HashMap::new();
+                extras.insert(
+                    "cov_type".into(),
+                    Value::Str(
+                        crate::lang::interpreter::ols_view::cov_type_label(&r.cov_type).into(),
+                    ),
+                );
+                extras.insert(
+                    "inference_type".into(),
+                    Value::Str(format!("{:?}", r.inference_type)),
+                );
+                if let greeners::CovarianceType::NeweyWest(lags) = &r.cov_type {
+                    extras.insert("nw_lags".into(), Value::Int(*lags as i64));
+                }
+                extras
+            },
         }
     }
 

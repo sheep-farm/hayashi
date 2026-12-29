@@ -1,6 +1,5 @@
 use super::eval_expr::ColResult;
 #[allow(unused_imports)]
-use super::models::OlsModel;
 use super::*;
 use std::sync::Arc;
 
@@ -1431,8 +1430,6 @@ impl Interpreter {
             }
         };
 
-        use greeners::export::ExportableResult;
-
         let ext = path_str.rsplit('.').next().unwrap_or("").to_lowercase();
         let fmt_lower = fmt_str.to_lowercase();
         let effective_fmt = if fmt_lower == "auto" {
@@ -1547,10 +1544,12 @@ impl Interpreter {
                 if append_bool {
                     return Err(self.rt_err("Model result export does not support append mode - use DataFrame export for append operations"));
                 }
-                let (content, label) = if let Some(ols) = m.as_any().downcast_ref::<OlsModel>() {
-                    (ols.result.to_latex(), "OLS")
+                let mv = m.to_model_view();
+                let content = mv.to_latex();
+                let label = if mv.type_name == "OlsResult" {
+                    "OLS".to_string()
                 } else {
-                    (m.to_model_view().to_latex(), m.type_name())
+                    mv.type_name.clone()
                 };
                 std::fs::write(&path_str, &content).map_err(|e| HayashiError::Io(e.to_string()))?;
                 println!("Exported {label} → '{path_str}'");
@@ -1559,10 +1558,12 @@ impl Interpreter {
                 if append_bool {
                     return Err(self.rt_err("Model result export does not support append mode - use DataFrame export for append operations"));
                 }
-                let (content, label) = if let Some(ols) = m.as_any().downcast_ref::<OlsModel>() {
-                    (ols.result.to_html(), "OLS")
+                let mv = m.to_model_view();
+                let content = mv.to_html();
+                let label = if mv.type_name == "OlsResult" {
+                    "OLS".to_string()
                 } else {
-                    (m.to_model_view().to_html(), m.type_name())
+                    mv.type_name.clone()
                 };
                 std::fs::write(&path_str, &content).map_err(|e| HayashiError::Io(e.to_string()))?;
                 println!("Exported {label} → '{path_str}'");

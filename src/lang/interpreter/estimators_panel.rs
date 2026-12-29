@@ -1,8 +1,9 @@
 use super::helpers::*;
 #[allow(unused_imports)]
-use super::models::{BinaryModel, OlsModel};
+use super::models::BinaryModel;
 use super::*;
 use crate::lang::dap::model_expansion;
+use crate::lang::interpreter::ols_view::OlsView;
 use indexmap::IndexMap;
 use std::sync::Arc;
 
@@ -355,135 +356,120 @@ impl Interpreter {
             ));
         }
         let model_val = self.eval_expr(&args[0])?;
-        match &model_val {
-            Value::Model(m) => {
-                let m = m
-                    .as_any()
-                    .downcast_ref::<OlsModel>()
-                    .ok_or_else(|| self.rt_err("expected an OLS model".to_string()))?;
-                let y_hat = m.x.dot(&m.result.params);
-                let y_vec = &y_hat + &m.residuals;
-                let boot_coefs = greeners::Bootstrap::pairs_bootstrap(&y_vec, &m.x, n_boot)
-                    .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-                let boot_se = greeners::Bootstrap::bootstrap_se(&boot_coefs);
-                let (ci_lo, ci_hi) = greeners::Bootstrap::percentile_ci(&boot_coefs, alpha);
-                let thick = "═".repeat(76);
-                let thin = "─".repeat(76);
-                let mut display = String::new();
-                display.push_str(&format!("\n{thick}\n"));
+        let ols = OlsView::require(&model_val, "bootse")?;
+        {
+            let y_vec = ols.y_obs();
+            let boot_coefs = greeners::Bootstrap::pairs_bootstrap(&y_vec, &ols.x, n_boot)
+                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+            let boot_se = greeners::Bootstrap::bootstrap_se(&boot_coefs);
+            let (ci_lo, ci_hi) = greeners::Bootstrap::percentile_ci(&boot_coefs, alpha);
+            let thick = "═".repeat(76);
+            let thin = "─".repeat(76);
+            let mut display = String::new();
+            display.push_str(&format!("\n{thick}\n"));
+            display.push_str(&format!(
+                "{:^76}\n",
+                format!(" Bootstrap SE (n={n_boot}, pairs) ")
+            ));
+            display.push_str(&format!("{thin}\n"));
+            display.push_str(&format!(
+                "{:<18} {:>10} {:>10} {:>10} {:>12} {:>12}\n",
+                "Variable", "β̂", "Orig. SE", "Boot SE", "CI lower 95%", "CI upper 95%"
+            ));
+            display.push_str(&format!("{thin}\n"));
+
+            let vnames_owned = ols.variable_names.clone();
+            let k = ols.params.len();
+            let mut variable_col = Vec::with_capacity(k);
+            let mut beta_col = Vec::with_capacity(k);
+            let mut orig_se_col = Vec::with_capacity(k);
+            let mut boot_se_col = Vec::with_capacity(k);
+            let mut ci_low_col = Vec::with_capacity(k);
+            let mut ci_high_col = Vec::with_capacity(k);
+
+            for i in 0..k {
+                let vname = vnames_owned
+                    .get(i)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{i}"));
                 display.push_str(&format!(
-                    "{:^76}\n",
-                    format!(" Bootstrap SE (n={n_boot}, pairs) ")
+                    "{:<18} {:>10.4} {:>10.4} {:>10.4} {:>12.4} {:>12.4}\n",
+                    vname, ols.params[i], ols.std_errors[i], boot_se[i], ci_lo[i], ci_hi[i]
                 ));
-                display.push_str(&format!("{thin}\n"));
-                display.push_str(&format!(
-                    "{:<18} {:>10} {:>10} {:>10} {:>12} {:>12}\n",
-                    "Variable", "β̂", "Orig. SE", "Boot SE", "CI lower 95%", "CI upper 95%"
-                ));
-                display.push_str(&format!("{thin}\n"));
-
-                let vnames_owned = m.result.variable_names.clone().unwrap_or_default();
-                let k = m.result.params.len();
-                let mut variable_col = Vec::with_capacity(k);
-                let mut beta_col = Vec::with_capacity(k);
-                let mut orig_se_col = Vec::with_capacity(k);
-                let mut boot_se_col = Vec::with_capacity(k);
-                let mut ci_low_col = Vec::with_capacity(k);
-                let mut ci_high_col = Vec::with_capacity(k);
-
-                for i in 0..k {
-                    let vname = vnames_owned
-                        .get(i)
-                        .cloned()
-                        .unwrap_or_else(|| format!("x{i}"));
-                    display.push_str(&format!(
-                        "{:<18} {:>10.4} {:>10.4} {:>10.4} {:>12.4} {:>12.4}\n",
-                        vname,
-                        m.result.params[i],
-                        m.result.std_errors[i],
-                        boot_se[i],
-                        ci_lo[i],
-                        ci_hi[i]
-                    ));
-                    variable_col.push(vname);
-                    beta_col.push(m.result.params[i]);
-                    orig_se_col.push(m.result.std_errors[i]);
-                    boot_se_col.push(boot_se[i]);
-                    ci_low_col.push(ci_lo[i]);
-                    ci_high_col.push(ci_hi[i]);
-                }
-                display.push_str(&format!("{thick}\n"));
-
-                let mut coef_columns = IndexMap::new();
-                coef_columns.insert(
-                    "variable".into(),
-                    greeners::Column::String(ndarray::Array1::from(variable_col)),
-                );
-                coef_columns.insert(
-                    "beta".into(),
-                    greeners::Column::Float(ndarray::Array1::from(beta_col)),
-                );
-                coef_columns.insert(
-                    "orig_se".into(),
-                    greeners::Column::Float(ndarray::Array1::from(orig_se_col)),
-                );
-                coef_columns.insert(
-                    "boot_se".into(),
-                    greeners::Column::Float(ndarray::Array1::from(boot_se_col)),
-                );
-                coef_columns.insert(
-                    "ci_low".into(),
-                    greeners::Column::Float(ndarray::Array1::from(ci_low_col)),
-                );
-                coef_columns.insert(
-                    "ci_high".into(),
-                    greeners::Column::Float(ndarray::Array1::from(ci_high_col)),
-                );
-                let coef_table = Value::DataFrame(Arc::new(
-                    greeners::DataFrame::from_columns(coef_columns).unwrap_or_else(|_| {
-                        greeners::DataFrame::from_columns(IndexMap::new()).unwrap()
-                    }),
-                ));
-
-                let mut rep_columns: IndexMap<String, greeners::Column> = IndexMap::new();
-                for j in 0..k {
-                    let col_name = vnames_owned
-                        .get(j)
-                        .cloned()
-                        .unwrap_or_else(|| format!("x{j}"));
-                    let col: Vec<f64> = (0..n_boot).map(|i| boot_coefs[[i, j]]).collect();
-                    rep_columns.insert(
-                        col_name,
-                        greeners::Column::Float(ndarray::Array1::from(col)),
-                    );
-                }
-                let replicates = Value::DataFrame(Arc::new(
-                    greeners::DataFrame::from_columns(rep_columns).unwrap_or_else(|_| {
-                        greeners::DataFrame::from_columns(IndexMap::new()).unwrap()
-                    }),
-                ));
-
-                let summary = format!("Bootstrap SE (pairs, n={n_boot})");
-                let fit = model_expansion::fit_dict(&[
-                    ("estimator", Value::Str("pairs".into())),
-                    ("n_boot", Value::Int(n_boot as i64)),
-                    ("n_ok", Value::Int(n_boot as i64)),
-                    ("alpha", Value::Float(alpha)),
-                    ("coef_table", coef_table),
-                    ("replicates", replicates),
-                ]);
-                let fields = vec![("fit".into(), fit)];
-                Ok(model_expansion::model_result(
-                    display,
-                    summary,
-                    "BootstrapResult",
-                    fields,
-                ))
+                variable_col.push(vname);
+                beta_col.push(ols.params[i]);
+                orig_se_col.push(ols.std_errors[i]);
+                boot_se_col.push(boot_se[i]);
+                ci_low_col.push(ci_lo[i]);
+                ci_high_col.push(ci_hi[i]);
             }
-            _ => Err(HayashiError::Runtime(
-                "bootse(model) supports OLS. For others: bootstrap(estimator, formula, df, n=1000)"
-                    .into(),
-            )),
+            display.push_str(&format!("{thick}\n"));
+
+            let mut coef_columns = IndexMap::new();
+            coef_columns.insert(
+                "variable".into(),
+                greeners::Column::String(ndarray::Array1::from(variable_col)),
+            );
+            coef_columns.insert(
+                "beta".into(),
+                greeners::Column::Float(ndarray::Array1::from(beta_col)),
+            );
+            coef_columns.insert(
+                "orig_se".into(),
+                greeners::Column::Float(ndarray::Array1::from(orig_se_col)),
+            );
+            coef_columns.insert(
+                "boot_se".into(),
+                greeners::Column::Float(ndarray::Array1::from(boot_se_col)),
+            );
+            coef_columns.insert(
+                "ci_low".into(),
+                greeners::Column::Float(ndarray::Array1::from(ci_low_col)),
+            );
+            coef_columns.insert(
+                "ci_high".into(),
+                greeners::Column::Float(ndarray::Array1::from(ci_high_col)),
+            );
+            let coef_table = Value::DataFrame(Arc::new(
+                greeners::DataFrame::from_columns(coef_columns).unwrap_or_else(|_| {
+                    greeners::DataFrame::from_columns(IndexMap::new()).unwrap()
+                }),
+            ));
+
+            let mut rep_columns: IndexMap<String, greeners::Column> = IndexMap::new();
+            for j in 0..k {
+                let col_name = vnames_owned
+                    .get(j)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{j}"));
+                let col: Vec<f64> = (0..n_boot).map(|i| boot_coefs[[i, j]]).collect();
+                rep_columns.insert(
+                    col_name,
+                    greeners::Column::Float(ndarray::Array1::from(col)),
+                );
+            }
+            let replicates = Value::DataFrame(Arc::new(
+                greeners::DataFrame::from_columns(rep_columns).unwrap_or_else(|_| {
+                    greeners::DataFrame::from_columns(IndexMap::new()).unwrap()
+                }),
+            ));
+
+            let summary = format!("Bootstrap SE (pairs, n={n_boot})");
+            let fit = model_expansion::fit_dict(&[
+                ("estimator", Value::Str("pairs".into())),
+                ("n_boot", Value::Int(n_boot as i64)),
+                ("n_ok", Value::Int(n_boot as i64)),
+                ("alpha", Value::Float(alpha)),
+                ("coef_table", coef_table),
+                ("replicates", replicates),
+            ]);
+            let fields = vec![("fit".into(), fit)];
+            Ok(model_expansion::model_result(
+                display,
+                summary,
+                "BootstrapResult",
+                fields,
+            ))
         }
     }
 
@@ -709,18 +695,8 @@ impl Interpreter {
         if args.is_empty() {
             return Err(HayashiError::Runtime("gqtest(model, split=0.2)".into()));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| self.rt_err("expected an OLS model".to_string()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "gqtest(): only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "gqtest")?;
         let split = match opt_map.get("split") {
             Some(Value::Float(v)) => *v,
             Some(Value::Int(v)) => *v as f64,
@@ -786,18 +762,8 @@ impl Interpreter {
         if args.is_empty() {
             return Err(HayashiError::Runtime("bphet(model)".into()));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| self.rt_err("expected an OLS model".to_string()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "bphet(): only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "bphet")?;
         let (lm, p) = greeners::Diagnostics::breusch_pagan(&ols.residuals, &ols.x)
             .map_err(|e| self.rt_err(format!("bphet: {e}")))?;
         let k = ols.x.ncols().saturating_sub(1);
@@ -1056,19 +1022,27 @@ impl Interpreter {
             let val = self.eval_expr(arg)?;
             let (ll, k, n) = match &val {
                 Value::Model(m) => {
-                    if let Some(ols) = m.as_any().downcast_ref::<OlsModel>() {
-                        (
-                            ols.result.log_likelihood,
-                            ols.result.params.len(),
-                            ols.result.n_obs,
-                        )
-                    } else if let Some(b) = m.as_any().downcast_ref::<BinaryModel>() {
-                        (b.result.log_likelihood, b.result.params.len(), b.x.nrows())
-                    } else {
-                        return Err(HayashiError::Runtime(format!(
-                            "ic(): '{label}' has no log-likelihood"
-                        )));
-                    }
+                    let mv = m.to_model_view();
+                    let ll = match mv
+                        .fit
+                        .get("log_lik")
+                        .or_else(|| mv.fit.get("log_likelihood"))
+                    {
+                        Some(Value::Float(v)) => *v,
+                        Some(Value::Int(v)) => *v as f64,
+                        _ => {
+                            return Err(HayashiError::Runtime(format!(
+                                "ic(): '{label}' has no log-likelihood"
+                            )))
+                        }
+                    };
+                    let k = mv.params.len();
+                    let n = mv
+                        .n_obs()
+                        .or_else(|| mv.x.as_ref().map(|x| x.nrows()))
+                        .or_else(|| mv.residuals.as_ref().map(|r| r.len()))
+                        .unwrap_or(0);
+                    (ll, k, n)
                 }
                 #[cfg(feature = "greeners-glm")]
                 Value::PoissonResult(r) => (r.log_likelihood, r.params.len(), r.n_obs),
@@ -1259,14 +1233,19 @@ impl Interpreter {
             let val = self.eval_expr(arg)?;
             let ll = match &val {
                 Value::Model(m) => {
-                    if let Some(ols) = m.as_any().downcast_ref::<OlsModel>() {
-                        ols.result.log_likelihood
-                    } else if let Some(b) = m.as_any().downcast_ref::<BinaryModel>() {
-                        b.result.log_likelihood
-                    } else {
-                        return Err(
-                            self.rt_err(format!("akaike_weights: '{label}' has no log-likelihood"))
-                        );
+                    let mv = m.to_model_view();
+                    match mv
+                        .fit
+                        .get("log_lik")
+                        .or_else(|| mv.fit.get("log_likelihood"))
+                    {
+                        Some(Value::Float(v)) => *v,
+                        Some(Value::Int(v)) => *v as f64,
+                        _ => {
+                            return Err(self.rt_err(format!(
+                                "akaike_weights: '{label}' has no log-likelihood"
+                            )))
+                        }
                     }
                 }
 
@@ -1289,17 +1268,7 @@ impl Interpreter {
                 }
             };
             let k = match &val {
-                Value::Model(m) => {
-                    if let Some(ols) = m.as_any().downcast_ref::<OlsModel>() {
-                        ols.result.params.len()
-                    } else if let Some(b) = m.as_any().downcast_ref::<BinaryModel>() {
-                        b.result.params.len()
-                    } else {
-                        return Err(
-                            self.rt_err(format!("akaike_weights: '{label}' has no parameters"))
-                        );
-                    }
-                }
+                Value::Model(m) => m.to_model_view().params.len(),
 
                 #[cfg(feature = "greeners-glm")]
                 Value::PoissonResult(r) => r.params.len(),
@@ -1362,15 +1331,17 @@ impl Interpreter {
         let extract = |v: &Value| -> Result<(f64, usize)> {
             Ok(match v {
             Value::Model(m) => {
-                if let Some(ols) = m.as_any().downcast_ref::<OlsModel>() {
-                    (ols.result.log_likelihood, ols.result.params.len())
-                } else if let Some(b) = m.as_any().downcast_ref::<BinaryModel>() {
-                    (b.result.log_likelihood, b.result.params.len())
-                } else {
-                    return Err(HayashiError::Runtime(
-                        "lrtest: model has no log-likelihood".into(),
-                    ));
-                }
+                let mv = m.to_model_view();
+                let ll = match mv.fit.get("log_lik").or_else(|| mv.fit.get("log_likelihood")) {
+                    Some(Value::Float(v)) => *v,
+                    Some(Value::Int(v)) => *v as f64,
+                    _ => {
+                        return Err(HayashiError::Runtime(
+                            "lrtest: model has no log-likelihood".into(),
+                        ))
+                    }
+                };
+                (ll, mv.params.len())
             }
 
                         #[cfg(feature = "greeners-glm")]
@@ -2962,21 +2933,17 @@ Value::ArimaResult(r) => {
         // Extract beta and vcov from model
         let (beta, vcov, n, names) = match &model {
             Value::Model(m) => {
-                let m = m
-                    .as_any()
-                    .downcast_ref::<OlsModel>()
-                    .ok_or_else(|| self.rt_err("expected an OLS model".to_string()))?;
-                let p = m.result.params.len();
+                let mv = m.to_model_view();
+                let p = mv.params.len();
                 let mut vcov = ndarray::Array2::<f64>::zeros((p, p));
                 for i in 0..p {
-                    vcov[(i, i)] = m.result.std_errors[i].powi(2);
+                    vcov[(i, i)] = mv.std_errors[i].powi(2);
                 }
-                (
-                    m.result.params.clone(),
-                    vcov,
-                    m.x.nrows(),
-                    m.result.variable_names.clone().unwrap_or_default(),
-                )
+                let n = mv
+                    .n_obs()
+                    .or_else(|| mv.x.as_ref().map(|x| x.nrows()))
+                    .unwrap_or(0);
+                (mv.params.clone(), vcov, n, mv.variable_names.clone())
             }
             #[cfg(feature = "greeners-panel")]
             Value::PanelResult(m) => {
@@ -3068,18 +3035,7 @@ Value::ArimaResult(r) => {
         }
         let model = self.eval_expr(&args[0])?;
 
-        let ols = match &model {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| self.rt_err("expected an OLS model".to_string()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "test() currently supports OLS models only".into(),
-                ))
-            }
-        };
+        let ols = OlsView::require(&model, "test")?;
 
         let test_name = match self.eval_expr(&args[1])? {
             Value::Str(s) => s,
@@ -3179,11 +3135,8 @@ Value::ArimaResult(r) => {
 
             // ── Wald / F-test on coefficients ────────────────────
             other => {
-                let names =
-                    ols.result.variable_names.as_ref().ok_or_else(|| {
-                        HayashiError::Runtime("model has no variable names".into())
-                    })?;
-                let k = ols.result.params.len();
+                let names = &ols.variable_names;
+                let k = ols.params.len();
                 let find_idx = |name: &str| -> Result<usize> {
                     let n = name.trim();
                     names
@@ -3209,10 +3162,7 @@ Value::ArimaResult(r) => {
                         let idx = find_idx(lhs_name)?;
                         let mut r = ndarray::Array1::<f64>::zeros(k);
                         r[idx] = 1.0;
-                        let (t, p) = ols
-                            .result
-                            .t_test(&r, val, &ols.x)
-                            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+                        let (t, p) = ols.t_test(&r, val)?;
                         let sig = Self::panel_sig_stars(p);
                         let display = format!(
                             "\n{:=^60}\n  H₀: {lhs_name} = {val}\n  t = {t:.4}   p = {p:.4}\n  {sig}\n",
@@ -3241,10 +3191,7 @@ Value::ArimaResult(r) => {
                         let mut r = ndarray::Array1::<f64>::zeros(k);
                         r[idx1] = 1.0;
                         r[idx2] = -1.0;
-                        let (t, p) = ols
-                            .result
-                            .t_test(&r, 0.0, &ols.x)
-                            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+                        let (t, p) = ols.t_test(&r, 0.0)?;
                         let sig = Self::panel_sig_stars(p);
                         let display = format!(
                             "\n{:=^60}\n  H₀: {lhs_name} = {rhs_trimmed}\n  t = {t:.4}   p = {p:.4}\n  {sig}\n",
@@ -3288,10 +3235,7 @@ Value::ArimaResult(r) => {
                     for name in &extra_names {
                         indices.push(find_idx(name)?);
                     }
-                    let (f, p) = ols
-                        .result
-                        .f_test(&indices, &ols.x)
-                        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+                    let (f, p) = ols.f_test(&indices)?;
                     let var_list: Vec<&str> = indices.iter().map(|&i| names[i].as_str()).collect();
                     let q = indices.len();
                     let hypothesis = if q == 1 {
@@ -3303,10 +3247,9 @@ Value::ArimaResult(r) => {
                     let display = format!(
                         "\n{:=^60}\n  H₀: {hypothesis}\n  F({q}, {}) = {f:.4}   p = {p:.4}\n  {sig}\n",
                         " test ",
-                        ols.result.df_resid
+                        ols.df_resid
                     );
-                    let summary =
-                        format!("Wald F({q}, {})={:.4}, p={:.4}", ols.result.df_resid, f, p);
+                    let summary = format!("Wald F({q}, {})={:.4}, p={:.4}", ols.df_resid, f, p);
                     let variables: Vec<Value> = var_list
                         .iter()
                         .map(|&s| Value::Str(s.to_string()))
@@ -3317,7 +3260,7 @@ Value::ArimaResult(r) => {
                         ("f_stat", Value::Float(f)),
                         ("p_value", Value::Float(p)),
                         ("df_num", Value::Int(q as i64)),
-                        ("df_denom", Value::Int(ols.result.df_resid as i64)),
+                        ("df_denom", Value::Int(ols.df_resid as i64)),
                         ("variables", Value::List(Arc::new(variables))),
                         ("sig", Value::Str(sig.into())),
                     ]);

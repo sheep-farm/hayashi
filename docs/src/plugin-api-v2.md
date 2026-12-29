@@ -175,14 +175,16 @@ Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
 `GreenersPlugin` binds both `fmb` and `ols` in this way, so registering it
 makes `greeners::fmb(...)`, `fmb(...)`, `greeners::ols(...)` and `ols(...)`
-use the in-process plugin. The top-level `ols` path currently wraps the
-plugin result in the legacy `OlsModel` compatibility surface because many
-post-estimation commands still downcast to it; the estimator itself runs in
-the plugin and returns a generic model with coefficients, fit statistics,
-residuals and an optional design matrix.
+use the in-process plugin. Top-level `ols` returns the generic plugin model
+directly (no legacy result wrapper); post-estimation and diagnostics consume
+it through `ModelView`/`OlsView`, which also support the legacy `OlsModel`
+path when no plugin is registered.
 
 `PluginModel.design_matrix` carries X in term order for diagnostics and
-post-estimation (and is exposed as `ModelView.x` on the host).
+post-estimation (and is exposed as `ModelView.x` on the host). `OlsView`
+rebuilds Wald/t/F tests and delta-method `nlcom` from `ModelView` (parameters,
+standard errors, sigma, residual df and design matrix), so these commands do
+not require a concrete Greeners result type.
 
 ## Named options
 

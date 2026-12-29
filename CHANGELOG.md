@@ -75,6 +75,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   existing post-estimation/downcast consumers while estimation runs in the
   plugin; the legacy path remains as fallback. Fixed residual/fitted
   truncation in the plugin model adapter.
+- **Post-estimation decoupled from `OlsModel`:** added `OlsView`, which
+  extracts the OLS surface (design matrix, residuals, parameters, sigma,
+  residual df, fit statistics and covariance/inference labels) from
+  `ModelView`. Diagnostics and post-estimation commands (`test`, `testparm`,
+  `nlcom`, `lincom`, `esttab`, `predict`, `influence`, `leverage`, `cooks`,
+  `vif`, `white`, `reset`, `bgodfrey`, `cusumtest`, `harveycollier`, `ic`,
+  `akaike_weights`, `lrtest`, `ftest_robust`, `bootse`, `gqtest`, `bphet`,
+  exports, etc.) now accept both plugin `GenericModel` and legacy `OlsModel`.
+  The transitional `OlsModel` wrapper was removed: top-level `ols` returns
+  the plugin model directly. The generic model adapter now exposes legacy
+  fields (`coef`, `params`, `se`, `std_err`, `t`, `p`, `r_squared`, residuals
+  and fitted Series) and in-sample `predict` support for transformed or
+  categorical designs.
 
 ### Changed
 

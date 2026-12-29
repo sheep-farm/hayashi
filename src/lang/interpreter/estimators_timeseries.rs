@@ -1,8 +1,8 @@
 use super::helpers::*;
-#[allow(unused_imports)]
-use super::models::OlsModel;
 use super::*;
 use crate::lang::dap::model_expansion;
+#[allow(unused_imports)]
+use crate::lang::interpreter::ols_view::OlsView;
 
 /// GARCH/EGARCH/GJR-GARCH, VARMA, seasonal decomposition, MSTL, proportion
 /// tests, multiple tests, UCM, GAM, MICE, Markov Switching, SVAR, 3SLS,
@@ -301,18 +301,8 @@ impl Interpreter {
                 "leverage() requires an OLS model".into(),
             ));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "leverage() only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
 
         let threshold = match opt_map.get("threshold") {
             Some(Value::Float(v)) => *v,
@@ -407,20 +397,10 @@ impl Interpreter {
                 "cooks() requires an OLS model".into(),
             ));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "cooks() only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
 
-        let mse = ols.result.sigma * ols.result.sigma;
+        let mse = ols.sigma * ols.sigma;
 
         let d = greeners::Diagnostics::cooks_distance(&ols.residuals, &ols.x, mse)
             .map_err(|e| self.rt_err(format!("cooks: {e}")))?;
@@ -509,19 +489,13 @@ impl Interpreter {
         if args.is_empty() {
             return Err(HayashiError::Runtime("vif() requires an OLS model".into()));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => return Err(HayashiError::Type("vif() only supports OLS models".into())),
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
 
         let vifs =
             greeners::Diagnostics::vif(&ols.x).map_err(|e| self.rt_err(format!("vif: {e}")))?;
 
-        let names = ols.result.variable_names.as_deref().unwrap_or(&[]);
+        let names = ols.variable_names.as_slice();
 
         let sep = "─".repeat(40);
         println!("\nVariance Inflation Factor (VIF)");
@@ -582,18 +556,8 @@ impl Interpreter {
                 "condnum() requires an OLS model".into(),
             ));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "condnum() only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
 
         let kappa = greeners::Diagnostics::condition_number(&ols.x)
             .map_err(|e| self.rt_err(format!("condnum: {e}")))?;
@@ -646,18 +610,8 @@ impl Interpreter {
                 "durbinwatson() requires an OLS model".into(),
             ));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "durbinwatson() only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
 
         let dw = greeners::Diagnostics::durbin_watson(&ols.residuals);
 
@@ -699,18 +653,8 @@ impl Interpreter {
                 "white() requires an OLS model".into(),
             ));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "white() only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
 
         let (lm, p, df) = greeners::SpecificationTests::white_test(&ols.residuals, &ols.x)
             .map_err(|e| self.rt_err(format!("white: {e}")))?;
@@ -763,18 +707,8 @@ impl Interpreter {
                 "reset() requires an OLS model".into(),
             ));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "reset() only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
 
         let power = match opt_map.get("power") {
             Some(Value::Int(v)) => (*v as usize).max(2),
@@ -782,9 +716,8 @@ impl Interpreter {
             _ => 3,
         };
 
-        let fitted = ols.result.fitted_values(&ols.x);
-        // y = residuals + fitted values
-        let y = &ols.residuals + &fitted;
+        let fitted = ols.fitted();
+        let y = ols.y_obs();
 
         let (f, p, df1, df2) = greeners::SpecificationTests::reset_test(&y, &ols.x, &fitted, power)
             .map_err(|e| self.rt_err(format!("reset: {e}")))?;
@@ -917,18 +850,8 @@ impl Interpreter {
             ));
         }
 
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "bgodfrey() only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
 
         let lags = match opt_map.get("lags") {
             Some(Value::Int(v)) => *v as usize,
@@ -1194,20 +1117,10 @@ impl Interpreter {
         if args.is_empty() {
             return Err(self.rt_err("cusumtest(model) requires an OLS model"));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "cusumtest(): only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
         // Reconstruct y from residuals + fitted (x · params)
-        let y = &ols.residuals + &ols.x.dot(&ols.result.params);
+        let y = ols.y_obs();
 
         let result = greeners::CUSUMTest::test(&y, &ols.x)
             .map_err(|e| self.rt_err(format!("cusumtest: {e}")))?;
@@ -1374,12 +1287,8 @@ impl Interpreter {
 
         let diagnostics = match self.eval_expr(&args[0])? {
             #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-            Value::Model(m) => {
-                let ols = m
-                    .as_any()
-                    .downcast_ref::<OlsModel>()
-                    .cloned()
-                    .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?;
+            ref value @ Value::Model(_) => {
+                let ols = OlsView::require(value, "diagnostics")?;
                 self.diagnostics_ols(&ols, &thick, &thin)?
             }
             #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-timeseries"))]
@@ -1409,7 +1318,7 @@ impl Interpreter {
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
     pub(super) fn diagnostics_ols(
         &mut self,
-        ols: &super::models::OlsModel,
+        ols: &OlsView,
         thick: &str,
         thin: &str,
     ) -> Result<HashMap<String, Value>> {
@@ -1444,7 +1353,7 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_jarque_bera(&self, ols: &super::models::OlsModel) -> Result<Value> {
+    fn ols_jarque_bera(&self, ols: &OlsView) -> Result<Value> {
         println!("\n── Residual Normality (Jarque-Bera)");
         match greeners::Diagnostics::jarque_bera(&ols.residuals) {
             Ok((jb, p)) => {
@@ -1468,7 +1377,7 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_durbin_watson(&self, ols: &super::models::OlsModel) -> Value {
+    fn ols_durbin_watson(&self, ols: &OlsView) -> Value {
         let dw = greeners::Diagnostics::durbin_watson(&ols.residuals);
         let dw_label = if dw < 1.5 {
             "positive autocorr."
@@ -1486,7 +1395,7 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_breusch_godfrey(&self, ols: &super::models::OlsModel) -> Result<Value> {
+    fn ols_breusch_godfrey(&self, ols: &OlsView) -> Result<Value> {
         println!("\n── Serial Autocorrelation (Breusch-Godfrey, lags=4)");
         match greeners::SpecificationTests::breusch_godfrey_test(&ols.residuals, &ols.x, 4) {
             Ok((lm, p, df)) => {
@@ -1511,7 +1420,7 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_white(&self, ols: &super::models::OlsModel) -> Result<Value> {
+    fn ols_white(&self, ols: &OlsView) -> Result<Value> {
         println!("\n── Heteroskedasticity (White)");
         match greeners::SpecificationTests::white_test(&ols.residuals, &ols.x) {
             Ok((lm, p, df)) => {
@@ -1536,10 +1445,10 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_reset(&self, ols: &super::models::OlsModel) -> Result<Value> {
+    fn ols_reset(&self, ols: &OlsView) -> Result<Value> {
         println!("\n── Functional Specification (RESET, power=3)");
-        let fitted = ols.result.fitted_values(&ols.x);
-        let y = &ols.residuals + &fitted;
+        let fitted = ols.fitted();
+        let y = ols.y_obs();
         match greeners::SpecificationTests::reset_test(&y, &ols.x, &fitted, 3) {
             Ok((f, p, df1, df2)) => {
                 println!(
@@ -1565,9 +1474,9 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_vif(&self, ols: &super::models::OlsModel) -> Result<Option<Value>> {
+    fn ols_vif(&self, ols: &OlsView) -> Result<Option<Value>> {
         println!("\n── Multicollinearity (VIF)");
-        let names = ols.result.variable_names.as_deref().unwrap_or(&[]);
+        let names = ols.variable_names.as_slice();
         let mut vif_var = Vec::new();
         let mut vif_val = Vec::new();
         let mut vif_diag = Vec::new();
@@ -1609,9 +1518,9 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_cooks(&self, ols: &super::models::OlsModel) -> Result<Option<Value>> {
+    fn ols_cooks(&self, ols: &OlsView) -> Result<Option<Value>> {
         let n = ols.residuals.len();
-        let mse = ols.result.sigma * ols.result.sigma;
+        let mse = ols.sigma * ols.sigma;
         let cutoff = 4.0 / n as f64;
         println!("\n── Influential Observations (Cook's D > {:.4})", cutoff);
         let mut cook_obs = Vec::new();
@@ -4197,21 +4106,10 @@ impl Interpreter {
         if args.is_empty() {
             return Err(HayashiError::Runtime("harveycollier(model)".into()));
         }
-        let ols = match self.eval_expr(&args[0])? {
-            Value::Model(m) => m
-                .as_any()
-                .downcast_ref::<OlsModel>()
-                .cloned()
-                .ok_or_else(|| HayashiError::Type("expected an OLS model".into()))?,
-            _ => {
-                return Err(HayashiError::Type(
-                    "harveycollier() only supports OLS models".into(),
-                ))
-            }
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        let ols = OlsView::require(&model_val, "this estimator")?;
         // reconstruct y = ŷ + residuals (OlsModel does not store y directly)
-        let y_hat = ols.x.dot(&ols.result.params);
-        let y_obs = y_hat + &ols.residuals;
+        let y_obs = ols.y_obs();
 
         let (t, p) = greeners::Diagnostics::harvey_collier(&y_obs, &ols.x)
             .map_err(|e| self.rt_err(format!("harveycollier: {e}")))?;

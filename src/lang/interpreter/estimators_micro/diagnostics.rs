@@ -1,6 +1,6 @@
 use super::super::helpers::*;
 #[allow(unused_imports)]
-use super::super::models::{BinaryModel, OlsModel};
+use super::super::models::BinaryModel;
 use super::super::*;
 use crate::lang::dap::model_expansion;
 
@@ -680,75 +680,65 @@ impl Interpreter {
             return Err(HayashiError::Runtime("influence(model, df)".into()));
         }
         let model_val = self.eval_expr(&args[0])?;
-        match &model_val {
-            Value::Model(m) => {
-                let m = m
-                    .as_any()
-                    .downcast_ref::<OlsModel>()
-                    .ok_or_else(|| self.rt_err("expected an OLS model".to_string()))?;
-                let mse = m.result.sigma * m.result.sigma;
-                let result = greeners::Influence::compute(&m.residuals, &m.x, mse)
-                    .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let ols = crate::lang::interpreter::ols_view::OlsView::require(&model_val, "influence")?;
+        let mse = ols.sigma * ols.sigma;
+        let result = greeners::Influence::compute(&ols.residuals, &ols.x, mse)
+            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
 
-                let summary = format!(
-                    "Influence(n={}, k={}, influential={})",
-                    result.n_obs,
-                    result.n_params,
-                    result.influential_dffits().len()
-                );
-                let coef_names = m.result.variable_names.as_deref().unwrap_or(&[]);
-                let influential = result.influential_dffits();
-                let fields = vec![
+        let summary = format!(
+            "Influence(n={}, k={}, influential={})",
+            result.n_obs,
+            result.n_params,
+            result.influential_dffits().len()
+        );
+        let coef_names = ols.variable_names.as_slice();
+        let influential = result.influential_dffits();
+        let fields = vec![
+            (
+                "dffits".into(),
+                model_expansion::array1_to_series("dffits", &result.dffits),
+            ),
+            (
+                "leverage".into(),
+                model_expansion::array1_to_series("leverage", &result.leverage),
+            ),
+            (
+                "student_resid".into(),
+                model_expansion::array1_to_series("student_resid", &result.student_resid),
+            ),
+            (
+                "student_resid_external".into(),
+                model_expansion::array1_to_series(
+                    "student_resid_external",
+                    &result.student_resid_external,
+                ),
+            ),
+            (
+                "dfbetas".into(),
+                model_expansion::array2_to_dataframe_named(&result.dfbetas, coef_names),
+            ),
+            (
+                "fit".into(),
+                model_expansion::fit_dict(&[
+                    ("n_obs", Value::Int(result.n_obs as i64)),
+                    ("n_params", Value::Int(result.n_params as i64)),
                     (
-                        "dffits".into(),
-                        model_expansion::array1_to_series("dffits", &result.dffits),
+                        "dfbetas_threshold",
+                        Value::Float(result.dfbetas_threshold()),
                     ),
+                    ("dffits_threshold", Value::Float(result.dffits_threshold())),
                     (
-                        "leverage".into(),
-                        model_expansion::array1_to_series("leverage", &result.leverage),
+                        "influential_dffits",
+                        model_expansion::int_series("influential_dffits", &influential),
                     ),
-                    (
-                        "student_resid".into(),
-                        model_expansion::array1_to_series("student_resid", &result.student_resid),
-                    ),
-                    (
-                        "student_resid_external".into(),
-                        model_expansion::array1_to_series(
-                            "student_resid_external",
-                            &result.student_resid_external,
-                        ),
-                    ),
-                    (
-                        "dfbetas".into(),
-                        model_expansion::array2_to_dataframe_named(&result.dfbetas, coef_names),
-                    ),
-                    (
-                        "fit".into(),
-                        model_expansion::fit_dict(&[
-                            ("n_obs", Value::Int(result.n_obs as i64)),
-                            ("n_params", Value::Int(result.n_params as i64)),
-                            (
-                                "dfbetas_threshold",
-                                Value::Float(result.dfbetas_threshold()),
-                            ),
-                            ("dffits_threshold", Value::Float(result.dffits_threshold())),
-                            (
-                                "influential_dffits",
-                                model_expansion::int_series("influential_dffits", &influential),
-                            ),
-                        ]),
-                    ),
-                ];
-                Ok(model_expansion::model_result(
-                    result.to_string(),
-                    summary,
-                    "InfluenceResult",
-                    fields,
-                ))
-            }
-            _ => Err(HayashiError::Runtime(
-                "influence(): only supported for OLS/WLS models — use: influence(m_ols, df)".into(),
-            )),
-        }
+                ]),
+            ),
+        ];
+        Ok(model_expansion::model_result(
+            result.to_string(),
+            summary,
+            "InfluenceResult",
+            fields,
+        ))
     }
 }

@@ -88,6 +88,7 @@ mod helpers;
 pub mod model;
 pub mod model_view;
 pub mod models;
+pub mod ols_view;
 mod post_estimation_ts;
 pub mod value;
 mod visualization;
