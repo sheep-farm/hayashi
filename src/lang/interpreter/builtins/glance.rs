@@ -80,15 +80,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::GamResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("gcv".into(), scalar(r.gcv_score));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::SVarResult(r) => {
                             map.insert(

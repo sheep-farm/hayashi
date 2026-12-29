@@ -2005,15 +2005,12 @@ impl Interpreter {
                         "MiceResult" => {
                             "esttab() does not support MICE (multiple datasets) — estimate model in each dataset and use Rubin's rules"
                         }
+                        "GamResult" => {
+                            "esttab() does not support GAM (smooth terms do not have a standard β table) — use print()"
+                        }
                         _ => "esttab() does not support this model type",
                     };
                     return Err(HayashiError::Runtime(message.into()));
-                }
-                #[cfg(feature = "greeners-glm")]
-                Value::GamResult(_) => {
-                    return Err(HayashiError::Runtime(
-                    "esttab() does not support GAM (smooth terms do not have a standard β table) — use print()".into()
-                ));
                 }
                 #[cfg(feature = "greeners-timeseries")]
                 Value::SVarResult(_) => {

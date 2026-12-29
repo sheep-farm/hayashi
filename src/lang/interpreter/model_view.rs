@@ -264,8 +264,6 @@ impl Value {
         match self {
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => Some(model_view_from_garch(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::GamResult(r) => Some(model_view_from_gam(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::VarResult(r) => Some(model_view_from_var(r)),
             #[cfg(feature = "greeners-timeseries")]
@@ -310,11 +308,6 @@ impl Value {
             _ => None,
         }
     }
-}
-
-fn names_or_x(n: Option<&Vec<String>>, len: usize) -> Vec<String> {
-    n.cloned()
-        .unwrap_or_else(|| (0..len).map(|i| format!("x{i}")).collect())
 }
 
 /// Create a ModelView directly from ModelResult fields.
@@ -393,39 +386,6 @@ fn model_view_from_garch(r: &Arc<greeners::garch::GarchResult>) -> ModelView {
         fitted_values: None,
         x: None,
         extras,
-    }
-}
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_gam(r: &Arc<greeners::glmgam::GamResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_linear".into(), Value::Int(r.n_linear as i64));
-    fit.insert("n_smooth".into(), Value::Int(r.n_smooth as i64));
-    fit.insert("edf".into(), Value::Float(r.edf));
-    fit.insert("gcv_score".into(), Value::Float(r.gcv_score));
-    fit.insert("scale".into(), Value::Float(r.scale));
-
-    ModelView {
-        type_name: "GamResult".into(),
-        summary: format!(
-            "GAM(k={}, n={}), GCV={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.gcv_score
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
     }
 }
 #[cfg(feature = "greeners-timeseries")]

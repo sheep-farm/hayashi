@@ -9,5 +9,3 @@ mod regression;
 pub use regression::*;
 mod timeseries;
 pub use timeseries::*;
-mod misc;
-pub use misc::*;

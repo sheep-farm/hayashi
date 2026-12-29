@@ -193,6 +193,17 @@ and `intercept_only`. `glm` accepts `family` (gaussian, binomial, poisson,
 gamma, inverse_gaussian, negbin, tweedie), `link`, `alpha`, `power`, `terms`,
 `intercept` and the OLS covariance/cluster/Newey-West options.
 
+`greeners::gam` exposes generalized additive models (`GamResult`):
+
+```hayashi
+let g = greeners::gam(df, "y", ["x1"], smooth="s1", spline_df=8, degree=3)
+```
+
+`gam` accepts `smooth` (string or list of columns), `spline_df`, `degree`,
+`alpha`, `power`, `family`, `link`, `terms`, `intercept` and
+`intercept_only`. GCV, EDF, scale, iteration count and linear/smooth term
+counts travel in `fit`; convergence status travels in extras.
+
 `greeners::poisson` and `greeners::nbreg` (alias `negbin`) expose count models
 (`PoissonResult` / `NegBinResult`):
 
@@ -360,7 +371,7 @@ in-process go through the temporary `src/lang/greeners_bridge.rs` adapter;
 references in core code.
 
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
-`fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
+`fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`, `gam`,
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
 `betareg`, `glsar`, `tobit`, `heckman`, `mixed`, `be`, `pcse`, `xtgls`,
 `feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit`, `gmm`, `autoreg`, `ardl`, `ets`, `decompose`,
@@ -369,7 +380,7 @@ references in core code.
 `rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `rolling` and
 `recursive` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
-OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
+OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding
 hosts that use `Session::new()`/`Interpreter::new()` must register
 `GreenersPlugin` to make those builtins available. Post-estimation and

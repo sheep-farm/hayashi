@@ -108,6 +108,10 @@ impl Plugin for GreenersPlugin {
                 function: "glm",
             },
             PluginBuiltin {
+                name: "gam",
+                function: "gam",
+            },
+            PluginBuiltin {
                 name: "poisson",
                 function: "poisson",
             },
@@ -356,6 +360,7 @@ impl Plugin for GreenersPlugin {
             "xtpoisson" => handle_gee("xtpoisson", args, options),
             "xtgee" => handle_gee("xtgee", args, options),
             "glm" => handle_glm(args, options),
+            "gam" => handle_gam(args, options),
             "poisson" => handle_count("poisson", args, options),
             "nbreg" | "negbin" => handle_count("nbreg", args, options),
             "ologit" => handle_ordered("ologit", args, options),
@@ -5745,6 +5750,188 @@ fn handle_glm(
     model
         .extras
         .insert("working".into(), PluginValue::float_array(working.to_vec()));
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_gam(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "smooth",
+            "spline_df",
+            "degree",
+            "alpha",
+            "power",
+            "family",
+            "link",
+            "intercept",
+            "intercept_only",
+            "terms",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "gam: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("gam: y column must be a string"))?;
+    let (y, x_linear, linear_names) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "const",
+        "gam",
+    )?;
+    let smooth_names: Vec<String> = match options.get("smooth") {
+        None => Vec::new(),
+        Some(PluginValue::Text(name)) => vec![name.clone()],
+        Some(PluginValue::List(items)) => items
+            .iter()
+            .map(|item| {
+                item.as_str().map(str::to_string).ok_or_else(|| {
+                    PluginError::new("gam: smooth= must be string or list of strings")
+                })
+            })
+            .collect::<Result<_, _>>()?,
+        _ => {
+            return Err(PluginError::new(
+                "gam: smooth= must be string or list of strings",
+            ))
+        }
+    };
+    let spline_df = match options.get("spline_df") {
+        Some(PluginValue::Int(value)) if *value > 0 => *value as usize,
+        Some(PluginValue::Float(value)) if *value > 0.0 => *value as usize,
+        Some(PluginValue::Int(value)) => *value as usize,
+        Some(PluginValue::Float(value)) => *value as usize,
+        None => 10,
+        _ => return Err(PluginError::new("gam: spline_df must be an integer")),
+    };
+    let degree = match options.get("degree") {
+        Some(PluginValue::Int(value)) => *value as usize,
+        Some(PluginValue::Float(value)) => *value as usize,
+        None => 3,
+        _ => return Err(PluginError::new("gam: degree must be an integer")),
+    };
+    let alpha_option = match options.get("alpha") {
+        Some(PluginValue::Float(value)) => Some(*value),
+        Some(PluginValue::Int(value)) => Some(*value as f64),
+        None => None,
+        _ => return Err(PluginError::new("gam: alpha must be numeric")),
+    };
+    let spline_alpha = alpha_option.unwrap_or(0.1);
+    let power_val = match options.get("power") {
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        None => 1.5,
+        _ => return Err(PluginError::new("gam: power must be numeric")),
+    };
+    let family_alpha = alpha_option.unwrap_or(1.0);
+    let family = match option_string(options, "family")?.as_deref() {
+        None | Some("gaussian") | Some("normal") => Family::Gaussian,
+        Some("binomial") | Some("logistic") => Family::Binomial,
+        Some("poisson") => Family::Poisson,
+        Some("gamma") => Family::Gamma,
+        Some("inverse_gaussian") | Some("inversegaussian") => Family::InverseGaussian,
+        Some("negbin") | Some("negative_binomial") => Family::NegativeBinomial(family_alpha),
+        Some("tweedie") => Family::Tweedie(power_val),
+        Some(other) => {
+            return Err(PluginError::new(format!(
+                "gam: family='{other}' unknown — use: gaussian, binomial, poisson, gamma, negbin"
+            )))
+        }
+    };
+    let link = match option_string(options, "link")?.as_deref() {
+        None | Some("identity") => Link::Identity,
+        Some("log") => Link::Log,
+        Some("logit") => Link::Logit,
+        Some("probit") => Link::Probit,
+        Some("inverse") => Link::InversePower,
+        Some("cloglog") => Link::CLogLog,
+        Some(other) => {
+            return Err(PluginError::new(format!(
+                "gam: link='{other}' unknown — use: identity, log, logit, probit, inverse, cloglog"
+            )))
+        }
+    };
+    if smooth_names.is_empty() && x_linear.ncols() == 0 {
+        return Err(PluginError::new(
+            "gam: specify linear terms (formula) and/or smooth=",
+        ));
+    }
+    let n = y.len();
+    let q_total = spline_df * smooth_names.len();
+    let (x_smooth_ref, alpha_pen_used) = if smooth_names.is_empty() {
+        (Array2::<f64>::zeros((n, 1)), 0.0)
+    } else {
+        let mut x_smooth = Array2::<f64>::zeros((n, q_total));
+        for (k, sname) in smooth_names.iter().enumerate() {
+            let values = column_f64(table, sname)
+                .map_err(|error| PluginError::new(format!("gam spline ({sname}): {error}")))?;
+            let col = Array1::from(values);
+            let basis = greeners::BSplineBasis::generate(&col, spline_df, degree)
+                .map_err(|error| PluginError::new(format!("gam spline ({sname}): {error}")))?;
+            for i in 0..n {
+                for j in 0..spline_df {
+                    x_smooth[[i, k * spline_df + j]] = basis[[i, j]];
+                }
+            }
+        }
+        (x_smooth, spline_alpha)
+    };
+    let result = greeners::GLMGam::fit_with_names(
+        &y,
+        &x_linear,
+        &x_smooth_ref,
+        &family,
+        &link,
+        alpha_pen_used,
+        Some(linear_names.clone()),
+    )
+    .map_err(|error| PluginError::new(format!("gam: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "GAM(k={}, n={}), GCV={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.gcv_score
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| linear_names.clone());
+    let mut model = PluginModel::new("GamResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_linear".into(), result.n_linear as f64);
+    model.fit.insert("n_smooth".into(), result.n_smooth as f64);
+    model.fit.insert("edf".into(), result.edf);
+    model.fit.insert("gcv_score".into(), result.gcv_score);
+    model.fit.insert("gcv".into(), result.gcv_score);
+    model.fit.insert("scale".into(), result.scale);
+    model.fit.insert("n_iter".into(), result.n_iter as f64);
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
     Ok(PluginValue::Model(model))
 }
 

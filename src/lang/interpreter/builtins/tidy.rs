@@ -412,16 +412,6 @@ impl Interpreter {
                             let pv = ndarray::Array1::<f64>::zeros(n_total);
                             map = self.build_tidy_simple(names, &params, &ses, &tv, &pv);
                         }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::GamResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.z_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::SVarResult(r) => {
                             let mut matrix = Vec::new();

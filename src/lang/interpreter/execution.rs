@@ -722,11 +722,6 @@ impl Interpreter {
             }
             (Value::Model(m), k) => m.predict(k, None),
 
-            #[cfg(feature = "greeners-glm")]
-            (Value::GamResult(_), _) => Self::unsupported_predict(
-                "gam",
-                "fitted values are not stored — use gam() with df=dataset and compute Xβ̂ manually",
-            ),
             #[cfg(feature = "greeners-timeseries")]
             (Value::SVarResult(_), _) => Self::unsupported_predict(
                 "svar",

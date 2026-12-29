@@ -2879,167 +2879,47 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_linear) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let linear_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let n = y_vec.len();
-
-        let (smooth_names, spline_df, degree, alpha_pen) =
-            self.parse_gam_options(opt_map, &x_linear)?;
-        let (x_smooth_ref, alpha_pen_used) =
-            self.build_gam_smooth_basis(&df, &smooth_names, n, spline_df, degree, alpha_pen)?;
-        let (family, link) = self.parse_gam_family_link(opt_map)?;
-
-        let result = greeners::GLMGam::fit_with_names(
-            &y_vec,
-            &x_linear,
-            &x_smooth_ref,
-            &family,
-            &link,
-            alpha_pen_used,
-            Some(linear_names),
-        )
-        .map_err(|e| self.rt_err(format!("gam: {e}")))?;
-        Ok(Value::GamResult(Arc::new(result)))
-    }
-
-    fn parse_gam_options(
-        &self,
-        opt_map: &HashMap<String, Value>,
-        x_linear: &ndarray::Array2<f64>,
-    ) -> Result<(Vec<String>, usize, usize, f64)> {
-        let smooth_names: Vec<String> = match opt_map.get("smooth") {
-            Some(Value::Str(s)) => vec![s.clone()],
-            Some(Value::List(lst)) => lst
-                .iter()
-                .map(|v| match v {
-                    Value::Str(s) => Ok(s.clone()),
-                    _ => Err(HayashiError::Type(
-                        "smooth= must be string ou lista de strings".into(),
-                    )),
-                })
-                .collect::<Result<_>>()?,
-            None => vec![],
-            _ => {
-                return Err(HayashiError::Type(
-                    "smooth= must be string ou lista de strings".into(),
-                ))
-            }
-        };
-
-        if smooth_names.is_empty() && x_linear.ncols() == 0 {
-            return Err(HayashiError::Runtime(
-                "gam: specify linear terms (formula) and/or smooth=".into(),
-            ));
-        }
-
-        let spline_df = match opt_map.get("spline_df") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 10,
-        };
-        let degree = match opt_map.get("degree") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 3,
-        };
-        let alpha_pen = match opt_map.get("alpha") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 0.1,
-        };
-
-        Ok((smooth_names, spline_df, degree, alpha_pen))
-    }
-
-    fn build_gam_smooth_basis(
-        &self,
-        df: &hay_data::DataFrame,
-        smooth_names: &[String],
-        n: usize,
-        spline_df: usize,
-        degree: usize,
-        alpha_pen: f64,
-    ) -> Result<(ndarray::Array2<f64>, f64)> {
-        let q_per = spline_df;
-        let q_total = q_per * smooth_names.len().max(1);
-        let mut x_smooth = ndarray::Array2::<f64>::zeros((n, q_total));
-        for (k, sname) in smooth_names.iter().enumerate() {
-            let col = ndarray::Array1::from(get_col_f64(df, sname)?);
-            let basis = greeners::BSplineBasis::generate(&col, q_per, degree)
-                .map_err(|e| self.rt_err(format!("gam spline ({sname}): {e}")))?;
-            for i in 0..n {
-                for j in 0..q_per {
-                    x_smooth[[i, k * q_per + j]] = basis[[i, j]];
-                }
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        for key in [
+            "smooth",
+            "spline_df",
+            "degree",
+            "alpha",
+            "power",
+            "family",
+            "link",
+        ] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-        let x_smooth_ref = if smooth_names.is_empty() {
-            ndarray::Array2::<f64>::zeros((n, 1))
-        } else {
-            x_smooth
-        };
-        let alpha_pen_used = if smooth_names.is_empty() {
-            0.0
-        } else {
-            alpha_pen
-        };
-        Ok((x_smooth_ref, alpha_pen_used))
-    }
-
-    #[cfg(feature = "greeners-glm")]
-    fn parse_gam_family_link(
-        &self,
-        opt_map: &HashMap<String, Value>,
-    ) -> Result<(greeners::Family, greeners::Link)> {
-        let alpha_val = match opt_map.get("alpha") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 1.0,
-        };
-        let power_val = match opt_map.get("power") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 1.5,
-        };
-        let family = match opt_map.get("family") {
-            Some(Value::Str(s)) => match s.as_str() {
-                "gaussian" | "normal" => greeners::Family::Gaussian,
-                "binomial" | "logistic" => greeners::Family::Binomial,
-                "poisson" => greeners::Family::Poisson,
-                "gamma" => greeners::Family::Gamma,
-                "inverse_gaussian" => greeners::Family::InverseGaussian,
-                "negbin" => greeners::Family::NegativeBinomial(alpha_val),
-                "tweedie" => greeners::Family::Tweedie(power_val),
-                other => {
-                    return Err(HayashiError::Runtime(format!(
-                "gam: family='{other}' unknown — use: gaussian, binomial, poisson, gamma, negbin"
-            )))
-                }
-            },
-            _ => greeners::Family::Gaussian,
-        };
-        let link = match opt_map.get("link") {
-            Some(Value::Str(s)) => match s.as_str() {
-                "identity" => greeners::Link::Identity,
-                "log" => greeners::Link::Log,
-                "logit" => greeners::Link::Logit,
-                "probit" => greeners::Link::Probit,
-                "inverse" => greeners::Link::InversePower,
-                "cloglog" => greeners::Link::CLogLog,
-                other => {
-                    return Err(HayashiError::Runtime(format!(
-                "gam: link='{other}' unknown — use: identity, log, logit, probit, inverse, cloglog"
-            )))
-                }
-            },
-            _ => greeners::Link::Identity,
-        };
-        Ok((family, link))
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("gam", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "gam: no plugin registered for builtin 'gam' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-imputation")]

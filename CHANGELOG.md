@@ -228,6 +228,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::RecursiveLSResult`; coefficient histories, R² history and CUSUM
   series travel in extras, rolling keeps its long tidy layout, and prediction
   exposes rolling/recursive residuals and CUSUM/CUSUM-squares.
+- **GAM plugin:** `gam` now runs through `GreenersPlugin`. Removed
+  `Value::GamResult`; smooth basis construction, family/link handling and fit
+  statistics live in the plugin, GCV/EDF fit stats stay available through the
+  generic model path, and convergence status travels in extras.
 
 ### Changed
 

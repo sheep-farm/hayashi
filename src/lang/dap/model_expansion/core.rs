@@ -77,8 +77,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::VecmResult(r) => vecm_children(r),
         #[cfg(feature = "greeners-timeseries")]
         Value::SVarResult(r) => svar_children(r),
-        #[cfg(feature = "greeners-glm")]
-        Value::GamResult(r) => gam_children(r),
         Value::DiagResult(r) => diag_children(r),
         Value::ModelResult { fields, .. } => {
             fields.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
@@ -179,14 +177,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.var_result.n_vars, r.var_result.lags, r.identification
             ),
             "SVarResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::GamResult(r) => (
-            format!(
-                "GAM(n={}, linear={}, smooth={}), GCV={:.4}",
-                r.n_obs, r.n_linear, r.n_smooth, r.gcv_score
-            ),
-            "GamResult",
         ),
         Value::DiagResult(r) => (
             format!("Diagnostic({} fields)", r.fields.len()),

@@ -850,3 +850,26 @@ predict df rcs = rec, "cusum_sq"
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_gam_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "Y": [2.1, 3.2, 2.9, 4.1, 3.8, 5.2, 4.9, 6.1, 5.8, 7.2, 6.9, 8.1],
+  "X": [1.0, 2.0, 1.0, 3.0, 2.0, 4.0, 3.0, 5.0, 4.0, 6.0, 5.0, 7.0],
+  "S": [1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0, 6.0, 6.0]
+})
+let g = gam(Y ~ X, df, smooth="S", spline_df=4, degree=2, alpha=0.1)
+assert(glance(g)["n_obs"][0] == 12, "gam n")
+assert(glance(g)["n_linear"][0] == 2, "gam linear terms")
+assert(glance(g)["n_smooth"][0] == 4, "gam smooth basis")
+assert(glance(g)["gcv"][0] > 0.0, "gam gcv")
+assert(nrow(tidy(g)) > 0, "gam tidy rows")
+let dg = greeners::gam(df, "Y", ["X"], smooth="S", spline_df=4, degree=2, alpha=0.1)
+assert(abs(glance(dg)["gcv_score"][0] - glance(g)["gcv_score"][0]) < 1e-8, "direct gam matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
