@@ -198,26 +198,6 @@ impl Interpreter {
                                 &r.p_values,
                             );
                         }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::RlmResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::BetaResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.z_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::ArimaResult(r) => {
                             // ARIMA has ar_params, ma_params, intercept — concatenate
@@ -386,16 +366,6 @@ impl Interpreter {
                         }
                         #[cfg(feature = "greeners-panel")]
                         Value::PanelGlsResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::GlsarResult(r) => {
                             map = self.build_tidy_simple(
                                 r.variable_names.clone().unwrap_or_default(),
                                 &r.params,

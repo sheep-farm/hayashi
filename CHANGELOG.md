@@ -158,6 +158,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   by plugin-backed estimators) now implements `to_json()`, exposing model type,
   terms, coefficients, standard errors, test statistics, p-values, `n`, fit
   statistics and a `stats` map for plugin arguments and JSON inspection.
+- **Robust, beta and GLS-AR plugins:** `rlm`, `betareg` and `glsar` plus their
+  `greeners::` namespace forms now run through `GreenersPlugin`. Removed
+  `Value::RlmResult`, `Value::BetaResult` and `Value::GlsarResult`; model
+  views, tidy/glance, DAP, esttab labels and prediction use generic models,
+  with beta link metadata and GLSAR residuals carried through the model view.
 
 ### Changed
 

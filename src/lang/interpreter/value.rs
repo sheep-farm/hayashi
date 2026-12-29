@@ -253,14 +253,8 @@ pub enum Value {
     KMResult(Arc<greeners::survival::KMResult>),
     #[cfg(feature = "greeners-survival")]
     CoxResult(Arc<greeners::survival::CoxResult>),
-    #[cfg(feature = "greeners-ols")]
-    RlmResult(Arc<greeners::rlm::RlmResult>),
     #[cfg(feature = "greeners-bayesian")]
     MixedResult(Arc<greeners::mixed::MixedResult>),
-    #[cfg(feature = "greeners-glm")]
-    BetaResult(Arc<greeners::beta_model::BetaResult>),
-    #[cfg(feature = "greeners-ols")]
-    GlsarResult(Arc<greeners::glsar::GlsarResult>),
 
     #[cfg(feature = "greeners-ols")]
     RollingResult(Arc<greeners::rolling::RollingResult>),
@@ -647,14 +641,8 @@ impl std::fmt::Display for Value {
             Value::KMResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-survival")]
             Value::CoxResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::RlmResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-bayesian")]
             Value::MixedResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::BetaResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::GlsarResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]
             Value::RollingResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]

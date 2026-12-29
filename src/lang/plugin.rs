@@ -439,35 +439,7 @@ pub fn value_to_json(
             map.insert("n".into(), serde_json::json!(r.n_obs));
             serde_json::Value::Object(map)
         }
-        #[cfg(feature = "greeners-ols")]
-        #[cfg(feature = "greeners-ols")]
-        Value::RlmResult(r) => {
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("rlm"));
-            map.insert(
-                "variable".into(),
-                serde_json::json!(r.variable_names.clone().unwrap_or_default()),
-            );
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("t".into(), serde_json::json!(r.t_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            serde_json::Value::Object(map)
-        }
         #[cfg(feature = "greeners-glm")]
-        Value::BetaResult(r) => {
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("beta"));
-            map.insert(
-                "variable".into(),
-                serde_json::json!(r.variable_names.clone().unwrap_or_default()),
-            );
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("z".into(), serde_json::json!(r.z_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            serde_json::Value::Object(map)
-        }
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => {
             let mut all_params = r.ar_params.to_vec();

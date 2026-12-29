@@ -265,10 +265,6 @@ impl Value {
             #[cfg(feature = "greeners-ols")]
             Value::TobitResult(r) => Some(model_view_from_tobit(r)),
             #[cfg(feature = "greeners-ols")]
-            Value::RlmResult(r) => Some(model_view_from_rlm(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::BetaResult(r) => Some(model_view_from_beta(r)),
-            #[cfg(feature = "greeners-ols")]
             Value::GmmResult(r) => Some(model_view_from_gmm(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => Some(model_view_from_garch(r)),
@@ -276,8 +272,6 @@ impl Value {
             Value::AutoRegResult(r) => Some(model_view_from_autoreg(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::ArdlResult(r) => Some(model_view_from_ardl(r)),
-            #[cfg(feature = "greeners-ols")]
-            Value::GlsarResult(r) => Some(model_view_from_glsar(r)),
             #[cfg(feature = "greeners-survival")]
             Value::CoxResult(r) => Some(model_view_from_cox(r)),
             #[cfg(feature = "greeners-bayesian")]
@@ -436,64 +430,6 @@ fn model_view_from_tobit(r: &Arc<greeners::tobit::TobitResult>) -> ModelView {
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-ols")]
 #[cfg(feature = "greeners-ols")]
-fn model_view_from_rlm(r: &Arc<greeners::rlm::RlmResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("scale".into(), Value::Float(r.scale));
-    fit.insert("n_iter".into(), Value::Int(r.n_iter as i64));
-
-    ModelView {
-        type_name: "RlmResult".into(),
-        summary: format!("Robust Linear Model(k={}, n={})", r.params.len(), r.n_obs),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: Some(r.conf_lower.clone()),
-        conf_upper: Some(r.conf_upper.clone()),
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_beta(r: &Arc<greeners::beta_model::BetaResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("pseudo_r2".into(), Value::Float(r.pseudo_r2));
-    fit.insert("precision_param".into(), Value::Float(r.precision_param));
-
-    ModelView {
-        type_name: "BetaResult".into(),
-        summary: format!(
-            "Beta Regression(k={}, n={}), pseudo-R2={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.pseudo_r2
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
 fn model_view_from_gmm(r: &Arc<greeners::gmm::GmmResult>) -> ModelView {
     let mut fit = HashMap::new();
     fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
@@ -620,40 +556,6 @@ fn model_view_from_ardl(r: &Arc<greeners::autoreg::ARDLResult>) -> ModelView {
         fit,
         residuals: Some(r.residuals.clone()),
         fitted_values: Some(r.fitted_values.clone()),
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
-fn model_view_from_glsar(r: &Arc<greeners::glsar::GlsarResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("df_resid".into(), Value::Int(r.df_resid as i64));
-    fit.insert("r2".into(), Value::Float(r.r_squared));
-    fit.insert(
-        "rho".into(),
-        Value::List(Arc::new(r.rho.iter().map(|&v| Value::Float(v)).collect())),
-    );
-
-    ModelView {
-        type_name: "GlsarResult".into(),
-        summary: format!(
-            "GLS-AR(rho_len={}, n={}), R2={:.4}",
-            r.rho.len(),
-            r.n_obs,
-            r.r_squared
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
         x: None,
         extras: HashMap::new(),
     }

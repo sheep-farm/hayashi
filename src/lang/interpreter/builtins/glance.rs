@@ -161,15 +161,6 @@ impl Interpreter {
                             map.insert("sigma".into(), scalar(r.sigma));
                         }
                         #[cfg(feature = "greeners-ols")]
-                        Value::GlsarResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-ols")]
                         Value::RecursiveLSResult(r) => {
                             map.insert(
                                 "n".into(),
@@ -281,32 +272,6 @@ impl Interpreter {
                             map.insert(
                                 "n".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::BetaResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert("pseudo_r2".into(), scalar(r.pseudo_r2));
-                            map.insert("precision".into(), scalar(r.precision_param));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-ols")]
-                        Value::RlmResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("scale".into(), scalar(r.scale));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "converged".into(),
-                                Value::List(Arc::new(vec![Value::Bool(r.converged)])),
                             );
                         }
                         #[cfg(feature = "greeners-panel")]

@@ -222,6 +222,13 @@ expose zero-inflated count models (`ZeroInflatedResult`) with `count_*` and
 `inflate_*` coefficients, optional `inflate=[...]`, and prediction kinds
 `count`/`mu`/`fitted`/`pr0`.
 
+`greeners::rlm` (`rlm`), `greeners::betareg` (`betareg`) and
+`greeners::glsar` (`glsar`) expose robust linear (`RlmResult`), beta
+regression (`BetaResult`) and GLS-AR (`GlsarResult`) models. RLM accepts
+`norm` and covariance/cluster/Newey-West options; beta regression accepts
+`link` (`logit`, `probit`, `cloglog`) and prediction kinds `pr`/`mu`/`fitted`;
+GLSAR accepts `ar`/`lags` and `iter`.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -273,7 +280,8 @@ Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
-`poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip` and `zinb` in this way, so registering it makes the corresponding
+`poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
+`betareg` and `glsar` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

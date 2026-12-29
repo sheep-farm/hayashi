@@ -77,34 +77,7 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             fitted_values: None,
             x: None,
         }),
-        #[cfg(feature = "greeners-ols")]
-        Value::RlmResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: Some(&r.conf_lower),
-            conf_upper: Some(&r.conf_upper),
-            fit: rlm_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-glm")]
-        Value::BetaResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.z_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: beta_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-ols")]
         Value::GmmResult(r) => regression_children(RegressionCtx {
             names: (0..r.params.len()).map(|i| format!("x{i}")).collect(),
@@ -191,20 +164,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         }),
         #[cfg(feature = "greeners-bayesian")]
         Value::MixedResult(r) => mixed_children(r),
-        #[cfg(feature = "greeners-ols")]
-        Value::GlsarResult(r) => regression_children(RegressionCtx {
-            names: (0..r.params.len()).map(|i| format!("x{i}")).collect(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: glsar_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => arima_children(r),
         #[cfg(feature = "greeners-timeseries")]
@@ -353,26 +312,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             "TobitResult",
         ),
         #[cfg(feature = "greeners-ols")]
-        Value::RlmResult(r) => (
-            format!(
-                "RLM(k={}, n={}), scale={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.scale
-            ),
-            "RlmResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::BetaResult(r) => (
-            format!(
-                "Beta(k={}, n={}), phi={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.precision_param
-            ),
-            "BetaResult",
-        ),
-        #[cfg(feature = "greeners-ols")]
         Value::GmmResult(r) => (
             format!(
                 "GMM(k={}, n={}), J={:.4}",
@@ -442,16 +381,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.log_likelihood
             ),
             "MixedResult",
-        ),
-        #[cfg(feature = "greeners-ols")]
-        Value::GlsarResult(r) => (
-            format!(
-                "GLSAR(k={}, n={}), R2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.r_squared
-            ),
-            "GlsarResult",
         ),
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => (

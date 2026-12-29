@@ -41,27 +41,6 @@ pub fn tobit_fit_dict(r: &greeners::tobit::TobitResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-glm")]
-pub fn rlm_fit_dict(r: &greeners::rlm::RlmResult) -> Value {
-    fit_dict(&[
-        ("scale", Value::Float(r.scale)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("iterations", Value::Int(r.n_iter as i64)),
-        ("converged", Value::Bool(r.converged)),
-    ])
-}
-#[cfg(feature = "greeners-glm")]
-pub fn beta_fit_dict(r: &greeners::beta_model::BetaResult) -> Value {
-    fit_dict(&[
-        ("precision_param", Value::Float(r.precision_param)),
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("pseudo_r2", Value::Float(r.pseudo_r2)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("iterations", Value::Int(r.n_iter as i64)),
-        ("converged", Value::Bool(r.converged)),
-    ])
-}
 #[cfg(feature = "greeners-ols")]
 pub fn gmm_fit_dict(r: &greeners::gmm::GmmResult) -> Value {
     fit_dict(&[
@@ -185,14 +164,6 @@ pub fn mixed_fit_dict(r: &greeners::mixed::MixedResult) -> Value {
         ("var_resid", Value::Float(r.var_resid)),
         ("iterations", Value::Int(r.n_iter as i64)),
         ("converged", Value::Bool(r.converged)),
-    ])
-}
-#[cfg(feature = "greeners-ols")]
-pub fn glsar_fit_dict(r: &greeners::glsar::GlsarResult) -> Value {
-    fit_dict(&[
-        ("r2", Value::Float(r.r_squared)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
     ])
 }
 #[cfg(feature = "greeners-glm")]

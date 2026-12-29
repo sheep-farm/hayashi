@@ -633,7 +633,7 @@ impl Interpreter {
         model_val: &Value,
         kind: &str,
         df: &DataFrame,
-        varname: &str,
+        _varname: &str,
     ) -> Result<Vec<f64>> {
         // Canonical linear predictor: any ModelView whose variable names map
         // directly to DataFrame columns can produce xb/fitted/residuals without
@@ -668,6 +668,9 @@ impl Interpreter {
             (Value::Model(m), k) if m.type_name() == "ZeroInflatedResult" => {
                 Self::predict_zero_inflated_generic(&m.to_model_view(), k, df)
             }
+            (Value::Model(m), k) if m.type_name() == "BetaResult" => {
+                Self::predict_beta_generic(&m.to_model_view(), k, df)
+            }
             (Value::Model(m), k) => m.predict(k, None),
             #[cfg(feature = "greeners-ols")]
             (Value::TobitResult(r), k) => self.predict_tobit_vals(r, k, df),
@@ -675,12 +678,6 @@ impl Interpreter {
             (Value::HeckmanResult(r), k) => self.predict_heckman_vals(r, k, df),
             #[cfg(feature = "greeners-survival")]
             (Value::CoxResult(r), k) => self.predict_cox_vals(r, k, df),
-            #[cfg(feature = "greeners-ols")]
-            (Value::RlmResult(r), k) => self.predict_rlm_vals(r, k, df),
-            #[cfg(feature = "greeners-glm")]
-            (Value::BetaResult(r), k) => self.predict_beta_vals(r, k, df),
-            #[cfg(feature = "greeners-ols")]
-            (Value::GlsarResult(r), k) => self.predict_glsar_vals(r, k, df, varname),
             #[cfg(feature = "greeners-bayesian")]
             (Value::MixedResult(r), k) => self.predict_mixedlm_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
@@ -890,67 +887,7 @@ impl Interpreter {
             ))),
         }
     }
-
     #[cfg(feature = "greeners-ols")]
-    fn predict_rlm_vals(
-        &self,
-        r: &greeners::rlm::RlmResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict RLM: kind '{k}' unknown — use: xb"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-glm")]
-    fn predict_beta_vals(
-        &self,
-        r: &greeners::beta_model::BetaResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        let names = r.variable_names.as_deref();
-        match kind {
-            "pr" | "mu" | "fitted" => {
-                let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
-                Ok(r.predict(&x, &greeners::BetaLink::Logit).to_vec())
-            }
-            "xb" => Self::linear_xb(df, names, &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict BetaReg: kind '{k}' unknown — use: pr, xb"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-ols")]
-    fn predict_glsar_vals(
-        &self,
-        r: &greeners::glsar::GlsarResult,
-        kind: &str,
-        df: &DataFrame,
-        varname: &str,
-    ) -> Result<Vec<f64>> {
-        let names = r.variable_names.as_deref();
-        match kind {
-            "xb" | "fitted" => {
-                let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
-                Ok(r.fitted_values(&x).to_vec())
-            }
-            "residuals" | "resid" | "e" => {
-                let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
-                let y = get_col_f64(df, varname)?;
-                Ok(r.residuals(&y, &x).to_vec())
-            }
-            k => Err(HayashiError::Runtime(format!(
-                "predict GLSAR: kind '{k}' unknown — use: xb, residuals"
-            ))),
-        }
-    }
-
     #[cfg(feature = "greeners-bayesian")]
     fn predict_mixedlm_vals(
         &self,
@@ -962,6 +899,35 @@ impl Interpreter {
             "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.fixed_effects),
             k => Err(HayashiError::Runtime(format!(
                 "predict MixedLM: kind '{k}' unknown — use: xb"
+            ))),
+        }
+    }
+
+    fn predict_beta_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+        df: &DataFrame,
+    ) -> Result<Vec<f64>> {
+        let x = build_x_from_varnames(df, &view.variable_names)?;
+        match kind {
+            "pr" | "mu" | "fitted" => {
+                let eta = x.dot(&view.params);
+                let link = match view.extras.get("link") {
+                    Some(Value::Str(name)) => name.as_str(),
+                    _ => "logit",
+                };
+                Ok(eta
+                    .iter()
+                    .map(|&value| match link {
+                        "probit" => norm_cdf(value),
+                        "cloglog" => 1.0 - (-value.exp()).exp(),
+                        _ => 1.0 / (1.0 + (-value).exp()),
+                    })
+                    .collect())
+            }
+            "xb" => Ok(x.dot(&view.params).to_vec()),
+            k => Err(HayashiError::Runtime(format!(
+                "predict BetaReg: kind '{k}' unknown — use: pr, xb"
             ))),
         }
     }

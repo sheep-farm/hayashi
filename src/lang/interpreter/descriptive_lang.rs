@@ -118,6 +118,12 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
             Some(Value::Str(kind)) if kind == "probit" => "Probit".to_string(),
             _ => "Binary".to_string(),
         }
+    } else if mv.type_name == "RlmResult" {
+        "RLM".to_string()
+    } else if mv.type_name == "BetaResult" {
+        "BetaReg".to_string()
+    } else if mv.type_name == "GlsarResult" {
+        "GLSAR".to_string()
     } else if mv.type_name == "OlsResult" {
         let suffix = match mv.extras.get("cov_type") {
             Some(Value::Str(cov)) => match cov.as_str() {
@@ -2061,28 +2067,6 @@ impl Interpreter {
                         r.n_obs,
                     ));
                 }
-                #[cfg(feature = "greeners-ols")]
-                Value::RlmResult(r) => {
-                    models.push(esttab_extract_std(
-                        "RLM",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-glm")]
-                Value::BetaResult(r) => {
-                    models.push(esttab_extract_std(
-                        "BetaReg",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
                 Value::LowessResult(_) => {
                     return Err(HayashiError::Runtime(
                         "esttab() does not support lowess — use predict to extract smoothed values"
@@ -2105,17 +2089,6 @@ impl Interpreter {
                     return Err(HayashiError::Runtime(
                     "esttab() does not support Markov Switching — use print() to see regime parameters".into()
                 ));
-                }
-                #[cfg(feature = "greeners-ols")]
-                Value::GlsarResult(r) => {
-                    models.push(esttab_extract_std(
-                        "GLSAR",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
                 }
                 #[cfg(feature = "greeners-bayesian")]
                 Value::MixedResult(r) => {

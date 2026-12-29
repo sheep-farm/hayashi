@@ -6,9 +6,9 @@
 
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
 use greeners::{
-    CorrStructure, CovarianceType, DataFrame, Family, FixedEffects, Formula, Link, Logit, MNLogit,
-    NegBin, OrderedLogit, OrderedProbit, Poisson, Probit, RandomEffects, GEE, GLM, IV, OLS, ZINB,
-    ZIP,
+    BetaLink, BetaModel, CorrStructure, CovarianceType, DataFrame, Family, FixedEffects, Formula,
+    Link, Logit, MNLogit, NegBin, OrderedLogit, OrderedProbit, Poisson, Probit, RandomEffects,
+    RobustNorm, GEE, GLM, GLSAR, IV, OLS, RLM, ZINB, ZIP,
 };
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
@@ -133,6 +133,18 @@ impl Plugin for GreenersPlugin {
                 name: "zinb",
                 function: "zinb",
             },
+            PluginBuiltin {
+                name: "rlm",
+                function: "rlm",
+            },
+            PluginBuiltin {
+                name: "betareg",
+                function: "betareg",
+            },
+            PluginBuiltin {
+                name: "glsar",
+                function: "glsar",
+            },
         ]
     }
 
@@ -169,6 +181,9 @@ impl Plugin for GreenersPlugin {
             "mlogit" => handle_mnlogit(args, options),
             "zip" => handle_zero_inflated("zip", args, options),
             "zinb" => handle_zero_inflated("zinb", args, options),
+            "rlm" => handle_rlm(args, options),
+            "betareg" => handle_betareg(args, options),
+            "glsar" => handle_glsar(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -1114,6 +1129,321 @@ fn handle_zero_inflated(
         "inflate_coefficients".into(),
         PluginValue::Table(inflate_table),
     );
+    Ok(PluginValue::Model(model))
+}
+
+fn table_cov_type(
+    table: &PluginTable,
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<CovarianceType, PluginError> {
+    let cov_option = options.get("cov").or_else(|| options.get("cov_type"));
+    let cluster_option = option_string(options, "cluster")?;
+    let cluster2_option = option_string(options, "cluster2")?;
+    if cluster2_option.is_some() && cluster_option.is_none() {
+        return Err(PluginError::new("cluster2 requires cluster"));
+    }
+    if let Some(cluster) = cluster_option {
+        let ids = cluster_ids(table, &cluster)?;
+        return Ok(if let Some(cluster2) = cluster2_option {
+            CovarianceType::ClusteredTwoWay(ids, cluster_ids(table, &cluster2)?)
+        } else {
+            CovarianceType::Clustered(ids)
+        });
+    }
+    if let Some(nw_value) = options.get("nw").or_else(|| options.get("nw_lags")) {
+        return Ok(CovarianceType::NeweyWest(parse_nw_lags(
+            nw_value,
+            table.num_rows(),
+        )?));
+    }
+    parse_cov_type(cov_option)
+}
+
+fn handle_rlm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "norm",
+            "cov",
+            "cov_type",
+            "cluster",
+            "cluster2",
+            "nw",
+            "nw_lags",
+            "intercept",
+            "terms",
+            "intercept_only",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "rlm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("rlm: y column must be a string"))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "rlm",
+    )?;
+    let norm_name = option_string(options, "norm")?.unwrap_or_else(|| "huber".to_string());
+    let norm = match norm_name.as_str() {
+        "huber" => RobustNorm::Huber(1.345),
+        "tukey" | "bisquare" => RobustNorm::Tukey(4.685),
+        "andrews" | "wave" => RobustNorm::AndrewWave(std::f64::consts::PI),
+        "hampel" => RobustNorm::Hampel(2.0, 4.0, 8.0),
+        "ols" | "leastsq" => RobustNorm::LeastSquares,
+        other => {
+            return Err(PluginError::new(format!(
+                "norm='{other}' unknown — use: huber, tukey, andrews, hampel, ols"
+            )))
+        }
+    };
+    let cov_type = table_cov_type(table, options)?;
+    let result = RLM::fit_with_names(&y, &x, &norm, cov_type, Some(display_terms.clone()))
+        .map_err(|error| PluginError::new(format!("rlm failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Robust Linear Model(k={}, n={})",
+        result.params.len(),
+        result.n_obs
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x.ncols() {
+        terms.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let fitted = result.fitted_values(&x);
+    let mut model = PluginModel::new("RlmResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.conf_lower = Some(result.conf_lower.to_vec());
+    model.conf_upper = Some(result.conf_upper.to_vec());
+    model.fitted_values = Some(fitted.to_vec());
+    model.residuals = Some(y.iter().zip(fitted.iter()).map(|(a, b)| a - b).collect());
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("scale".into(), result.scale);
+    model.fit.insert("iterations".into(), result.n_iter as f64);
+    model
+        .fit
+        .insert("converged".into(), if result.converged { 1.0 } else { 0.0 });
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
+    model
+        .extras
+        .insert("converged_flag".into(), PluginValue::Bool(result.converged));
+    model
+        .extras
+        .insert("norm".into(), PluginValue::Text(norm_name));
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_betareg(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["link", "intercept", "terms", "intercept_only"])?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "betareg: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("betareg: y column must be a string"))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "betareg",
+    )?;
+    let link_name = option_string(options, "link")?.unwrap_or_else(|| "logit".to_string());
+    let (link, link_label) = match link_name.as_str() {
+        "logit" => (BetaLink::Logit, "logit"),
+        "probit" => (BetaLink::Probit, "probit"),
+        "cloglog" => (BetaLink::CLogLog, "cloglog"),
+        other => {
+            return Err(PluginError::new(format!(
+                "betareg: link='{other}' unknown — use: logit, probit, cloglog"
+            )))
+        }
+    };
+    let result = BetaModel::fit_with_names(&y, &x, &link, Some(display_terms.clone()))
+        .map_err(|error| PluginError::new(format!("betareg failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Beta Regression(k={}, n={}), pseudo-R2={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.pseudo_r2
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x.ncols() {
+        terms.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let fitted = result.predict(&x, &link);
+    let mut model = PluginModel::new("BetaResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.fitted_values = Some(fitted.to_vec());
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("pseudo_r2".into(), result.pseudo_r2);
+    model.fit.insert("precision".into(), result.precision_param);
+    model
+        .fit
+        .insert("precision_param".into(), result.precision_param);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("iterations".into(), result.n_iter as f64);
+    model
+        .fit
+        .insert("converged".into(), if result.converged { 1.0 } else { 0.0 });
+    model
+        .extras
+        .insert("link".into(), PluginValue::Text(link_label.to_string()));
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_glsar(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &["ar", "lags", "iter", "intercept", "terms", "intercept_only"],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "glsar: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("glsar: y column must be a string"))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "glsar",
+    )?;
+    let ar_order = match options.get("ar").or_else(|| options.get("lags")) {
+        Some(PluginValue::Int(value)) if *value >= 0 => *value as usize,
+        Some(PluginValue::Float(value)) if *value >= 0.0 => *value as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new("glsar: ar must be a non-negative integer")),
+    };
+    let max_iter = match options.get("iter") {
+        Some(PluginValue::Int(value)) if *value > 0 => *value as usize,
+        Some(PluginValue::Float(value)) if *value > 0.0 => *value as usize,
+        Some(PluginValue::Nil) | None => 50,
+        Some(_) => return Err(PluginError::new("glsar: iter must be a positive integer")),
+    };
+    let result = GLSAR::fit_with_names(&y, &x, ar_order, max_iter, Some(display_terms.clone()))
+        .map_err(|error| PluginError::new(format!("glsar failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "GLS-AR(rho_len={}, n={}), R2={:.4}",
+        result.rho.len(),
+        result.n_obs,
+        result.r_squared
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x.ncols() {
+        terms.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let fitted = result.fitted_values(&x);
+    let mut model = PluginModel::new("GlsarResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.fitted_values = Some(fitted.to_vec());
+    model.residuals = Some(result.residuals(&y, &x).to_vec());
+    model.fit.insert("r2".into(), result.r_squared);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("df_resid".into(), result.df_resid as f64);
+    model.fit.insert("iterations".into(), result.n_iter as f64);
+    model
+        .fit
+        .insert("converged".into(), if result.converged { 1.0 } else { 0.0 });
+    model
+        .extras
+        .insert("rho".into(), PluginValue::float_array(result.rho.to_vec()));
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
     Ok(PluginValue::Model(model))
 }
 

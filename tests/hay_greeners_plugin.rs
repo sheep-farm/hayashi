@@ -384,3 +384,41 @@ predict zi ncnt = mn, "count"
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_rlm_betareg_and_glsar_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let lin = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+  "y": [2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1]
+})
+let mr = rlm(y ~ x, lin)
+assert(nrow(tidy(mr)) == 2, "rlm tidy rows")
+assert(abs(coef(mr, "x") - 2.0) < 0.05, "rlm slope")
+let dr = greeners::rlm(lin, "y", ["x"], norm="huber", cov="HC1")
+assert(abs(coef(dr, "x") - coef(mr, "x")) < 1e-8, "direct rlm matches global")
+
+let mg = glsar(y ~ x, lin, ar=1)
+assert(nrow(tidy(mg)) == 2, "glsar tidy rows")
+assert(glance(mg)["r2"][0] > 0.99, "glsar r2")
+let dg = greeners::glsar(lin, "y", ["x"], ar=1)
+assert(abs(coef(dg, "x") - coef(mg, "x")) < 1e-8, "direct glsar matches global")
+predict lin gf = mg, "fitted"
+predict lin grs = mg, "residuals"
+
+let props = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+  "p": [0.20, 0.35, 0.42, 0.55, 0.61, 0.70, 0.82, 0.90]
+})
+let mb = betareg(p ~ x, props)
+assert(nrow(tidy(mb)) == 2, "betareg tidy rows")
+assert(abs(coef(mb, "x") - 0.456) < 0.05, "betareg slope")
+let db = greeners::betareg(props, "p", ["x"], link="logit")
+assert(abs(coef(db, "x") - coef(mb, "x")) < 1e-8, "direct betareg matches global")
+predict props bp = mb, "pr"
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
