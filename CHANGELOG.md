@@ -49,6 +49,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   x_cols, time_col [, nw_lags])` exposes Greeners Fama-MacBeth two-pass
   regressions as a generic `FamaMacBethResult` model with fit metadata
   (`n_periods`, `n_obs_total`, `nw_lags`).
+- **Named plugin options:** `hay-plugin-api` and the in-process bridge pass
+  named options (`cov="HC1"`, `time="t"`, `nw=0`, `max_weight=0.7`,
+  `confidence_level=0.95`, Markowitz constraint keys) via
+  `Plugin::call_with_options`; unknown options are rejected. Greeners and
+  Frenchrs plugins validate and accept these options.
 
 ### Changed
 
