@@ -1835,6 +1835,7 @@ dependencies = [
  "arrow",
  "greeners 2.0.2-dev",
  "hay-plugin-api",
+ "indexmap",
  "ndarray",
 ]
 

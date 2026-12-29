@@ -4,9 +4,10 @@
 //! `PluginModel` result. The plugin depends only on `hay-plugin-api` and
 //! `greeners`; the host converts neutral values to Hayashi values.
 
-use arrow::array::{Array, ArrayRef, Float64Array, Int64Array, StringArray};
-use greeners::{CovarianceType, OLS};
+use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
+use greeners::{CovarianceType, DataFrame, Formula, OLS};
 use hay_plugin_api::{Plugin, PluginError, PluginModel, PluginTable, PluginValue};
+use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
 
 /// Greeners in-process plugin.
@@ -35,6 +36,7 @@ impl Plugin for GreenersPlugin {
     fn call(&mut self, func_name: &str, args: &[PluginValue]) -> Result<PluginValue, PluginError> {
         match func_name {
             "ols" => handle_ols(args),
+            "fmb" | "fama_macbeth" => handle_fmb(args),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -275,5 +277,123 @@ fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
     model.fit.insert("aic".into(), result.aic);
     model.fit.insert("bic".into(), result.bic);
     model.fit.insert("sigma".into(), result.sigma);
+    Ok(PluginValue::Model(model))
+}
+
+fn plugin_table_to_dataframe(table: &PluginTable) -> Result<DataFrame, PluginError> {
+    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    for (name, array) in &table.columns {
+        let column = if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+            greeners::Column::Float(Array1::from(
+                values
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<_>>(),
+            ))
+        } else if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+            greeners::Column::Int(Array1::from(
+                values.iter().map(|v| v.unwrap_or(0)).collect::<Vec<_>>(),
+            ))
+        } else if let Some(values) = array.as_any().downcast_ref::<BooleanArray>() {
+            greeners::Column::Bool(Array1::from(
+                values
+                    .iter()
+                    .map(|v| v.unwrap_or(false))
+                    .collect::<Vec<_>>(),
+            ))
+        } else if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
+            greeners::Column::String(Array1::from(
+                values
+                    .iter()
+                    .map(|v| v.unwrap_or("").to_string())
+                    .collect::<Vec<_>>(),
+            ))
+        } else {
+            return Err(PluginError::new(format!(
+                "column '{name}' has unsupported Arrow type {:?}",
+                array.data_type()
+            )));
+        };
+        columns.insert(name.clone(), column);
+    }
+    DataFrame::from_columns(columns)
+        .map_err(|error| PluginError::new(format!("DataFrame error: {error}")))
+}
+
+fn handle_fmb(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "fmb: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("fmb: y column must be a string"))?;
+    if table.column(y_name).is_none() {
+        return Err(PluginError::new(format!(
+            "fmb: DataFrame has no column '{y_name}'"
+        )));
+    }
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("fmb: regressor column list cannot be empty"))?;
+    for name in &x_names {
+        if table.column(name).is_none() {
+            return Err(PluginError::new(format!(
+                "fmb: DataFrame has no column '{name}'"
+            )));
+        }
+    }
+    let time_col = arg(args, 3, "time")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("fmb: time column must be a string"))?
+        .to_string();
+    if table.column(&time_col).is_none() {
+        return Err(PluginError::new(format!(
+            "fmb: DataFrame has no time column '{time_col}'"
+        )));
+    }
+    let nw_lags = match args.get(4) {
+        None | Some(PluginValue::Nil) => 0usize,
+        Some(value) => {
+            let value = value
+                .as_i64()
+                .ok_or_else(|| PluginError::new("fmb: nw_lags must be an integer"))?;
+            if value < 0 {
+                return Err(PluginError::new("fmb: nw_lags must be non-negative"));
+            }
+            value as usize
+        }
+    };
+    let formula_text = format!("{} ~ {}", y_name, x_names.join(" + "));
+    let formula = Formula::parse(&formula_text)
+        .map_err(|error| PluginError::new(format!("fmb: formula error: {error}")))?;
+    let df = plugin_table_to_dataframe(table)?;
+    let result = greeners::fama_macbeth::FamaMacBeth::fit(&formula, &df, &time_col, nw_lags)
+        .map_err(|error| PluginError::new(format!("Fama-MacBeth failed: {error}")))?;
+    let summary = format!(
+        "FamaMacBeth(k={}, n_periods={}, n_obs_total={}), NWlags={}",
+        result.params.len(),
+        result.n_periods,
+        result.n_obs_total,
+        result.nw_lags
+    );
+    let mut model = PluginModel::new("FamaMacBethResult", summary).with_coefficients(
+        result.variable_names,
+        result.params.to_vec(),
+        result.std_errors.to_vec(),
+        result.t_values.to_vec(),
+        result.p_values.to_vec(),
+    );
+    model
+        .fit
+        .insert("n_periods".into(), result.n_periods as f64);
+    model
+        .fit
+        .insert("n_obs_total".into(), result.n_obs_total as f64);
+    model.fit.insert("nw_lags".into(), result.nw_lags as f64);
     Ok(PluginValue::Model(model))
 }

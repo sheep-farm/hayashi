@@ -45,6 +45,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `y` + matrix/table `x` form, and `ols`/`nonrobust`/`HC1`-`HC4` covariance
   types. Integration tests register both first-party plugins in-process.
 
+- **Greeners plugin Fama-MacBeth (`fmb`):** `greeners::fmb(table, y_col,
+  x_cols, time_col [, nw_lags])` exposes Greeners Fama-MacBeth two-pass
+  regressions as a generic `FamaMacBethResult` model with fit metadata
+  (`n_periods`, `n_obs_total`, `nw_lags`).
+
 ### Changed
 
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`

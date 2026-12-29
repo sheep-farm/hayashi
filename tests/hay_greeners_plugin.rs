@@ -66,3 +66,24 @@ fn greeners_plugin_alias_and_unregister() {
     assert!(!session.interp.has_plugin("greeners"));
     assert!(session.interp.has_plugin("gr"));
 }
+
+#[test]
+fn greeners_fmb_in_process_plugin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+import("greeners")
+let df = dataframe({
+  "t": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0],
+  "x": [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0],
+  "y": [3.1, 4.9, 7.1, 8.9, 2.9, 5.1, 6.9, 9.1, 3.05, 4.95, 7.05, 8.95]
+})
+let m = greeners::fmb(df, "y", ["x"], "t", 0)
+assert(abs(coef(m, "const") - 1.0) < 0.1, "fmb intercept")
+assert(abs(coef(m, "x") - 2.0) < 0.1, "fmb slope")
+assert(nrow(tidy(m)) == 2, "fmb tidy rows")
+assert(glance(m)["n_periods"][0] == 3, "fmb n_periods")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

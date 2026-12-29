@@ -10,6 +10,7 @@ hay-plugin-api = { path = "../hay-plugin-api" }
 greeners = "=2.0.2-dev"
 arrow = { version = "60", default-features = false, features = ["ffi"] }
 ndarray = "0.17"
+indexmap = "2"
 
 [patch.crates-io]
 greeners = { git = "https://github.com/sheep-farm/Greeners.git", branch = "dev" }

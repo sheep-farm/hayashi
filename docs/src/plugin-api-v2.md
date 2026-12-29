@@ -110,6 +110,17 @@ numeric y vector and a numeric x table/list. It returns a generic
 `PluginModel`, so `coef`, `se`, `tidy`, `glance` and model field access work
 uniformly.
 
+`greeners::fmb` exposes Fama-MacBeth cross-sectional regressions:
+
+```hayashi
+let m = greeners::fmb(panel, "excess", ["cons_beta"], "cc_t", 0)
+coef(m, "cons_beta")
+```
+
+Arguments are `(table, y_col, x_cols, time_col [, nw_lags])`; the result is a
+generic `FamaMacBethResult` model with periods/observations/Newey-West lag fit
+metadata.
+
 ## Design rules
 
 - Plugin crates depend on `hay-plugin-api`, not on `hayashi-lang`.
