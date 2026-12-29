@@ -217,6 +217,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   fitted/uncertainty series, inclusion/merge/spectral tables, LOWESS components
   and imputed datasets travel in model fields/extras, with LOWESS prediction
   through the generic model guard.
+- **Causal and survival plugins:** `rd`, `fuzzy_rd`, `psm`, `synth`, `did`,
+  `km` and `cox` now run through `GreenersPlugin`. Removed `Value::RdResult`,
+  `Value::PsmResult`, `Value::SynthResult`, `Value::DidResult`,
+  `Value::KMResult` and `Value::CoxResult`; balance/weight/curve tables travel
+  in extras, KM/PSM keep special tidy layouts, Cox prediction uses the generic
+  model guard, and `synth` no longer needs the Greeners DataFrame bridge.
 
 ### Changed
 

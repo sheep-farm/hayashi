@@ -77,18 +77,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::VecmResult(r) => vecm_children(r),
         #[cfg(feature = "greeners-timeseries")]
         Value::SVarResult(r) => svar_children(r),
-        #[cfg(feature = "greeners-causal")]
-        Value::RdResult(r) => rd_children(r),
-        #[cfg(feature = "greeners-causal")]
-        Value::SynthResult(r) => synth_children(r),
-        #[cfg(feature = "greeners-causal")]
-        Value::PsmResult(r) => psm_children(r),
-        #[cfg(feature = "greeners-causal")]
-        Value::DidResult(r) => did_children(r),
-        #[cfg(feature = "greeners-survival")]
-        Value::KMResult(r) => km_children(r),
-        #[cfg(feature = "greeners-survival")]
-        Value::CoxResult(r) => cox_children(r),
         #[cfg(feature = "greeners-glm")]
         Value::GamResult(r) => gam_children(r),
         #[cfg(feature = "greeners-ols")]
@@ -195,56 +183,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.var_result.n_vars, r.var_result.lags, r.identification
             ),
             "SVarResult",
-        ),
-        #[cfg(feature = "greeners-causal")]
-        Value::RdResult(r) => (
-            format!(
-                "RD(tau={:.4}, bw={:.4}), n={}",
-                r.tau, r.bandwidth, r.n_total
-            ),
-            "RdResult",
-        ),
-        #[cfg(feature = "greeners-causal")]
-        Value::SynthResult(r) => (
-            format!(
-                "Synth(unit={}, donors={}), T_pre={}, T_post={}",
-                r.treated_unit, r.n_donors, r.t_pre, r.t_post
-            ),
-            "SynthResult",
-        ),
-        #[cfg(feature = "greeners-causal")]
-        Value::PsmResult(r) => (
-            format!(
-                "PSM(ATT={:.4}), n_treat={}, n_matched={}",
-                r.att, r.n_treated, r.n_matched_treated
-            ),
-            "PsmResult",
-        ),
-        #[cfg(feature = "greeners-causal")]
-        Value::DidResult(r) => (
-            format!(
-                "DiD(ATT={:.4}), n={}, R2={:.4}",
-                r.att, r.n_obs, r.r_squared
-            ),
-            "DidResult",
-        ),
-        #[cfg(feature = "greeners-survival")]
-        Value::KMResult(r) => (
-            format!(
-                "KM(n={}, events={}), median={:.4}",
-                r.n_obs, r.n_events, r.median_survival
-            ),
-            "KMResult",
-        ),
-        #[cfg(feature = "greeners-survival")]
-        Value::CoxResult(r) => (
-            format!(
-                "Cox(k={}, events={}), C={:.4}",
-                r.params.len(),
-                r.n_events,
-                r.concordance
-            ),
-            "CoxResult",
         ),
         #[cfg(feature = "greeners-glm")]
         Value::GamResult(r) => (

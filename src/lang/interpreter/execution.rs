@@ -682,6 +682,9 @@ impl Interpreter {
                     "fixed effects absorbed — unconditional prediction not available; use β̂ coefficients for odds ratios or marginal effects",
                 )
             }
+            (Value::Model(m), k) if m.type_name() == "CoxResult" => {
+                Self::predict_cox_generic(&m.to_model_view(), k, df)
+            }
             (Value::Model(m), k) if m.type_name() == "LowessResult" => {
                 Self::predict_lowess_generic(&m.to_model_view(), k)
             }
@@ -712,8 +715,6 @@ impl Interpreter {
                 Self::predict_ucm_generic(&m.to_model_view(), k)
             }
             (Value::Model(m), k) => m.predict(k, None),
-            #[cfg(feature = "greeners-survival")]
-            (Value::CoxResult(r), k) => self.predict_cox_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
             (Value::RollingResult(r), k) => self.predict_rolling_vals(r, k),
             #[cfg(feature = "greeners-ols")]
@@ -833,23 +834,21 @@ impl Interpreter {
             ))),
         }
     }
-    #[cfg(feature = "greeners-survival")]
-    fn predict_cox_vals(
-        &self,
-        r: &greeners::survival::CoxResult,
+    fn predict_cox_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
         df: &DataFrame,
     ) -> Result<Vec<f64>> {
-        let names = r.variable_names.as_deref();
-        let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
+        let x = build_x_from_varnames(df, &view.variable_names)?;
         match kind {
-            "loghr" | "xb" => Ok(r.predict_log_hazard(&x).to_vec()),
-            "hr" | "hazard" => Ok(r.predict_hazard_ratio(&x).to_vec()),
+            "loghr" | "xb" => Ok(x.dot(&view.params).to_vec()),
+            "hr" | "hazard" => Ok(x.dot(&view.params).mapv(f64::exp).to_vec()),
             k => Err(HayashiError::Runtime(format!(
                 "predict Cox: kind '{k}' unknown — use: loghr, hr"
             ))),
         }
     }
+
     fn predict_lowess_generic(
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,

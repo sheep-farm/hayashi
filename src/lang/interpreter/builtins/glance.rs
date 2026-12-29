@@ -87,30 +87,10 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-survival")]
-                        Value::CoxResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("concordance".into(), scalar(r.concordance));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-glm")]
                         Value::GamResult(r) => {
                             let scalar = |v: f64| self.gf(v);
                             map.insert("gcv".into(), scalar(r.gcv_score));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-causal")]
-                        Value::DidResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("att".into(), scalar(r.att));
-                            map.insert("r2".into(), scalar(r.r_squared));
                             map.insert(
                                 "n".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
@@ -125,54 +105,6 @@ impl Interpreter {
                             map.insert(
                                 "window".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.window as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-causal")]
-                        Value::RdResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("tau".into(), scalar(r.tau));
-                            map.insert("se".into(), scalar(r.se));
-                            map.insert("p_value".into(), scalar(r.p_value));
-                            map.insert("bandwidth".into(), scalar(r.bandwidth));
-                            map.insert("cutoff".into(), scalar(r.cutoff));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_total as i64)])),
-                            );
-                            map.insert(
-                                "n_left".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_left as i64)])),
-                            );
-                            map.insert(
-                                "n_right".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_right as i64)])),
-                            );
-                            map.insert(
-                                "is_fuzzy".into(),
-                                Value::List(Arc::new(vec![Value::Bool(r.is_fuzzy)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-causal")]
-                        Value::PsmResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("att".into(), scalar(r.att));
-                            map.insert("se".into(), scalar(r.se));
-                            map.insert("p_value".into(), scalar(r.p_value));
-                            map.insert(
-                                "n_treated".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_treated as i64)])),
-                            );
-                            map.insert(
-                                "n_control".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_control as i64)])),
-                            );
-                            map.insert(
-                                "n_matched_treated".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_matched_treated as i64)])),
-                            );
-                            map.insert(
-                                "k".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.k as i64)])),
                             );
                         }
                         #[cfg(feature = "greeners-timeseries")]
@@ -193,19 +125,6 @@ impl Interpreter {
                                 "identification".into(),
                                 Value::List(Arc::new(vec![Value::Str(r.identification.clone())])),
                             );
-                        }
-                        #[cfg(feature = "greeners-survival")]
-                        Value::KMResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_events".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_events as i64)])),
-                            );
-                            map.insert("median_survival".into(), scalar(r.median_survival));
                         }
                         _ => {
                             return Err(HayashiError::Type("glance: unsupported model type".into()))

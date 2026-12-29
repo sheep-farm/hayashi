@@ -222,18 +222,6 @@ pub enum Value {
     #[cfg(feature = "greeners-timeseries")]
     GarchResult(Arc<greeners::garch::GarchResult>),
     DiagResult(Arc<DiagResult>),
-    #[cfg(feature = "greeners-causal")]
-    RdResult(Arc<greeners::rd::RdResult>),
-    #[cfg(feature = "greeners-causal")]
-    SynthResult(Arc<greeners::synth::SynthResult>),
-    #[cfg(feature = "greeners-causal")]
-    PsmResult(Arc<greeners::psm::PsmResult>),
-    #[cfg(feature = "greeners-causal")]
-    DidResult(Arc<greeners::did::DidResult>),
-    #[cfg(feature = "greeners-survival")]
-    KMResult(Arc<greeners::survival::KMResult>),
-    #[cfg(feature = "greeners-survival")]
-    CoxResult(Arc<greeners::survival::CoxResult>),
 
     #[cfg(feature = "greeners-ols")]
     RollingResult(Arc<greeners::rolling::RollingResult>),
@@ -544,18 +532,6 @@ impl std::fmt::Display for Value {
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => write!(f, "{r}"),
             Value::DiagResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-causal")]
-            Value::RdResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-causal")]
-            Value::SynthResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-causal")]
-            Value::PsmResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-causal")]
-            Value::DidResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-survival")]
-            Value::KMResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-survival")]
-            Value::CoxResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]
             Value::RollingResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]

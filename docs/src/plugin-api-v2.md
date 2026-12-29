@@ -289,6 +289,12 @@ spectral matrices, LOWESS smoothed/residual series and MICE imputed datasets
 travel in model fields/extras; LOWESS prediction supports `smoothed`/
 `residuals`.
 
+`greeners::rd`, `greeners::fuzzy_rd`, `greeners::psm`, `greeners::synth`,
+`greeners::did`, `greeners::km` and `greeners::cox` expose causal and survival
+estimators. Balance/weight/component tables and survival curves travel in model
+extras; Cox prediction supports `loghr`/`xb` and `hr`/`hazard`, and KM/PSM
+retain their special tidy layouts through generic model handling.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -354,8 +360,8 @@ references in core code.
 `betareg`, `glsar`, `tobit`, `heckman`, `mixed`, `be`, `pcse`, `xtgls`,
 `feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit`, `gmm`, `autoreg`, `ardl`, `ets`, `decompose`,
 `stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma`, `locallevel`, `kmeans`, `dbscan`, `gmm_clust`,
-`kde`, `isotonic`, `bart`, `gp`, `hclust`, `spectral`, `lowess` and `mice` in
-this way, so registering it makes the corresponding
+`kde`, `isotonic`, `bart`, `gp`, `hclust`, `spectral`, `lowess`, `mice`,
+`rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km` and `cox` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

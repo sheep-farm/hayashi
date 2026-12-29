@@ -150,6 +150,75 @@ impl Interpreter {
                         map.insert("p_value".into(), Value::List(Arc::new(pval)));
                         map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
                         map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
+                    } else if mv.type_name == "PsmResult" {
+                        if let Some(Value::DataFrame(balance)) = mv.extras.get("balance") {
+                            let covs = balance.get_string("covariate").unwrap_or_default();
+                            let before = balance.get("smd_before").cloned().unwrap_or_default();
+                            let after = balance.get("smd_after").cloned().unwrap_or_default();
+                            let n = covs.len();
+                            let term: Vec<Value> = covs.into_iter().map(Value::Str).collect();
+                            let estimate: Vec<Value> =
+                                before.iter().map(|&v| Value::Float(v)).collect();
+                            let smd_before: Vec<Value> =
+                                before.iter().map(|&v| Value::Float(v)).collect();
+                            let smd_after: Vec<Value> =
+                                after.iter().map(|&v| Value::Float(v)).collect();
+                            let nan_col = vec![Value::Float(f64::NAN); n];
+                            map.insert("term".into(), Value::List(Arc::new(term)));
+                            map.insert("estimate".into(), Value::List(Arc::new(estimate)));
+                            map.insert("std_error".into(), Value::List(Arc::new(nan_col.clone())));
+                            map.insert("statistic".into(), Value::List(Arc::new(nan_col.clone())));
+                            map.insert("p_value".into(), Value::List(Arc::new(nan_col.clone())));
+                            map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
+                            map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
+                            map.insert("smd_before".into(), Value::List(Arc::new(smd_before)));
+                            map.insert("smd_after".into(), Value::List(Arc::new(smd_after)));
+                        } else {
+                            map = mv.to_tidy_map();
+                        }
+                    } else if mv.type_name == "KMResult" {
+                        let list_f64 = |key: &str| -> Vec<f64> {
+                            match mv.extras.get(key) {
+                                Some(Value::List(items)) => items
+                                    .iter()
+                                    .filter_map(|item| match item {
+                                        Value::Float(v) => Some(*v),
+                                        Value::Int(v) => Some(*v as f64),
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            }
+                        };
+                        let times = list_f64("times");
+                        let probs = list_f64("survival_probs");
+                        let ses = list_f64("std_errors");
+                        let cls = list_f64("conf_lower");
+                        let cus = list_f64("conf_upper");
+                        let n = times.len();
+                        let nan_col = vec![Value::Float(f64::NAN); n];
+                        map.insert(
+                            "time".into(),
+                            Value::List(Arc::new(times.into_iter().map(Value::Float).collect())),
+                        );
+                        map.insert(
+                            "estimate".into(),
+                            Value::List(Arc::new(probs.into_iter().map(Value::Float).collect())),
+                        );
+                        map.insert(
+                            "std_error".into(),
+                            Value::List(Arc::new(ses.into_iter().map(Value::Float).collect())),
+                        );
+                        map.insert("statistic".into(), Value::List(Arc::new(nan_col.clone())));
+                        map.insert("p_value".into(), Value::List(Arc::new(nan_col.clone())));
+                        map.insert(
+                            "conf_low".into(),
+                            Value::List(Arc::new(cls.into_iter().map(Value::Float).collect())),
+                        );
+                        map.insert(
+                            "conf_high".into(),
+                            Value::List(Arc::new(cus.into_iter().map(Value::Float).collect())),
+                        );
                     } else {
                         map = mv.to_tidy_map();
                     }
@@ -300,16 +369,6 @@ impl Interpreter {
                             let pv = ndarray::Array1::<f64>::zeros(r.params.len());
                             map = self.build_tidy_simple(names, &r.params, &se, &tv, &pv);
                         }
-                        #[cfg(feature = "greeners-survival")]
-                        Value::CoxResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.z_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-glm")]
                         Value::GamResult(r) => {
                             map = self.build_tidy_simple(
@@ -319,108 +378,6 @@ impl Interpreter {
                                 &r.z_values,
                                 &r.p_values,
                             );
-                        }
-                        #[cfg(feature = "greeners-causal")]
-                        Value::DidResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-causal")]
-                        Value::RdResult(r) => {
-                            let mut var = vec!["tau".to_string()];
-                            let mut coef = vec![r.tau];
-                            let mut se = vec![r.se];
-                            let mut t = vec![r.z];
-                            let mut p = vec![r.p_value];
-                            let mut cl = vec![r.ci_lower];
-                            let mut cu = vec![r.ci_upper];
-                            if r.is_fuzzy {
-                                if let Some(ft) = r.first_stage_tau {
-                                    var.push("first_stage_tau".into());
-                                    coef.push(ft);
-                                    se.push(r.first_stage_se.unwrap_or(f64::NAN));
-                                    t.push(f64::NAN);
-                                    p.push(f64::NAN);
-                                    cl.push(f64::NAN);
-                                    cu.push(f64::NAN);
-                                }
-                            }
-                            let params = ndarray::Array1::from_vec(coef);
-                            let se = ndarray::Array1::from_vec(se);
-                            let t = ndarray::Array1::from_vec(t);
-                            let p = ndarray::Array1::from_vec(p);
-                            let cl = ndarray::Array1::from_vec(cl);
-                            let cu = ndarray::Array1::from_vec(cu);
-                            map = self.build_tidy_coef_map(var, &params, &se, &t, &p, &cl, &cu);
-                        }
-                        #[cfg(feature = "greeners-causal")]
-                        Value::SynthResult(r) => {
-                            let mut var = Vec::new();
-                            let mut coef = Vec::new();
-                            for (id, w) in &r.weights {
-                                var.push(id.clone());
-                                coef.push(*w);
-                            }
-                            let n = coef.len();
-                            let params = ndarray::Array1::from_vec(coef);
-                            let se = ndarray::Array1::from_vec(vec![f64::NAN; n]);
-                            let t = ndarray::Array1::from_vec(vec![f64::NAN; n]);
-                            let p = ndarray::Array1::from_vec(vec![f64::NAN; n]);
-                            let names: Vec<String> = var.clone();
-                            map = self.build_tidy_simple(names, &params, &se, &t, &p);
-                        }
-                        #[cfg(feature = "greeners-causal")]
-                        Value::PsmResult(r) => {
-                            let mut term = Vec::new();
-                            let mut estimate = Vec::new();
-                            let mut smd_before = Vec::new();
-                            let mut smd_after = Vec::new();
-                            for b in &r.balance {
-                                term.push(Value::Str(b.covariate.clone()));
-                                estimate.push(Value::Float(b.smd_before));
-                                smd_before.push(Value::Float(b.smd_before));
-                                smd_after.push(Value::Float(b.smd_after));
-                            }
-                            let n = estimate.len();
-                            let nan_col = vec![Value::Float(f64::NAN); n];
-                            map.insert("term".into(), Value::List(Arc::new(term)));
-                            map.insert("estimate".into(), Value::List(Arc::new(estimate)));
-                            map.insert("std_error".into(), Value::List(Arc::new(nan_col.clone())));
-                            map.insert("statistic".into(), Value::List(Arc::new(nan_col.clone())));
-                            map.insert("p_value".into(), Value::List(Arc::new(nan_col.clone())));
-                            map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
-                            map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
-                            map.insert("smd_before".into(), Value::List(Arc::new(smd_before)));
-                            map.insert("smd_after".into(), Value::List(Arc::new(smd_after)));
-                        }
-                        #[cfg(feature = "greeners-survival")]
-                        Value::KMResult(r) => {
-                            let n = r.times.len();
-                            let mut time = Vec::new();
-                            let mut estimate = Vec::new();
-                            let mut se = Vec::new();
-                            let mut cl = Vec::new();
-                            let mut cu = Vec::new();
-                            for i in 0..n {
-                                time.push(Value::Float(r.times[i]));
-                                estimate.push(Value::Float(r.survival_probs[i]));
-                                se.push(Value::Float(r.std_errors[i]));
-                                cl.push(Value::Float(r.conf_lower[i]));
-                                cu.push(Value::Float(r.conf_upper[i]));
-                            }
-                            let nan_col = vec![Value::Float(f64::NAN); n];
-                            map.insert("time".into(), Value::List(Arc::new(time)));
-                            map.insert("estimate".into(), Value::List(Arc::new(estimate)));
-                            map.insert("std_error".into(), Value::List(Arc::new(se)));
-                            map.insert("statistic".into(), Value::List(Arc::new(nan_col.clone())));
-                            map.insert("p_value".into(), Value::List(Arc::new(nan_col.clone())));
-                            map.insert("conf_low".into(), Value::List(Arc::new(cl)));
-                            map.insert("conf_high".into(), Value::List(Arc::new(cu)));
                         }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::SVarResult(r) => {

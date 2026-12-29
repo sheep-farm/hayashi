@@ -291,6 +291,34 @@ impl Plugin for GreenersPlugin {
                 name: "mice",
                 function: "mice",
             },
+            PluginBuiltin {
+                name: "rd",
+                function: "rd",
+            },
+            PluginBuiltin {
+                name: "fuzzy_rd",
+                function: "fuzzy_rd",
+            },
+            PluginBuiltin {
+                name: "psm",
+                function: "psm",
+            },
+            PluginBuiltin {
+                name: "synth",
+                function: "synth",
+            },
+            PluginBuiltin {
+                name: "did",
+                function: "did",
+            },
+            PluginBuiltin {
+                name: "km",
+                function: "km",
+            },
+            PluginBuiltin {
+                name: "cox",
+                function: "cox",
+            },
         ]
     }
 
@@ -366,6 +394,13 @@ impl Plugin for GreenersPlugin {
             "spectral" => handle_spectral(args, options),
             "lowess" => handle_lowess(args, options),
             "mice" => handle_mice(args, options),
+            "rd" => handle_rd(false, args, options),
+            "fuzzy_rd" => handle_rd(true, args, options),
+            "psm" => handle_psm(args, options),
+            "synth" => handle_synth(args, options),
+            "did" => handle_did(args, options),
+            "km" => handle_km(args, options),
+            "cox" => handle_cox(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -4550,6 +4585,652 @@ fn handle_mice(
     model
         .extras
         .insert("imputations".into(), PluginValue::Dict(imputations));
+    Ok(PluginValue::Model(model))
+}
+
+fn plugin_table_to_greeners_df(table: &PluginTable) -> Result<greeners::DataFrame, PluginError> {
+    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    for (name, array) in &table.columns {
+        let column = if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+            greeners::Column::Float(Array1::from(
+                values
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<_>>(),
+            ))
+        } else if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+            greeners::Column::Int(Array1::from(
+                values.iter().map(|v| v.unwrap_or(0)).collect::<Vec<_>>(),
+            ))
+        } else if let Some(values) = array.as_any().downcast_ref::<BooleanArray>() {
+            greeners::Column::Bool(Array1::from(
+                values
+                    .iter()
+                    .map(|v| v.unwrap_or(false))
+                    .collect::<Vec<_>>(),
+            ))
+        } else if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
+            greeners::Column::String(Array1::from(
+                values
+                    .iter()
+                    .map(|v| v.unwrap_or("").to_string())
+                    .collect::<Vec<_>>(),
+            ))
+        } else {
+            return Err(PluginError::new(format!(
+                "unsupported DataFrame column type for '{name}'"
+            )));
+        };
+        columns.insert(name.clone(), column);
+    }
+    greeners::DataFrame::from_columns(columns).map_err(|error| PluginError::new(error.to_string()))
+}
+
+fn handle_rd(
+    fuzzy: bool,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let kind = if fuzzy { "fuzzy_rd" } else { "rd" };
+    reject_unknown_options(options, &["bw", "poly", "kernel"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let outcome_name = arg(args, 1, "outcome")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: outcome column must be a string")))?;
+    let running_name = arg(args, 2, "running")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: running column must be a string")))?;
+    let (treatment_name, cutoff_arg_index) = if fuzzy {
+        let treatment = arg(args, 3, "treatment")?
+            .as_str()
+            .ok_or_else(|| PluginError::new("fuzzy_rd: treatment column must be a string"))?
+            .to_string();
+        (Some(treatment), 4usize)
+    } else {
+        (None, 3usize)
+    };
+    let cutoff = match arg(args, cutoff_arg_index, "cutoff")? {
+        PluginValue::Float(v) => *v,
+        PluginValue::Int(v) => *v as f64,
+        _ => return Err(PluginError::new(format!("{kind}: cutoff must be numeric"))),
+    };
+    let y = Array1::from(column_f64(table, outcome_name)?);
+    let x = Array1::from(column_f64(table, running_name)?);
+    let bw = match options.get("bw") {
+        Some(PluginValue::Float(v)) => Some(*v),
+        Some(PluginValue::Int(v)) => Some(*v as f64),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new(format!("{kind}: bw must be numeric"))),
+    };
+    let poly = match options.get("poly") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new(format!("{kind}: poly must be integer"))),
+    };
+    let kernel_name = option_string(options, "kernel")?.unwrap_or_else(|| "triangular".to_string());
+    let kernel = match kernel_name.as_str() {
+        "triangular" | "tri" => greeners::rd::RdKernel::Triangular,
+        "uniform" | "uni" => greeners::rd::RdKernel::Uniform,
+        "epanechnikov" | "epa" => greeners::rd::RdKernel::Epanechnikov,
+        other => {
+            return Err(PluginError::new(format!(
+                "kernel '{other}' unknown (triangular|uniform|epanechnikov)"
+            )))
+        }
+    };
+    let result = if let Some(treatment_name) = &treatment_name {
+        let d = Array1::from(column_f64(table, treatment_name)?);
+        greeners::rd::RD::fit_fuzzy(
+            &y,
+            &d,
+            &x,
+            cutoff,
+            bw,
+            poly,
+            kernel,
+            Some((
+                outcome_name.to_string(),
+                running_name.to_string(),
+                treatment_name.clone(),
+            )),
+        )
+    } else {
+        greeners::rd::RD::fit(
+            &y,
+            &x,
+            cutoff,
+            bw,
+            poly,
+            kernel,
+            Some((outcome_name.to_string(), running_name.to_string())),
+        )
+    }
+    .map_err(|error| PluginError::new(format!("{kind} failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "RD(tau={:.4}, n={}), bw={:.4}",
+        result.tau, result.n_total, result.bandwidth
+    );
+    let mut names = vec!["tau".to_string()];
+    let mut params = vec![result.tau];
+    let mut ses = vec![result.se];
+    let mut zs = vec![result.z];
+    let mut ps = vec![result.p_value];
+    let mut cls = vec![result.ci_lower];
+    let mut cus = vec![result.ci_upper];
+    if result.is_fuzzy {
+        if let Some(tau) = result.first_stage_tau {
+            names.push("first_stage_tau".into());
+            params.push(tau);
+            ses.push(result.first_stage_se.unwrap_or(f64::NAN));
+            zs.push(f64::NAN);
+            ps.push(f64::NAN);
+            cls.push(f64::NAN);
+            cus.push(f64::NAN);
+        }
+    }
+    let mut model = PluginModel::new("RdResult", summary)
+        .with_coefficients(names, params, ses, zs, ps)
+        .with_display(display);
+    model.conf_lower = Some(cls);
+    model.conf_upper = Some(cus);
+    for (key, value) in [
+        ("tau", result.tau),
+        ("se", result.se),
+        ("z", result.z),
+        ("p_value", result.p_value),
+        ("ci_lower", result.ci_lower),
+        ("ci_upper", result.ci_upper),
+        ("bandwidth", result.bandwidth),
+        ("poly_order", result.poly_order as f64),
+        ("cutoff", result.cutoff),
+        ("n_left", result.n_left as f64),
+        ("n_right", result.n_right as f64),
+        ("n_total", result.n_total as f64),
+        ("n", result.n_total as f64),
+        ("is_fuzzy", if result.is_fuzzy { 1.0 } else { 0.0 }),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model
+        .extras
+        .insert("is_fuzzy".into(), PluginValue::Bool(result.is_fuzzy));
+    if let Some(tau) = result.first_stage_tau {
+        model
+            .extras
+            .insert("first_stage_tau".into(), PluginValue::Float(tau));
+    }
+    if let Some(se) = result.first_stage_se {
+        model
+            .extras
+            .insert("first_stage_se".into(), PluginValue::Float(se));
+    }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_psm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["k", "caliper", "replace", "boot"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "psm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let outcome_name = arg(args, 1, "outcome")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("psm: outcome column must be a string"))?
+        .to_string();
+    let treatment_name = arg(args, 2, "treatment")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("psm: treatment column must be a string"))?
+        .to_string();
+    let cov_names = string_list(args.get(3))?.unwrap_or_default();
+    if cov_names.is_empty() {
+        return Err(PluginError::new(
+            "psm: provide at least one covariate: outcome ~ treatment + cov1 + ...",
+        ));
+    }
+    let y = Array1::from(column_f64(table, &outcome_name)?);
+    let d = Array1::from(column_f64(table, &treatment_name)?);
+    let n = y.len();
+    let mut x = Array2::<f64>::zeros((n, cov_names.len()));
+    for (j, name) in cov_names.iter().enumerate() {
+        x.column_mut(j)
+            .assign(&Array1::from(column_f64(table, name)?));
+    }
+    let k = match options.get("k") {
+        Some(PluginValue::Int(v)) if *v > 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v > 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new("psm: k must be integer")),
+    };
+    let caliper = match options.get("caliper") {
+        Some(PluginValue::Float(v)) => Some(*v),
+        Some(PluginValue::Int(v)) => Some(*v as f64),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("psm: caliper must be numeric")),
+    };
+    let with_replacement = parse_bool_option(options, "replace", false)?;
+    let n_boot = match options.get("boot") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 200,
+        Some(_) => return Err(PluginError::new("psm: boot must be integer")),
+    };
+    let result = greeners::psm::PSM::fit(
+        &y,
+        &d,
+        &x,
+        k,
+        caliper,
+        with_replacement,
+        n_boot,
+        Some((outcome_name, treatment_name, cov_names)),
+    )
+    .map_err(|error| PluginError::new(format!("psm failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "PSM(ATT={:.4}, n_treat={}, n_matched={})",
+        result.att, result.n_treated, result.n_matched_treated
+    );
+    let mut model = PluginModel::new("PsmResult", summary).with_display(display);
+    for (key, value) in [
+        ("att", result.att),
+        ("se", result.se),
+        ("z", result.z),
+        ("p_value", result.p_value),
+        ("ci_lower", result.ci_lower),
+        ("ci_upper", result.ci_upper),
+        ("n_treated", result.n_treated as f64),
+        ("n_control", result.n_control as f64),
+        ("n_matched_treated", result.n_matched_treated as f64),
+        ("k", result.k as f64),
+        ("n_boot", result.n_boot as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    if let Some(caliper) = result.caliper {
+        model.fit.insert("caliper".into(), caliper);
+        model
+            .extras
+            .insert("caliper".into(), PluginValue::Float(caliper));
+    }
+    model.extras.insert(
+        "propensity_scores".into(),
+        PluginValue::float_array(result.propensity_scores.to_vec()),
+    );
+    let cov_col: ArrayRef = Arc::new(StringArray::from(
+        result
+            .balance
+            .iter()
+            .map(|b| Some(b.covariate.clone()))
+            .collect::<Vec<_>>(),
+    ));
+    let float_col = |values: Vec<f64>| -> ArrayRef { Arc::new(Float64Array::from(values)) };
+    let balance_table = PluginTable::try_new(vec![
+        ("covariate".to_string(), cov_col),
+        (
+            "mean_treated".to_string(),
+            float_col(result.balance.iter().map(|b| b.mean_treated).collect()),
+        ),
+        (
+            "mean_control_raw".to_string(),
+            float_col(result.balance.iter().map(|b| b.mean_control_raw).collect()),
+        ),
+        (
+            "mean_control_matched".to_string(),
+            float_col(
+                result
+                    .balance
+                    .iter()
+                    .map(|b| b.mean_control_matched)
+                    .collect(),
+            ),
+        ),
+        (
+            "smd_before".to_string(),
+            float_col(result.balance.iter().map(|b| b.smd_before).collect()),
+        ),
+        (
+            "smd_after".to_string(),
+            float_col(result.balance.iter().map(|b| b.smd_after).collect()),
+        ),
+    ])?;
+    model
+        .extras
+        .insert("balance".into(), PluginValue::Table(balance_table));
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_synth(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["id", "time", "covs"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "synth: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let outcome_col = arg(args, 1, "outcome")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("synth: outcome column must be a string"))?;
+    let treated_unit = arg(args, 2, "treated unit")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("synth: treated unit must be a string"))?;
+    let t0 = match arg(args, 3, "t0")? {
+        PluginValue::Float(v) => *v,
+        PluginValue::Int(v) => *v as f64,
+        _ => return Err(PluginError::new("synth: t0 must be numeric")),
+    };
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("synth: id option is required"))?;
+    let time_col = option_string(options, "time")?
+        .ok_or_else(|| PluginError::new("synth: time option is required"))?;
+    let cov_cols = string_list(options.get("covs"))?;
+    let gdf = plugin_table_to_greeners_df(table)?;
+    let result = greeners::synth::SyntheticControl::fit(
+        outcome_col,
+        treated_unit,
+        t0,
+        &gdf,
+        &id_col,
+        &time_col,
+        cov_cols.as_deref(),
+    )
+    .map_err(|error| PluginError::new(format!("synth failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Synth(unit={}, donors={}), T_pre={}, T_post={}",
+        result.treated_unit, result.n_donors, result.t_pre, result.t_post
+    );
+    let mut params = Vec::new();
+    let mut names = Vec::new();
+    let mut weights_map = BTreeMap::new();
+    for (unit, weight) in &result.weights {
+        params.push(*weight);
+        names.push(unit.clone());
+        weights_map.insert(unit.clone(), PluginValue::Float(*weight));
+    }
+    let n = params.len();
+    let mut model = PluginModel::new("SynthResult", summary)
+        .with_coefficients(
+            names,
+            params,
+            vec![f64::NAN; n],
+            vec![f64::NAN; n],
+            vec![f64::NAN; n],
+        )
+        .with_display(display);
+    for (key, value) in [
+        ("t0", result.t0),
+        ("rmspe_pre", result.rmspe_pre),
+        ("n_donors", result.n_donors as f64),
+        ("t_pre", result.t_pre as f64),
+        ("t_post", result.t_post as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    if let Some(rp) = result.rmspe_post {
+        model.fit.insert("rmspe_post".into(), rp);
+        model
+            .extras
+            .insert("rmspe_post".into(), PluginValue::Float(rp));
+    }
+    model.extras.insert(
+        "treated_unit".into(),
+        PluginValue::Text(result.treated_unit.clone()),
+    );
+    model.extras.insert(
+        "outcome_name".into(),
+        PluginValue::Text(result.outcome_name.clone()),
+    );
+    model
+        .extras
+        .insert("weights".into(), PluginValue::Dict(weights_map));
+    model.extras.insert(
+        "synthetic_series".into(),
+        PluginValue::float_array(result.synthetic_series.clone()),
+    );
+    model.extras.insert(
+        "actual_series".into(),
+        PluginValue::float_array(result.actual_series.clone()),
+    );
+    model.extras.insert(
+        "time_index".into(),
+        PluginValue::float_array(result.time_index.clone()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_did(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &["cov", "cov_type", "cluster", "cluster2", "nw", "nw_lags"],
+    )?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "did: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("did: outcome column must be a string"))?;
+    let treated_name = arg(args, 2, "treated")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("did: treated column must be a string"))?;
+    let post_name = arg(args, 3, "post")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("did: post column must be a string"))?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let treated = Array1::from(column_f64(table, treated_name)?);
+    let post = Array1::from(column_f64(table, post_name)?);
+    let cov = table_cov_type(table, options)?;
+    let result = greeners::DiffInDiff::fit(&y, &treated, &post, cov)
+        .map_err(|error| PluginError::new(format!("did failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!("DiD(ATT={:.4}, n={})", result.att, result.n_obs);
+    let mut model = PluginModel::new("DidResult", summary)
+        .with_coefficients(
+            result.variable_names.clone(),
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    for (key, value) in [
+        ("att", result.att),
+        ("std_error", result.std_error),
+        ("t_stat", result.t_stat),
+        ("p_value", result.p_value),
+        ("r2", result.r_squared),
+        ("r_squared", result.r_squared),
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("control_pre_mean", result.control_pre_mean),
+        ("control_post_mean", result.control_post_mean),
+        ("treated_pre_mean", result.treated_pre_mean),
+        ("treated_post_mean", result.treated_post_mean),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "cov_type".into(),
+        PluginValue::Text(format!("{:?}", result.cov_type)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_km(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "km: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let time_name = arg(args, 1, "time")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("km: time column must be a string"))?;
+    let event_name = arg(args, 2, "event")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("km: event column must be a string"))?;
+    let times = Array1::from(column_f64(table, time_name)?);
+    let events = Array1::from(
+        column_f64(table, event_name)?
+            .iter()
+            .map(|&v| v as u8)
+            .collect::<Vec<_>>(),
+    );
+    let result = greeners::KaplanMeier::fit(&times, &events)
+        .map_err(|error| PluginError::new(format!("km failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "KM(n={}, events={}), median={:.4}",
+        result.n_obs, result.n_events, result.median_survival
+    );
+    let mut model = PluginModel::new("KMResult", summary).with_display(display);
+    for (key, value) in [
+        ("median_survival", result.median_survival),
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_events", result.n_events as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "times".into(),
+        PluginValue::float_array(result.times.to_vec()),
+    );
+    model.extras.insert(
+        "survival_probs".into(),
+        PluginValue::float_array(result.survival_probs.to_vec()),
+    );
+    model.extras.insert(
+        "std_errors".into(),
+        PluginValue::float_array(result.std_errors.to_vec()),
+    );
+    model.extras.insert(
+        "conf_lower".into(),
+        PluginValue::float_array(result.conf_lower.to_vec()),
+    );
+    model.extras.insert(
+        "conf_upper".into(),
+        PluginValue::float_array(result.conf_upper.to_vec()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_cox(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "cox: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let time_name = arg(args, 1, "time")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("cox: time column must be a string"))?;
+    let event_name = arg(args, 2, "event")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("cox: event column must be a string"))?;
+    let cov_names = string_list(args.get(3))?.unwrap_or_default();
+    if cov_names.is_empty() {
+        return Err(PluginError::new(
+            "cox: formula needs at least one covariate on RHS",
+        ));
+    }
+    let times = Array1::from(column_f64(table, time_name)?);
+    let events = Array1::from(
+        column_f64(table, event_name)?
+            .iter()
+            .map(|&v| v as u8)
+            .collect::<Vec<_>>(),
+    );
+    let n = times.len();
+    let mut x = Array2::<f64>::zeros((n, cov_names.len()));
+    for (j, name) in cov_names.iter().enumerate() {
+        x.column_mut(j)
+            .assign(&Array1::from(column_f64(table, name)?));
+    }
+    let result = greeners::CoxPH::fit_with_names(&times, &events, &x, Some(cov_names.clone()))
+        .map_err(|error| PluginError::new(format!("cox failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Cox PH(k={}, n={}, events={}), C={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.n_events,
+        result.concordance
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| cov_names.clone());
+    let design_names = design_names_for(&terms, x.ncols());
+    let mut model = PluginModel::new("CoxResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    for (key, value) in [
+        ("log_lik", result.log_likelihood),
+        ("log_likelihood", result.log_likelihood),
+        ("concordance", result.concordance),
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_events", result.n_events as f64),
+        ("n_iter", result.n_iter as f64),
+        ("converged", if result.converged { 1.0 } else { 0.0 }),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "hazard_ratios".into(),
+        PluginValue::float_array(result.hazard_ratios.to_vec()),
+    );
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
     Ok(PluginValue::Model(model))
 }
 

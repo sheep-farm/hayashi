@@ -191,22 +191,6 @@ impl DebugState {
     }
 }
 
-#[cfg(feature = "greeners-causal")]
-fn rd_kernel_opt(opt: Option<&Value>) -> std::result::Result<greeners::rd::RdKernel, String> {
-    match opt {
-        None => Ok(greeners::rd::RdKernel::Triangular),
-        Some(Value::Str(s)) => match s.as_str() {
-            "triangular" | "tri" => Ok(greeners::rd::RdKernel::Triangular),
-            "uniform" | "uni" => Ok(greeners::rd::RdKernel::Uniform),
-            "epanechnikov" | "epa" => Ok(greeners::rd::RdKernel::Epanechnikov),
-            other => Err(format!(
-                "kernel '{other}' unknown (triangular|uniform|epanechnikov)"
-            )),
-        },
-        _ => Err("kernel must be string".into()),
-    }
-}
-
 // ── Interpreter ──────────────────────────────────────────────────────────────
 
 pub struct Interpreter {

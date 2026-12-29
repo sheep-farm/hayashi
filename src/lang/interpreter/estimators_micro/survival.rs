@@ -1,4 +1,3 @@
-use super::super::helpers::*;
 use super::super::*;
 
 impl Interpreter {
@@ -39,12 +38,18 @@ impl Interpreter {
                 ))
             }
         };
-        let times = get_col_f64(&df, &time_name)?;
-        let events_f = get_col_f64(&df, &event_name)?;
-        let events: ndarray::Array1<u8> = events_f.iter().map(|&v| v as u8).collect();
-        let result = greeners::KaplanMeier::fit(&times, &events)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::KMResult(Arc::new(result)))
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(time_name),
+            Value::Str(event_name),
+        ];
+        if let Some(value) = self.call_builtin_plugin("km", plugin_args, HashMap::new())? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "km: no plugin registered for builtin 'km' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-survival")]
@@ -78,10 +83,6 @@ impl Interpreter {
             }
             _ => return Err(HayashiError::Type("event= must be string".into())),
         };
-        let times = get_col_f64(&df, &formula_ast.lhs)?;
-        let events_f = get_col_f64(&df, &event_col)?;
-        let events: ndarray::Array1<u8> = events_f.iter().map(|&v| v as u8).collect();
-        // build covariate matrix from RHS variables
         let rhs_vars: Vec<String> = formula_ast
             .rhs
             .iter()
@@ -92,18 +93,18 @@ impl Interpreter {
                 "cox(): formula needs at least one covariate on RHS".into(),
             ));
         }
-        let cols: Vec<ndarray::Array1<f64>> = rhs_vars
-            .iter()
-            .map(|v| get_col_f64(&df, v))
-            .collect::<Result<_>>()?;
-        let n = times.len();
-        let k = cols.len();
-        let mut x_mat = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, col) in cols.iter().enumerate() {
-            x_mat.column_mut(j).assign(col);
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(formula_ast.lhs),
+            Value::Str(event_col),
+            Value::List(Arc::new(rhs_vars.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("cox", plugin_args, HashMap::new())? {
+            return Ok(value);
         }
-        let result = greeners::CoxPH::fit_with_names(&times, &events, &x_mat, Some(rhs_vars))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::CoxResult(Arc::new(result)))
+        Err(HayashiError::Runtime(
+            "cox: no plugin registered for builtin 'cox' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 }

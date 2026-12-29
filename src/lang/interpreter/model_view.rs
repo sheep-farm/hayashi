@@ -264,12 +264,6 @@ impl Value {
         match self {
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => Some(model_view_from_garch(r)),
-            #[cfg(feature = "greeners-survival")]
-            Value::CoxResult(r) => Some(model_view_from_cox(r)),
-            #[cfg(feature = "greeners-causal")]
-            Value::DidResult(r) => Some(model_view_from_did(r)),
-            #[cfg(feature = "greeners-causal")]
-            Value::RdResult(r) => Some(model_view_from_rd(r)),
             #[cfg(feature = "greeners-ols")]
             Value::RecursiveLSResult(r) => Some(model_view_from_recursive_ls(r)),
             #[cfg(feature = "greeners-glm")]
@@ -405,119 +399,8 @@ fn model_view_from_garch(r: &Arc<greeners::garch::GarchResult>) -> ModelView {
         extras,
     }
 }
-#[cfg(feature = "greeners-timeseries")]
-#[cfg(feature = "greeners-survival")]
-#[cfg(feature = "greeners-survival")]
-fn model_view_from_cox(r: &Arc<greeners::survival::CoxResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_events".into(), Value::Int(r.n_events as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("concordance".into(), Value::Float(r.concordance));
-
-    ModelView {
-        type_name: "CoxResult".into(),
-        summary: format!(
-            "Cox PH(k={}, n={}, events={}), C={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.n_events,
-            r.concordance
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
 #[cfg(feature = "greeners-causal")]
 #[cfg(feature = "greeners-causal")]
-fn model_view_from_did(r: &Arc<greeners::did::DidResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("r2".into(), Value::Float(r.r_squared));
-    fit.insert("att".into(), Value::Float(r.att));
-    fit.insert("control_pre_mean".into(), Value::Float(r.control_pre_mean));
-    fit.insert(
-        "control_post_mean".into(),
-        Value::Float(r.control_post_mean),
-    );
-    fit.insert("treated_pre_mean".into(), Value::Float(r.treated_pre_mean));
-    fit.insert(
-        "treated_post_mean".into(),
-        Value::Float(r.treated_post_mean),
-    );
-
-    ModelView {
-        type_name: "DidResult".into(),
-        summary: format!("DiD(ATT={:.4}, n={})", r.att, r.n_obs),
-        variable_names: r.variable_names.clone(),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-causal")]
-#[cfg(feature = "greeners-causal")]
-fn model_view_from_rd(r: &Arc<greeners::rd::RdResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_left".into(), Value::Int(r.n_left as i64));
-    fit.insert("n_right".into(), Value::Int(r.n_right as i64));
-    fit.insert("n_total".into(), Value::Int(r.n_total as i64));
-    fit.insert("bandwidth".into(), Value::Float(r.bandwidth));
-    fit.insert("poly_order".into(), Value::Int(r.poly_order as i64));
-    fit.insert("cutoff".into(), Value::Float(r.cutoff));
-
-    let mut extras = HashMap::new();
-    extras.insert("is_fuzzy".into(), Value::Int(r.is_fuzzy as i64));
-    if let Some(t) = r.first_stage_tau {
-        extras.insert("first_stage_tau".into(), Value::Float(t));
-    }
-    if let Some(se) = r.first_stage_se {
-        extras.insert("first_stage_se".into(), Value::Float(se));
-    }
-
-    let params = Array1::from_vec(vec![r.tau]);
-    let se = Array1::from_vec(vec![r.se]);
-    let t = Array1::from_vec(vec![r.z]);
-    let p = Array1::from_vec(vec![r.p_value]);
-
-    ModelView {
-        type_name: "RdResult".into(),
-        summary: format!(
-            "RD(tau={:.4}, n={}), bw={:.4}",
-            r.tau, r.n_total, r.bandwidth
-        ),
-        variable_names: vec!["tau".into()],
-        params,
-        std_errors: se,
-        test_values: t,
-        p_values: p,
-        conf_lower: Some(Array1::from_vec(vec![r.ci_lower])),
-        conf_upper: Some(Array1::from_vec(vec![r.ci_upper])),
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras,
-    }
-}
 #[cfg(feature = "greeners-ols")]
 #[cfg(feature = "greeners-ols")]
 fn model_view_from_recursive_ls(r: &Arc<greeners::rolling::RecursiveLSResult>) -> ModelView {

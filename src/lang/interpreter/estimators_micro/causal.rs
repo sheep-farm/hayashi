@@ -58,31 +58,26 @@ impl Interpreter {
             .map_err(|e| HayashiError::Runtime(e.to_string()))?
             .to_owned();
 
-        let bw = match opt_map.get("bw") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            None => None,
-            _ => return Err(HayashiError::Runtime("rd: bw must be numeric".into())),
-        };
-        let poly = match opt_map.get("poly") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            None => 1,
-            _ => return Err(HayashiError::Runtime("rd: poly must be integer".into())),
-        };
-        let kernel = rd_kernel_opt(opt_map.get("kernel")).map_err(HayashiError::Runtime)?;
-
-        let result = greeners::rd::RD::fit(
-            &y,
-            &x,
-            cutoff,
-            bw,
-            poly,
-            kernel,
-            Some((outcome_name, running_name)),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::RdResult(Arc::new(result)))
+        let _ = (y, x);
+        let mut plugin_options = HashMap::new();
+        for key in ["bw", "poly", "kernel"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(outcome_name),
+            Value::Str(running_name),
+            Value::Float(cutoff),
+        ];
+        if let Some(value) = self.call_builtin_plugin("rd", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "rd: no plugin registered for builtin 'rd' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-causal")]
@@ -146,36 +141,27 @@ impl Interpreter {
             .map_err(|e| HayashiError::Runtime(e.to_string()))?
             .to_owned();
 
-        let bw = match opt_map.get("bw") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            None => None,
-            _ => return Err(HayashiError::Runtime("fuzzy_rd: bw must be numeric".into())),
-        };
-        let poly = match opt_map.get("poly") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            None => 1,
-            _ => {
-                return Err(HayashiError::Runtime(
-                    "fuzzy_rd: poly must be integer".into(),
-                ))
+        let _ = (y, d, x);
+        let mut plugin_options = HashMap::new();
+        for key in ["bw", "poly", "kernel"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-        };
-        let kernel = rd_kernel_opt(opt_map.get("kernel")).map_err(HayashiError::Runtime)?;
-
-        let result = greeners::rd::RD::fit_fuzzy(
-            &y,
-            &d,
-            &x,
-            cutoff,
-            bw,
-            poly,
-            kernel,
-            Some((outcome_name, running_name, treatment_name)),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::RdResult(Arc::new(result)))
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(outcome_name),
+            Value::Str(running_name),
+            Value::Str(treatment_name),
+            Value::Float(cutoff),
+        ];
+        if let Some(value) = self.call_builtin_plugin("fuzzy_rd", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "fuzzy_rd: no plugin registered for builtin 'fuzzy_rd' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-causal")]
@@ -270,18 +256,28 @@ impl Interpreter {
             _ => return Err(HayashiError::Runtime("psm: boot must be integer".into())),
         };
 
-        let result = greeners::psm::PSM::fit(
-            &y,
-            &d,
-            &x,
-            k,
-            caliper,
-            with_replacement,
-            n_boot,
-            Some((outcome_name, treatment_name, covariate_names)),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::PsmResult(Arc::new(result)))
+        let _ = (y, d, x, k, caliper, with_replacement, n_boot);
+        let mut plugin_options = HashMap::new();
+        for key in ["k", "caliper", "replace", "boot"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(outcome_name),
+            Value::Str(treatment_name),
+            Value::List(Arc::new(
+                covariate_names.into_iter().map(Value::Str).collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("psm", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "psm: no plugin registered for builtin 'psm' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-causal")]
@@ -365,19 +361,28 @@ impl Interpreter {
             _ => return Err(HayashiError::Runtime("synth(): covs must be a list".into())),
         };
 
-        let gdf =
-            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
-        let result = greeners::synth::SyntheticControl::fit(
-            &outcome_col,
-            &treated_unit,
-            t0,
-            &gdf,
-            &id_col,
-            &time_col,
-            cov_cols.as_deref(),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::SynthResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("id".into(), Value::Str(id_col));
+        plugin_options.insert("time".into(), Value::Str(time_col));
+        if let Some(covs) = cov_cols {
+            plugin_options.insert(
+                "covs".into(),
+                Value::List(Arc::new(covs.into_iter().map(Value::Str).collect())),
+            );
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(outcome_col),
+            Value::Str(treated_unit),
+            Value::Float(t0),
+        ];
+        if let Some(value) = self.call_builtin_plugin("synth", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "synth: no plugin registered for builtin 'synth' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-causal")]
@@ -413,13 +418,25 @@ impl Interpreter {
                 "did(): formula must have exactly 2 variables on RHS: treated + post".into(),
             ));
         }
-        let y = get_col_f64(&df, &formula_ast.lhs)?;
-        let treated = get_col_f64(&df, &rhs_vars[0])?;
-        let post = get_col_f64(&df, &rhs_vars[1])?;
-        let cov = resolve_cov_full(opt_map, &df)?;
-        let result = greeners::DiffInDiff::fit(&y, &treated, &post, cov)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::DidResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        for key in ["cov", "cluster", "cluster2", "nw"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(formula_ast.lhs),
+            Value::Str(rhs_vars[0].clone()),
+            Value::Str(rhs_vars[1].clone()),
+        ];
+        if let Some(value) = self.call_builtin_plugin("did", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "did: no plugin registered for builtin 'did' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(all(feature = "greeners-causal", feature = "greeners-ols"))]

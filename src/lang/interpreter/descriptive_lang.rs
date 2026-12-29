@@ -43,34 +43,6 @@ fn esttab_stars(p: Option<f64>) -> &'static str {
     }
 }
 
-fn esttab_extract_std(
-    label: &str,
-    vnames: &Option<Vec<String>>,
-    params: &ndarray::Array1<f64>,
-    se: &ndarray::Array1<f64>,
-    pv: &ndarray::Array1<f64>,
-    n: usize,
-) -> ModelInfo {
-    let k = params.len();
-    let fb: Vec<String> = (0..k).map(|i| format!("x{i}")).collect();
-    let nm = vnames.as_ref().unwrap_or(&fb);
-    let coefs: Vec<CoefRow> = nm
-        .iter()
-        .zip(params.iter())
-        .zip(se.iter())
-        .zip(pv.iter())
-        .map(|(((n, &c), &s), &p)| (n.clone(), c, Some(s), Some(p)))
-        .collect();
-    ModelInfo {
-        label: label.to_string(),
-        coefs,
-        n,
-        r2: None,
-        adj_r2: None,
-        ll: None,
-    }
-}
-
 fn fit_float(fit: &std::collections::HashMap<String, Value>, keys: &[&str]) -> Option<f64> {
     for k in keys {
         if let Some(Value::Float(v)) = fit.get(*k) {
@@ -144,6 +116,8 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
         }
     } else if mv.type_name == "FE2SLSResult" {
         "FE-IV".to_string()
+    } else if mv.type_name == "CoxResult" {
+        "CoxPH".to_string()
     } else if mv.type_name == "MixedResult" {
         "MixedLM".to_string()
     } else if mv.type_name == "TobitResult" {
@@ -2016,6 +1990,15 @@ impl Interpreter {
                         "LowessResult" => {
                             "esttab() does not support lowess — use predict to extract smoothed values"
                         }
+                        "DidResult" => {
+                            "esttab() does not support did/km — result has its own format; use print()"
+                        }
+                        "KMResult" => {
+                            "esttab() does not support did/km — result has its own format; use print()"
+                        }
+                        "RdResult" | "SynthResult" | "PsmResult" => {
+                            "esttab() does not support causal estimators (rd, psm, synth) — use print()"
+                        }
                         "MiceResult" => {
                             "esttab() does not support MICE (multiple datasets) — estimate model in each dataset and use Rubin's rules"
                         }
@@ -2023,41 +2006,10 @@ impl Interpreter {
                     };
                     return Err(HayashiError::Runtime(message.into()));
                 }
-                #[cfg(feature = "greeners-survival")]
-                Value::CoxResult(r) => {
-                    models.push(esttab_extract_std(
-                        "CoxPH",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
                 #[cfg(feature = "greeners-ols")]
                 Value::RollingResult(_) | Value::RecursiveLSResult(_) => {
                     return Err(HayashiError::Runtime(
                     "esttab() does not support rolling/recursive — coefficients vary over time; use print()".into()
-                ));
-                }
-                #[cfg(feature = "greeners-causal")]
-                Value::DidResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support did/km — result has its own format; use print()"
-                            .into(),
-                    ));
-                }
-                #[cfg(feature = "greeners-survival")]
-                Value::KMResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support did/km — result has its own format; use print()"
-                            .into(),
-                    ));
-                }
-                #[cfg(feature = "greeners-causal")]
-                Value::RdResult(_) | Value::SynthResult(_) | Value::PsmResult(_) => {
-                    return Err(HayashiError::Runtime(
-                    "esttab() does not support causal estimators (rd, psm, synth) — use print()".into()
                 ));
                 }
                 #[cfg(feature = "greeners-glm")]
