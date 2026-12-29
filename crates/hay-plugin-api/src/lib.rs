@@ -193,6 +193,9 @@ impl PluginTable {
 pub struct PluginModel {
     pub type_name: String,
     pub summary: String,
+    /// Optional full rendered display (e.g. a formatted regression table).
+    /// When absent the host falls back to `summary`.
+    pub display: Option<String>,
     pub terms: Vec<String>,
     pub estimates: Vec<f64>,
     pub std_errors: Vec<f64>,
@@ -233,6 +236,11 @@ impl PluginModel {
 
     pub fn with_fit(mut self, key: impl Into<String>, value: f64) -> Self {
         self.fit.insert(key.into(), value);
+        self
+    }
+
+    pub fn with_display(mut self, display: impl Into<String>) -> Self {
+        self.display = Some(display.into());
         self
     }
 }
@@ -358,6 +366,18 @@ impl PluginValue {
     }
 }
 
+/// A global Hayashi builtin backed by a plugin function.
+///
+/// The host may call `function` when the user invokes `name(...)` as a
+/// top-level builtin. The plugin remains responsible for the function's
+/// domain-specific argument convention; the host owns formula/table
+/// adaptation for language-level syntax.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PluginBuiltin {
+    pub name: &'static str,
+    pub function: &'static str,
+}
+
 /// Implemented by Hayashi plugins (first-party in-process or external).
 pub trait Plugin {
     fn name(&self) -> &str;
@@ -381,6 +401,14 @@ pub trait Plugin {
             api_version: self.api_version(),
             description: self.description().map(str::to_string),
         }
+    }
+
+    /// Global language builtins backed by this plugin.
+    ///
+    /// Defaults to none: a plugin is reachable only through its namespace
+    /// unless it explicitly binds a builtin name.
+    fn builtins(&self) -> &'static [PluginBuiltin] {
+        &[]
     }
 
     fn call(&mut self, func_name: &str, args: &[PluginValue]) -> Result<PluginValue, PluginError>;

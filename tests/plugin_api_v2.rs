@@ -1,6 +1,6 @@
 use hayashi_lang::lang::host_api::Session;
 use hayashi_lang::plugin_api::{
-    Plugin, PluginError, PluginModel, PluginTable, PluginValue, PLUGIN_API_VERSION,
+    Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue, PLUGIN_API_VERSION,
 };
 use std::collections::BTreeMap;
 
@@ -97,6 +97,40 @@ impl Plugin for DemoPlugin {
             return Ok(PluginValue::Float(x * factor));
         }
         self.call(func, args)
+    }
+}
+
+struct FmbBinderPlugin;
+
+impl Plugin for FmbBinderPlugin {
+    fn name(&self) -> &str {
+        "binder"
+    }
+
+    fn builtins(&self) -> &'static [PluginBuiltin] {
+        &[PluginBuiltin {
+            name: "fmb",
+            function: "fmb",
+        }]
+    }
+
+    fn call(&mut self, func: &str, _args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+        if func != "fmb" {
+            return Err(PluginError::new(format!("unknown function '{func}'")));
+        }
+        let mut model = PluginModel::new("BoundFmb", "BoundFmb")
+            .with_coefficients(
+                vec!["x".into()],
+                vec![7.0],
+                vec![0.5],
+                vec![14.0],
+                vec![0.01],
+            )
+            .with_fit("n_periods", 1.0);
+        model
+            .extras
+            .insert("via_plugin".into(), PluginValue::Text("yes".into()));
+        Ok(PluginValue::Model(model))
     }
 }
 
@@ -197,4 +231,56 @@ fn unregister_plugin_removes_namespace() {
     assert!(session.interp.unregister_plugin("demo"));
     assert!(!session.interp.unregister_plugin("demo"));
     assert!(!session.interp.has_plugin("demo"));
+}
+
+#[test]
+fn plugin_builtin_binding_dispatches_global_fmb() {
+    let mut session = Session::new();
+    session
+        .register_plugin("binder", Box::new(FmbBinderPlugin))
+        .unwrap();
+    let result = session.run(
+        r#"
+let df = dataframe({"y": [1.0, 2.0, 3.0, 4.0], "x": [1.0, 2.0, 3.0, 4.0], "t": [1.0, 1.0, 2.0, 2.0]})
+let m = fmb(y ~ x, df, time=t)
+assert(m["via_plugin"] == "yes", "plugin builtin used")
+assert(coef(m, "x") == 7.0, "plugin builtin coefficient")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+
+    session.reset();
+    let after_reset = session.run(
+        r#"
+let df = dataframe({"y": [1.0, 2.0, 3.0, 4.0], "x": [1.0, 2.0, 3.0, 4.0], "t": [1.0, 1.0, 2.0, 2.0]})
+let m = fmb(y ~ x, df, time=t)
+assert(m["via_plugin"] == "yes", "plugin builtin survives session reset")
+"#,
+    );
+    assert!(
+        after_reset.error.is_none(),
+        "reset runtime error: {:?}",
+        after_reset.error
+    );
+
+    let conflict = session.register_plugin("other", Box::new(FmbBinderPlugin));
+    assert!(conflict.is_err(), "duplicate builtin binding must fail");
+
+    assert!(session.interp.unregister_plugin("binder"));
+    let fallback = session.run(
+        r#"
+let df = dataframe({
+  "y": [3.1, 4.9, 7.1, 8.9, 2.9, 5.1, 6.9, 9.1, 3.05, 4.95, 7.05, 8.95],
+  "x": [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0],
+  "t": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
+})
+let m = fmb(y ~ x, df, time=t)
+assert(m["fit"]["n_periods"] == 3, "legacy fallback after unregister")
+"#,
+    );
+    assert!(
+        fallback.error.is_none(),
+        "fallback runtime error: {:?}",
+        fallback.error
+    );
 }

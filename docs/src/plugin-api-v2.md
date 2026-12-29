@@ -46,6 +46,8 @@ Neutral values cover scalars, homogeneous Arrow arrays (`PluginValue::Array`),
 named Arrow tables (`PluginTable`), lists, dicts and generic models
 (`PluginModel`). Model results are converted by the host into `ModelView` /
 `GenericModel`, so `tidy()`, `glance()` and field access work generically.
+`PluginModel.summary` is the short hover summary; `PluginModel.display`
+optionally carries the full rendered table shown by the REPL/CLI.
 
 ## Registering from a host
 
@@ -120,6 +122,32 @@ coef(m, "cons_beta")
 Arguments are `(table, y_col, x_cols, time_col [, nw_lags])`; the result is a
 generic `FamaMacBethResult` model with periods/observations/Newey-West lag fit
 metadata.
+
+## Global builtin bindings
+
+A plugin may back a top-level Hayashi builtin through `Plugin::builtins`:
+
+```rust
+use hay_plugin_api::{Plugin, PluginBuiltin, PluginValue};
+
+impl Plugin for MyPlugin {
+    fn builtins(&self) -> &'static [PluginBuiltin] {
+        &[PluginBuiltin {
+            name: "fmb",
+            function: "fmb",
+        }]
+    }
+    // ...
+}
+```
+
+The host routes the global `fmb(...)` builtin to the registered plugin
+function while still owning language-level formula materialization. The host
+passes a neutral table plus column names; the plugin performs estimation.
+Conflicting bindings from two different namespaces are rejected at
+registration, and unregistering the plugin restores the legacy fallback.
+`GreenersPlugin` binds `fmb` in this way, so registering it makes both
+`greeners::fmb(...)` and the top-level `fmb(...)` use the in-process plugin.
 
 ## Named options
 

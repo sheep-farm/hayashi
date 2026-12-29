@@ -225,6 +225,8 @@ pub struct Interpreter {
     imported: HashSet<String>,
     plugin_paths: Vec<String>,
     pub plugins: HashMap<String, Box<dyn super::plugin::HayashiPlugin>>,
+    /// Builtin name -> (plugin namespace, plugin function).
+    pub(crate) builtin_bindings: HashMap<String, (String, String)>,
     capturing: bool,
     /// When false, the last expression of a cell is captured but not auto-printed.
     /// Used by the Jupyter kernel to avoid duplicate output.
@@ -268,6 +270,7 @@ impl Interpreter {
             imported: HashSet::new(),
             plugin_paths: Vec::new(),
             plugins: HashMap::new(),
+            builtin_bindings: HashMap::new(),
             capturing: false,
             auto_display: true,
             last_expr_value: None,
@@ -1111,14 +1114,69 @@ impl Interpreter {
         }
         let adapter = crate::lang::plugin::inprocess::InProcessPlugin::new(plugin)
             .map_err(HayashiError::Runtime)?;
+        let bindings: Vec<hay_plugin_api::PluginBuiltin> =
+            crate::lang::plugin::HayashiPlugin::builtins(&adapter).to_vec();
+        for binding in &bindings {
+            if binding.name.is_empty() || binding.function.is_empty() {
+                return Err(HayashiError::Runtime(
+                    "register_plugin: builtin binding name and function cannot be empty".into(),
+                ));
+            }
+            if let Some((existing_ns, _)) = self.builtin_bindings.get(binding.name) {
+                if existing_ns != namespace {
+                    return Err(HayashiError::Runtime(format!(
+                        "register_plugin: builtin '{}' is already provided by plugin '{}'",
+                        binding.name, existing_ns
+                    )));
+                }
+            }
+        }
+        if self.plugins.remove(namespace).is_some() {
+            self.builtin_bindings
+                .retain(|_, (owner, _)| owner != namespace);
+        }
         self.plugins
             .insert(namespace.to_string(), Box::new(adapter));
+        for binding in bindings {
+            self.builtin_bindings.insert(
+                binding.name.to_string(),
+                (namespace.to_string(), binding.function.to_string()),
+            );
+        }
         Ok(())
     }
 
     /// Removes a registered plugin namespace; returns true if it existed.
     pub fn unregister_plugin(&mut self, namespace: &str) -> bool {
-        self.plugins.remove(namespace).is_some()
+        let removed = self.plugins.remove(namespace).is_some();
+        if removed {
+            self.builtin_bindings
+                .retain(|_, (owner, _)| owner != namespace);
+        }
+        removed
+    }
+
+    /// Calls the plugin registered for a global builtin, if any.
+    ///
+    /// Returns `Ok(None)` when no plugin backs the builtin so the caller can
+    /// keep a legacy implementation as fallback.
+    pub(super) fn call_builtin_plugin(
+        &mut self,
+        builtin: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        let Some((namespace, function)) = self.builtin_bindings.get(builtin).cloned() else {
+            return Ok(None);
+        };
+        let Some(mut plugin) = self.plugins.remove(&namespace) else {
+            return Ok(None);
+        };
+        let result = plugin
+            .call_with_options(&function, &args, &options)
+            .map_err(|error| HayashiError::Runtime(format!("plugin '{namespace}' error: {error}")));
+        self.plugins.insert(namespace, plugin);
+        result.map(Some)
     }
 
     /// Returns true when a plugin namespace is registered.

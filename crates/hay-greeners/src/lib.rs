@@ -6,10 +6,11 @@
 
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
 use greeners::{CovarianceType, DataFrame, Formula, OLS};
-use hay_plugin_api::{Plugin, PluginError, PluginModel, PluginTable, PluginValue};
+use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Greeners in-process plugin.
 #[derive(Default)]
@@ -32,6 +33,13 @@ impl Plugin for GreenersPlugin {
 
     fn description(&self) -> Option<&str> {
         Some("Greeners econometrics models (in-process slice)")
+    }
+
+    fn builtins(&self) -> &'static [PluginBuiltin] {
+        &[PluginBuiltin {
+            name: "fmb",
+            function: "fmb",
+        }]
     }
 
     fn call(&mut self, func_name: &str, args: &[PluginValue]) -> Result<PluginValue, PluginError> {
@@ -279,6 +287,7 @@ fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
     }
     let result = OLS::fit(&y, &x, cov_type)
         .map_err(|error| PluginError::new(format!("OLS failed: {error}")))?;
+    let display = result.to_string();
     let fitted = x.dot(&result.params);
     let residuals: Vec<f64> = y
         .iter()
@@ -291,13 +300,15 @@ fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
         result.n_obs,
         result.r_squared
     );
-    let mut model = PluginModel::new("OlsResult", summary).with_coefficients(
-        terms,
-        result.params.to_vec(),
-        result.std_errors.to_vec(),
-        result.t_values.to_vec(),
-        result.p_values.to_vec(),
-    );
+    let mut model = PluginModel::new("OlsResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
     model.conf_lower = Some(result.conf_lower.to_vec());
     model.conf_upper = Some(result.conf_upper.to_vec());
     model.residuals = Some(residuals);
@@ -415,13 +426,23 @@ fn handle_fmb(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
         result.n_obs_total,
         result.nw_lags
     );
-    let mut model = PluginModel::new("FamaMacBethResult", summary).with_coefficients(
-        result.variable_names,
-        result.params.to_vec(),
-        result.std_errors.to_vec(),
-        result.t_values.to_vec(),
-        result.p_values.to_vec(),
-    );
+    let display = result.to_string();
+    let coefficients = coef_table(
+        &result.variable_names,
+        result.params.as_slice().unwrap_or(&[]),
+        result.std_errors.as_slice().unwrap_or(&[]),
+        result.t_values.as_slice().unwrap_or(&[]),
+        result.p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("FamaMacBethResult", summary)
+        .with_coefficients(
+            result.variable_names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
     model
         .fit
         .insert("n_periods".into(), result.n_periods as f64);
@@ -429,7 +450,45 @@ fn handle_fmb(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
         .fit
         .insert("n_obs_total".into(), result.n_obs_total as f64);
     model.fit.insert("nw_lags".into(), result.nw_lags as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("n_periods", PluginValue::Int(result.n_periods as i64)),
+            ("n_obs_total", PluginValue::Int(result.n_obs_total as i64)),
+            ("nw_lags", PluginValue::Int(result.nw_lags as i64)),
+        ]),
+    );
     Ok(PluginValue::Model(model))
+}
+
+fn coef_table(
+    names: &[String],
+    params: &[f64],
+    std_errors: &[f64],
+    t_values: &[f64],
+    p_values: &[f64],
+) -> Result<PluginTable, PluginError> {
+    let name_col: ArrayRef = Arc::new(StringArray::from(
+        (0..params.len())
+            .map(|index| {
+                names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{index}"))
+            })
+            .collect::<Vec<_>>(),
+    ));
+    let float_col = |values: Vec<f64>| -> ArrayRef { Arc::new(Float64Array::from(values)) };
+    PluginTable::try_new(vec![
+        ("variable".to_string(), name_col),
+        ("coef".to_string(), float_col(params.to_vec())),
+        ("std_err".to_string(), float_col(std_errors.to_vec())),
+        ("t".to_string(), float_col(t_values.to_vec())),
+        ("p_value".to_string(), float_col(p_values.to_vec())),
+    ])
 }
 
 fn set_arg(args: &mut Vec<PluginValue>, index: usize, value: PluginValue) {

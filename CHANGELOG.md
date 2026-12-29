@@ -54,6 +54,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `confidence_level=0.95`, Markowitz constraint keys) via
   `Plugin::call_with_options`; unknown options are rejected. Greeners and
   Frenchrs plugins validate and accept these options.
+- **Global builtin bindings:** plugins declare top-level builtins via
+  `Plugin::builtins` (`PluginBuiltin { name, function }`). `GreenersPlugin`
+  binds `fmb` to the in-process Fama-MacBeth implementation; the host keeps
+  formula materialization and falls back to the legacy path when no plugin is
+  registered or after the plugin is unregistered. `PluginModel.display`
+  separates the full rendered model table from the short `summary`.
 
 ### Changed
 

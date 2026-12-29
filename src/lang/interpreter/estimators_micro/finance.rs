@@ -48,6 +48,27 @@ impl Interpreter {
 
         let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
 
+        // Prefer a registered in-process plugin bound to the global `fmb`
+        // builtin. The host still owns formula materialization; the plugin
+        // receives a neutral table plus column names.
+        let plugin_args = vec![
+            Value::DataFrame(df.clone()),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+            Value::Str(time_col.clone()),
+            Value::Int(nw_lags as i64),
+        ];
+        if let Some(value) = self.call_builtin_plugin("fmb", plugin_args, HashMap::new())? {
+            return Ok(value);
+        }
+
         let result = greeners::fama_macbeth::FamaMacBeth::fit(&g_formula, &df, &time_col, nw_lags)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
 

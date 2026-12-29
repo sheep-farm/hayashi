@@ -37,6 +37,12 @@ pub trait HayashiPlugin {
         1
     }
 
+    /// Global builtins backed by this plugin (empty for external plugins
+    /// unless they opt in).
+    fn builtins(&self) -> &'static [hay_plugin_api::PluginBuiltin] {
+        &[]
+    }
+
     /// Plugin identity and compatibility metadata.
     fn metadata(&self) -> hay_plugin_api::PluginMetadata {
         hay_plugin_api::PluginMetadata {

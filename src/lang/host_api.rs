@@ -112,8 +112,10 @@ impl Session {
 
     pub fn reset(&mut self) {
         let plugins = std::mem::take(&mut self.interp.plugins);
+        let builtin_bindings = std::mem::take(&mut self.interp.builtin_bindings);
         let mut interp = Interpreter::new();
         interp.plugins = plugins;
+        interp.builtin_bindings = builtin_bindings;
         interp.set_auto_display(false);
         self.interp = interp;
     }

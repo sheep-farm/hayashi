@@ -91,3 +91,25 @@ assert(glance(m)["n_periods"][0] == 3, "fmb n_periods")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_fmb_backs_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [3.1, 4.9, 7.1, 8.9, 2.9, 5.1, 6.9, 9.1, 3.05, 4.95, 7.05, 8.95],
+  "x": [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0],
+  "t": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
+})
+let m = fmb(y ~ x, df, time=t, nw=1)
+assert(abs(coef(m, "x") - 2.0) < 0.1, "global fmb slope")
+assert(abs(coef(m, "const") - 1.0) < 0.1, "global fmb intercept")
+assert(glance(m)["n_periods"][0] == 3, "global fmb periods")
+assert(m["fit"]["n_periods"] == 3, "global fmb fit field")
+assert(nrow(m["coefficients"]) == 2, "global fmb coefficients")
+assert(m["display"] != "", "global fmb display")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

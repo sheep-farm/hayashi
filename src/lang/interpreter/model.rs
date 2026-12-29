@@ -83,11 +83,21 @@ pub trait Model: std::fmt::Display + Any + Send + Sync {
 pub struct GenericModel {
     view: ModelView,
     fields: std::collections::HashMap<String, Value>,
+    display: Option<String>,
 }
 
 impl GenericModel {
     pub fn new(view: ModelView, fields: std::collections::HashMap<String, Value>) -> Self {
-        Self { view, fields }
+        Self {
+            view,
+            fields,
+            display: None,
+        }
+    }
+
+    pub fn with_display(mut self, display: Option<String>) -> Self {
+        self.display = display;
+        self
     }
 
     pub fn view(&self) -> &ModelView {
@@ -101,7 +111,10 @@ impl GenericModel {
 
 impl std::fmt::Display for GenericModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.view.summary)
+        match &self.display {
+            Some(display) => write!(f, "{display}"),
+            None => write!(f, "{}", self.view.summary),
+        }
     }
 }
 
@@ -120,6 +133,14 @@ impl Model for GenericModel {
 
     fn to_model_view(&self) -> ModelView {
         self.view.clone()
+    }
+
+    fn residuals(&self) -> Option<Array1<f64>> {
+        self.view.residuals.clone()
+    }
+
+    fn fitted_values(&self) -> Option<Array1<f64>> {
+        self.view.fitted_values.clone()
     }
 
     fn field(&self, name: &str) -> Result<Value> {

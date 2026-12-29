@@ -57,6 +57,10 @@ impl HayashiPlugin for InProcessPlugin {
         self.inner.metadata()
     }
 
+    fn builtins(&self) -> &'static [hay_plugin_api::PluginBuiltin] {
+        self.inner.builtins()
+    }
+
     fn call(&mut self, func_name: &str, args: &[Value]) -> Result<Value, String> {
         self.call_with_options(func_name, args, &HashMap::new())
     }
@@ -187,6 +191,7 @@ fn model_view_to_plugin_model(view: &ModelView) -> Result<PluginModel, String> {
     Ok(PluginModel {
         type_name: view.type_name.clone(),
         summary: view.summary.clone(),
+        display: None,
         terms: view.variable_names.clone(),
         estimates: view.params.to_vec(),
         std_errors: view.std_errors.to_vec(),
@@ -209,8 +214,15 @@ fn scalar_f64(value: &Value) -> Option<f64> {
     }
 }
 
+fn numeric_list(values: &[f64]) -> Value {
+    Value::List(Arc::new(values.iter().map(|&v| Value::Float(v)).collect()))
+}
+
 fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     let len = model.estimates.len();
+    let type_name = model.type_name;
+    let summary = model.summary;
+    let display = model.display;
     let terms = resize_terms(model.terms, len);
     let params = resize_f64(model.estimates, len);
     let std_errors = resize_f64(model.std_errors, len);
@@ -218,6 +230,8 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     let p_values = resize_f64(model.p_values, len);
     let conf_lower = model.conf_lower.map(|values| resize_f64(values, len));
     let conf_upper = model.conf_upper.map(|values| resize_f64(values, len));
+    let residuals = model.residuals.map(|values| resize_f64(values, len));
+    let fitted_values = model.fitted_values.map(|values| resize_f64(values, len));
     let fit: HashMap<String, Value> = model
         .fit
         .into_iter()
@@ -234,18 +248,49 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
         Value::List(Arc::new(terms.iter().cloned().map(Value::Str).collect())),
     );
     fields.insert(
+        "variable_names".into(),
+        Value::List(Arc::new(terms.iter().cloned().map(Value::Str).collect())),
+    );
+    fields.insert(
         "params".into(),
-        Value::List(Arc::new(params.iter().map(|&v| Value::Float(v)).collect())),
+        numeric_list(params.as_slice().unwrap_or(&[])),
     );
     fields.insert(
         "std_errors".into(),
-        Value::List(Arc::new(
-            std_errors.iter().map(|&v| Value::Float(v)).collect(),
-        )),
+        numeric_list(std_errors.as_slice().unwrap_or(&[])),
     );
+    fields.insert("summary".into(), Value::Str(summary.clone()));
+    fields.insert(
+        "display".into(),
+        Value::Str(display.clone().unwrap_or_else(|| summary.clone())),
+    );
+    fields.insert("type_name".into(), Value::Str(type_name.clone()));
+    if let Some(ref values) = conf_lower {
+        fields.insert(
+            "conf_lower".into(),
+            numeric_list(values.as_slice().unwrap_or(&[])),
+        );
+    }
+    if let Some(ref values) = conf_upper {
+        fields.insert(
+            "conf_upper".into(),
+            numeric_list(values.as_slice().unwrap_or(&[])),
+        );
+    }
+    if let Some(ref values) = residuals {
+        fields.insert(
+            "residuals".into(),
+            numeric_list(values.as_slice().unwrap_or(&[])),
+        );
+    }
+    if let Some(ref values) = fitted_values {
+        let fitted = numeric_list(values.as_slice().unwrap_or(&[]));
+        fields.insert("fitted".into(), fitted.clone());
+        fields.insert("fitted_values".into(), fitted);
+    }
     let view = ModelView {
-        type_name: model.type_name,
-        summary: model.summary,
+        type_name,
+        summary,
         variable_names: terms,
         params,
         std_errors,
@@ -254,12 +299,12 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
         conf_lower,
         conf_upper,
         fit,
-        residuals: model.residuals.map(|values| resize_f64(values, len)),
-        fitted_values: model.fitted_values.map(|values| resize_f64(values, len)),
+        residuals,
+        fitted_values,
         x: None,
         extras,
     };
-    let model: Arc<dyn Model> = Arc::new(GenericModel::new(view, fields));
+    let model: Arc<dyn Model> = Arc::new(GenericModel::new(view, fields).with_display(display));
     Ok(Value::Model(model))
 }
 
