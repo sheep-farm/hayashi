@@ -272,8 +272,6 @@ impl Value {
             Value::ArdlResult(r) => Some(model_view_from_ardl(r)),
             #[cfg(feature = "greeners-survival")]
             Value::CoxResult(r) => Some(model_view_from_cox(r)),
-            #[cfg(feature = "greeners-panel")]
-            Value::ThresholdResult(r) => Some(model_view_from_threshold(r)),
             #[cfg(feature = "greeners-causal")]
             Value::DidResult(r) => Some(model_view_from_did(r)),
             #[cfg(feature = "greeners-causal")]
@@ -298,14 +296,6 @@ impl Value {
             Value::SVarResult(r) => Some(model_view_from_svar(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::VarmaResult(r) => Some(model_view_from_varma(r)),
-            #[cfg(feature = "greeners-panel")]
-            Value::AbResult(r) => Some(model_view_from_ab(r)),
-            #[cfg(feature = "greeners-panel")]
-            Value::SysGmmResult(r) => Some(model_view_from_sys_gmm(r)),
-            #[cfg(feature = "greeners-panel")]
-            Value::PcseResult(r) => Some(model_view_from_pcse(r)),
-            #[cfg(feature = "greeners-panel")]
-            Value::PanelGlsResult(r) => Some(model_view_from_panel_gls(r)),
             #[cfg(feature = "greeners-ols")]
             Value::RollingResult(r) => Some(model_view_from_rolling(r)),
             Value::ModelResult {
@@ -549,44 +539,6 @@ fn model_view_from_cox(r: &Arc<greeners::survival::CoxResult>) -> ModelView {
         std_errors: r.std_errors.clone(),
         test_values: r.z_values.clone(),
         p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-panel")]
-#[cfg(feature = "greeners-panel")]
-fn model_view_from_threshold(r: &Arc<greeners::threshold::ThresholdResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_search".into(), Value::Int(r.n_search as i64));
-    fit.insert("r2".into(), Value::Float(r.r_squared));
-    fit.insert("ssr_min".into(), Value::Float(r.ssr_min));
-
-    let mut params = r.params_regime1.to_vec();
-    params.extend(r.params_regime2.iter());
-    params.push(r.threshold_gamma);
-    let n = params.len();
-    let names: Vec<String> = (0..r.params_regime1.len())
-        .map(|i| format!("regime1_x{i}"))
-        .chain((0..r.params_regime2.len()).map(|i| format!("regime2_x{i}")))
-        .chain(std::iter::once("threshold".into()))
-        .collect();
-
-    ModelView {
-        type_name: "ThresholdResult".into(),
-        summary: format!(
-            "Threshold(gamma={:.4}, n_search={}), R2={:.4}",
-            r.threshold_gamma, r.n_search, r.r_squared
-        ),
-        variable_names: names,
-        params: Array1::from(params),
-        std_errors: Array1::zeros(n),
-        test_values: Array1::zeros(n),
-        p_values: Array1::ones(n),
         conf_lower: None,
         conf_upper: None,
         fit,
@@ -1131,140 +1083,7 @@ fn model_view_from_vecm(r: &Arc<greeners::vecm::VecmResult>) -> ModelView {
 }
 #[cfg(feature = "greeners-panel")]
 #[cfg(feature = "greeners-panel")]
-fn model_view_from_ab(r: &Arc<greeners::dynamic_panel::ArellanoBondResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_entities".into(), Value::Int(r.n_entities as i64));
-    fit.insert("sargan_stat".into(), Value::Float(r.sargan_stat));
-    fit.insert("sargan_pvalue".into(), Value::Float(r.sargan_pvalue));
-    fit.insert("n_instruments".into(), Value::Int(r.n_instruments as i64));
-
-    ModelView {
-        type_name: "AbResult".into(),
-        summary: format!(
-            "Arellano-Bond(k={}, n={}, entities={})",
-            r.params.len(),
-            r.n_obs,
-            r.n_entities
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
 #[cfg(feature = "greeners-panel")]
-#[cfg(feature = "greeners-panel")]
-fn model_view_from_sys_gmm(r: &Arc<greeners::dynamic_panel::SystemGmmResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs_fd".into(), Value::Int(r.n_obs_fd as i64));
-    fit.insert("n_obs_lev".into(), Value::Int(r.n_obs_lev as i64));
-    fit.insert("n_entities".into(), Value::Int(r.n_entities as i64));
-    fit.insert("sargan_stat".into(), Value::Float(r.sargan_stat));
-    fit.insert("sargan_pvalue".into(), Value::Float(r.sargan_pvalue));
-    fit.insert("n_instruments".into(), Value::Int(r.n_instruments as i64));
-
-    ModelView {
-        type_name: "SysGmmResult".into(),
-        summary: format!(
-            "System GMM(k={}, n_fd={}, n_lev={})",
-            r.params.len(),
-            r.n_obs_fd,
-            r.n_obs_lev
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-panel")]
-#[cfg(feature = "greeners-panel")]
-fn model_view_from_pcse(r: &Arc<greeners::panel::PcseResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_entities".into(), Value::Int(r.n_entities as i64));
-    fit.insert("t_periods".into(), Value::Int(r.t_periods as i64));
-    fit.insert("df_resid".into(), Value::Int(r.df_resid as i64));
-    fit.insert("r2".into(), Value::Float(r.r_squared));
-    fit.insert("sigma".into(), Value::Float(r.sigma));
-
-    ModelView {
-        type_name: "PcseResult".into(),
-        summary: format!(
-            "PCSE(k={}, n={}, entities={}), R2={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.n_entities,
-            r.r_squared
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-panel")]
-#[cfg(feature = "greeners-panel")]
-fn model_view_from_panel_gls(r: &Arc<greeners::panel::PanelGlsResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_entities".into(), Value::Int(r.n_entities as i64));
-    fit.insert("t_periods".into(), Value::Int(r.t_periods as i64));
-    fit.insert("df_resid".into(), Value::Int(r.df_resid as i64));
-    fit.insert("r2".into(), Value::Float(r.r_squared));
-    fit.insert("sigma".into(), Value::Float(r.sigma));
-
-    let mut extras = HashMap::new();
-    extras.insert("panels".into(), Value::Str(format!("{:?}", r.panels)));
-
-    ModelView {
-        type_name: "PanelGlsResult".into(),
-        summary: format!(
-            "Panel GLS(k={}, n={}, entities={}), R2={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.n_entities,
-            r.r_squared
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras,
-    }
-}
 #[cfg(feature = "greeners-ols")]
 #[cfg(feature = "greeners-ols")]
 fn model_view_from_rolling(r: &Arc<greeners::rolling::RollingResult>) -> ModelView {

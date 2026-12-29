@@ -79,75 +79,9 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             x: None,
         }),
         #[cfg(feature = "greeners-panel")]
-        Value::AbResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: ab_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-panel")]
-        Value::SysGmmResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: sysgmm_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-panel")]
-        Value::PcseResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: pcse_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-panel")]
-        Value::PanelGlsResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: panel_gls_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
-        #[cfg(feature = "greeners-panel")]
-        Value::FE2SLSResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: fe2sls_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => arima_children(r),
         #[cfg(feature = "greeners-timeseries")]
@@ -164,8 +98,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::AutoRegResult(r) => autoreg_children(r),
         #[cfg(feature = "greeners-timeseries")]
         Value::ArdlResult(r) => ardl_children(r),
-        #[cfg(feature = "greeners-panel")]
-        Value::ThresholdResult(r) => threshold_children(r),
         #[cfg(feature = "greeners-timeseries")]
         Value::VarResult(r) => var_children(r),
         #[cfg(feature = "greeners-timeseries")]
@@ -293,56 +225,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             ),
             "GmmResult",
         ),
-        #[cfg(feature = "greeners-panel")]
-        Value::AbResult(r) => (
-            format!(
-                "ArellanoBond(k={}, n={}), m1_p={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.m1_pval
-            ),
-            "AbResult",
-        ),
-        #[cfg(feature = "greeners-panel")]
-        Value::SysGmmResult(r) => (
-            format!(
-                "SysGMM(k={}, n={}), Sargan={:.4}",
-                r.params.len(),
-                r.n_obs_fd,
-                r.sargan_stat
-            ),
-            "SysGmmResult",
-        ),
-        #[cfg(feature = "greeners-panel")]
-        Value::PcseResult(r) => (
-            format!(
-                "PCSE(k={}, n={}), R2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.r_squared
-            ),
-            "PcseResult",
-        ),
-        #[cfg(feature = "greeners-panel")]
-        Value::PanelGlsResult(r) => (
-            format!(
-                "PanelGLS(k={}, n={}), R2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.r_squared
-            ),
-            "PanelGlsResult",
-        ),
-        #[cfg(feature = "greeners-panel")]
-        Value::FE2SLSResult(r) => (
-            format!(
-                "FE2SLS(k={}, n={}), R2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.r_squared
-            ),
-            "FE2SLSResult",
-        ),
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => (
             format!(
@@ -403,14 +285,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.y_lags, r.x_lags, r.n_obs, r.r_squared
             ),
             "ArdlResult",
-        ),
-        #[cfg(feature = "greeners-panel")]
-        Value::ThresholdResult(r) => (
-            format!(
-                "PanelThreshold(gamma={:.4}), R2={:.4}",
-                r.threshold_gamma, r.r_squared
-            ),
-            "ThresholdResult",
         ),
         #[cfg(feature = "greeners-timeseries")]
         Value::VarResult(r) => (

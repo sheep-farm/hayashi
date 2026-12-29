@@ -208,34 +208,42 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-        let q_name = match opt_map.get("q") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => {
-                return Err(HayashiError::Runtime(
-                    "pthresh requires q=threshold_variable".into(),
-                ))
+        let (df, g_formula, display_names) = self.prepare_formula(&formula, &df)?;
+        let mut plugin_options = HashMap::new();
+        for key in ["q", "id"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-        };
-        let id_name = match opt_map.get("id") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => {
-                return Err(HayashiError::Runtime(
-                    "pthresh requires id=entity_column".into(),
-                ))
-            }
-        };
-        let (df, g_formula, _display) = self.prepare_formula(&formula, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let q_col = get_col_f64(&df, &q_name)?;
-        let id_col = get_col_f64(&df, &id_name)?;
-        let entity_ids: ndarray::Array1<i64> =
-            ndarray::Array1::from(id_col.iter().map(|&v| v as i64).collect::<Vec<_>>());
-        let q_arr = ndarray::Array1::from(q_col.to_vec());
-        let result = greeners::PanelThreshold::fit(&y_vec, &x_mat, &q_arr, &entity_ids)
-            .map_err(|e| self.rt_err(format!("pthresh: {e}")))?;
-        Ok(Value::ThresholdResult(Arc::new(result)))
+        }
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("pthresh", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "pthresh: no plugin registered for builtin 'pthresh' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     pub(super) fn cancorr(

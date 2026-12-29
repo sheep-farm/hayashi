@@ -488,3 +488,55 @@ assert(nrow(esttab(m)) == 2, "mixed esttab rows")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_panel_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "id": [1.0,1.0,1.0,1.0,1.0,1.0,2.0,2.0,2.0,2.0,2.0,2.0,3.0,3.0,3.0,3.0,3.0,3.0,4.0,4.0,4.0,4.0,4.0,4.0,5.0,5.0,5.0,5.0,5.0,5.0,6.0,6.0,6.0,6.0,6.0,6.0,7.0,7.0,7.0,7.0,7.0,7.0,8.0,8.0,8.0,8.0,8.0,8.0],
+  "t": [1.0,2.0,3.0,4.0,5.0,6.0,1.0,2.0,3.0,4.0,5.0,6.0,1.0,2.0,3.0,4.0,5.0,6.0,1.0,2.0,3.0,4.0,5.0,6.0,1.0,2.0,3.0,4.0,5.0,6.0,1.0,2.0,3.0,4.0,5.0,6.0,1.0,2.0,3.0,4.0,5.0,6.0,1.0,2.0,3.0,4.0,5.0,6.0],
+  "y": [1.581,1.688,0.974,3.573,2.037,1.91,1.164,2.43,2.918,3.149,2.756,3.154,3.741,4.004,0.894,2.342,4.182,4.071,3.586,4.326,2.562,2.783,3.208,4.87,3.393,3.245,4.05,4.699,5.358,5.881,3.761,2.908,4.196,4.514,5.146,4.304,4.885,4.367,3.876,4.185,6.501,6.75,5.434,6.305,4.819,5.112,8.454,5.692],
+  "x": [-0.705,-0.537,-1.85,1.307,0.51,-1.814,-1.423,0.326,0.191,-0.29,-0.187,0.298,0.918,1.029,-1.843,-0.745,0.32,0.657,0.589,0.675,-1.328,-1.01,-1.678,1.456,-0.565,-1.072,0.356,0.265,0.062,1.12,-0.43,-1.731,-0.64,-0.546,0.456,-1.509,-0.136,-0.941,-1.908,-1.892,1.453,1.088,-0.681,1.224,-1.093,-0.882,1.826,-0.541],
+  "z": [-1.397,-1.768,-0.265,-1.505,1.791,1.434,-1.529,0.556,-1.749,-0.743,-0.801,0.101,-0.848,-1.392,0.673,0.781,-0.175,-1.757,1.972,-1.91,-1.532,-0.436,-0.203,-0.886,1.537,-1.067,-0.949,1.812,0.47,1.498,-0.404,-1.165,-1.79,-1.898,-1.406,1.396,-0.065,1.315,1.804,0.112,0.785,0.13,-1.108,1.273,0.071,-0.963,-0.211,-1.118],
+  "q": [3.255,2.537,0.349,1.116,2.886,1.448,1.542,1.862,0.298,2.928,3.972,4.376,4.901,2.445,3.823,2.972,4.2,3.507,4.11,2.308,0.295,4.357,2.747,2.076,4.789,2.425,0.02,3.452,3.381,3.989,0.518,0.812,0.001,4.372,1.261,4.966,0.429,0.807,2.641,4.893,1.306,3.895,4.058,3.699,1.778,3.463,4.685,1.134]
+})
+let b = be(y ~ x, df, id="id")
+assert(nrow(tidy(b)) == 2, "be tidy rows")
+let db = greeners::be(df, "y", ["x"], id="id")
+assert(abs(coef(db, "x") - coef(b, "x")) < 1e-8, "direct be matches global")
+
+let p = pcse(y ~ x, df, id="id", time="t")
+assert(nrow(tidy(p)) == 2, "pcse tidy rows")
+let dp = greeners::pcse(df, "y", ["x"], id="id", time="t")
+assert(abs(coef(dp, "x") - coef(p, "x")) < 1e-8, "direct pcse matches global")
+
+let g = xtgls(y ~ x, df, id="id", time="t", panels="hetero")
+assert(nrow(tidy(g)) == 2, "xtgls tidy rows")
+let dg = greeners::xtgls(df, "y", ["x"], id="id", time="t", panels="hetero")
+assert(abs(coef(dg, "x") - coef(g, "x")) < 1e-8, "direct xtgls matches global")
+
+let f = feiv(y ~ x, ~ z, df, id="id")
+assert(nrow(tidy(f)) >= 1, "feiv tidy rows")
+let dfv = greeners::feiv(df, "y", ["x"], df, ["z"], id="id")
+assert(abs(coef(dfv, "x") - coef(f, "x")) < 1e-8, "direct feiv matches global")
+
+let a = ab(y ~ x, df, id="id", time="t", lags=1)
+assert(nrow(tidy(a)) >= 1, "ab tidy rows")
+let da = greeners::ab(df, "y", ["x"], id="id", time="t", lags=1)
+assert(abs(coef(da, "Δx") - coef(a, "Δx")) < 1e-8, "direct ab matches global")
+
+let s = sysgmm(y ~ x, df, id="id", time="t", lags=1, step=2)
+assert(nrow(tidy(s)) >= 1, "sysgmm tidy rows")
+let ds = greeners::sysgmm(df, "y", ["x"], id="id", time="t", lags=1, step=2)
+assert(abs(coef(ds, "x") - coef(s, "x")) < 1e-8, "direct sysgmm matches global")
+
+let th = pthresh(y ~ x, df, q="q", id="id")
+assert(glance(th)["n_search"][0] > 0, "pthresh search count")
+let dth = greeners::pthresh(df, "y", ["x"], q="q", id="id")
+assert(abs(coef(dth, "threshold") - coef(th, "threshold")) < 1e-8, "direct pthresh matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

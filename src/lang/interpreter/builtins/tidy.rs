@@ -167,16 +167,6 @@ impl Interpreter {
                                 &r.p_values,
                             );
                         }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::AbResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::ArimaResult(r) => {
                             // ARIMA has ar_params, ma_params, intercept — concatenate
@@ -313,46 +303,6 @@ impl Interpreter {
                             let pv = ndarray::Array1::<f64>::zeros(n_total);
                             map = self.build_tidy_simple(names, &params, &ses, &tv, &pv);
                         }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::SysGmmResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::FE2SLSResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::PcseResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::PanelGlsResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::RecursiveLSResult(r) => {
                             let names: Vec<String> =
@@ -421,29 +371,6 @@ impl Interpreter {
                                 &r.t_values,
                                 &r.p_values,
                             );
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::ThresholdResult(r) => {
-                            // Combine regime1 and regime2 params
-                            let n1 = r.params_regime1.len();
-                            let n2 = r.params_regime2.len();
-                            let n = n1 + n2 + 1;
-                            let mut params = ndarray::Array1::<f64>::zeros(n);
-                            let mut names: Vec<String> = Vec::with_capacity(n);
-                            for i in 0..n1 {
-                                params[i] = r.params_regime1[i];
-                                names.push(format!("regime1_x{}", i));
-                            }
-                            for i in 0..n2 {
-                                params[n1 + i] = r.params_regime2[i];
-                                names.push(format!("regime2_x{}", i));
-                            }
-                            params[n - 1] = r.threshold_gamma;
-                            names.push("threshold".into());
-                            let se = ndarray::Array1::<f64>::zeros(n);
-                            let tv = ndarray::Array1::<f64>::zeros(n);
-                            let pv = ndarray::Array1::<f64>::zeros(n);
-                            map = self.build_tidy_simple(names, &params, &se, &tv, &pv);
                         }
                         #[cfg(feature = "greeners-causal")]
                         Value::RdResult(r) => {

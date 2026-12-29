@@ -41,75 +41,9 @@ pub fn gmm_fit_dict(r: &greeners::gmm::GmmResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-panel")]
-pub fn ab_fit_dict(r: &greeners::dynamic_panel::ArellanoBondResult) -> Value {
-    fit_dict(&[
-        ("sargan_stat", Value::Float(r.sargan_stat)),
-        ("sargan_pvalue", Value::Float(r.sargan_pvalue)),
-        ("sargan_df", Value::Int(r.sargan_df as i64)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_entities", Value::Int(r.n_entities as i64)),
-        ("t_bar", Value::Float(r.t_bar)),
-        ("n_instruments", Value::Int(r.n_instruments as i64)),
-        ("max_lags", Value::Int(r.max_lags as i64)),
-        ("step", Value::Int(r.step as i64)),
-        ("m1_stat", Value::Float(r.m1_stat)),
-        ("m1_pval", Value::Float(r.m1_pval)),
-        ("m2_stat", Value::Float(r.m2_stat)),
-        ("m2_pval", Value::Float(r.m2_pval)),
-    ])
-}
 #[cfg(feature = "greeners-panel")]
-pub fn sysgmm_fit_dict(r: &greeners::dynamic_panel::SystemGmmResult) -> Value {
-    fit_dict(&[
-        ("sargan_stat", Value::Float(r.sargan_stat)),
-        ("sargan_pvalue", Value::Float(r.sargan_pvalue)),
-        ("sargan_df", Value::Int(r.sargan_df as i64)),
-        ("n_obs_fd", Value::Int(r.n_obs_fd as i64)),
-        ("n_obs_lev", Value::Int(r.n_obs_lev as i64)),
-        ("n_entities", Value::Int(r.n_entities as i64)),
-        ("n_instruments", Value::Int(r.n_instruments as i64)),
-        ("max_lags", Value::Int(r.max_lags as i64)),
-        ("step", Value::Int(r.step as i64)),
-        ("m1_stat", Value::Float(r.m1_stat)),
-        ("m1_pval", Value::Float(r.m1_pval)),
-        ("m2_stat", Value::Float(r.m2_stat)),
-        ("m2_pval", Value::Float(r.m2_pval)),
-    ])
-}
 #[cfg(feature = "greeners-panel")]
-pub fn pcse_fit_dict(r: &greeners::panel::PcseResult) -> Value {
-    fit_dict(&[
-        ("r2", Value::Float(r.r_squared)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_entities", Value::Int(r.n_entities as i64)),
-        ("t_periods", Value::Int(r.t_periods as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("sigma", Value::Float(r.sigma)),
-    ])
-}
 #[cfg(feature = "greeners-panel")]
-pub fn panel_gls_fit_dict(r: &greeners::panel::PanelGlsResult) -> Value {
-    fit_dict(&[
-        ("r2", Value::Float(r.r_squared)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_entities", Value::Int(r.n_entities as i64)),
-        ("t_periods", Value::Int(r.t_periods as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("sigma", Value::Float(r.sigma)),
-        ("panels", Value::Str(format!("{:?}", r.panels))),
-    ])
-}
-#[cfg(feature = "greeners-panel")]
-pub fn fe2sls_fit_dict(r: &greeners::panel::PanelIvResult) -> Value {
-    fit_dict(&[
-        ("r2", Value::Float(r.r_squared)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_entities", Value::Int(r.n_entities as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("sigma", Value::Float(r.sigma)),
-        ("inference", Value::Str(format!("{:?}", r.inference_type))),
-    ])
-}
 #[cfg(feature = "greeners-bayesian")]
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-glm")]

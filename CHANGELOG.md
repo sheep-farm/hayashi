@@ -179,6 +179,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   Removed `Value::MixedResult`; fixed effects are the main coefficients,
   random effects travel as the `random_effects` extra table, and
   tidy/glance/DAP/prediction/ic/esttab use the generic model view.
+- **Panel plugins:** `be`, `pcse`, `xtgls`, `feiv`, `ab`, `sysgmm` and
+  `pthresh` now run through `GreenersPlugin`. Removed `Value::BetweenResult`,
+  `Value::PcseResult`, `Value::PanelGlsResult`, `Value::FE2SLSResult`,
+  `Value::AbResult`, `Value::SysGmmResult` and `Value::ThresholdResult`;
+  design matrices and fit/diagnostic metadata travel through generic models,
+  DAP/prediction use generic views, and `esttab` keeps the panel labels while
+  panel threshold stays print-only.
 
 ### Changed
 

@@ -671,6 +671,11 @@ impl Interpreter {
             (Value::Model(m), k) if m.type_name() == "BetaResult" => {
                 Self::predict_beta_generic(&m.to_model_view(), k, df)
             }
+            (Value::Model(m), k) if m.type_name() == "ThresholdResult" => Err(
+                HayashiError::Runtime(format!(
+                    "predict pthresh: kind '{k}' — use print() to see thresholds and coefficients"
+                )),
+            ),
             (Value::Model(m), k) => m.predict(k, None),
             #[cfg(feature = "greeners-survival")]
             (Value::CoxResult(r), k) => self.predict_cox_vals(r, k, df),
@@ -718,10 +723,6 @@ impl Interpreter {
             (Value::MstlResult(r), k) => self.predict_mstl_vals(r, k),
             #[cfg(feature = "greeners-timeseries")]
             (Value::EtsResult(r), k) => self.predict_ets_vals(r, k),
-            #[cfg(feature = "greeners-panel")]
-            (Value::ThresholdResult(_), k) => Err(HayashiError::Runtime(format!(
-                "predict pthresh: kind '{k}' — use print() to see thresholds and coefficients"
-            ))),
             _ => Err(HayashiError::Type("predict: model type not supported".into())),
         }
     }

@@ -213,9 +213,6 @@ pub enum Value {
     Bool(bool),
     Str(String),
     DataFrame(Arc<hay_data::DataFrame>),
-
-    #[cfg(feature = "greeners-panel")]
-    BetweenResult(Arc<greeners::panel::BetweenResult>),
     #[cfg(feature = "greeners-timeseries")]
     ArimaResult(Arc<greeners::arima::ArimaResult>),
     #[cfg(feature = "greeners-timeseries")]
@@ -225,18 +222,8 @@ pub enum Value {
     #[cfg(feature = "greeners-timeseries")]
     GarchResult(Arc<greeners::garch::GarchResult>),
     DiagResult(Arc<DiagResult>),
-    #[cfg(feature = "greeners-panel")]
-    AbResult(Arc<greeners::dynamic_panel::ArellanoBondResult>),
     #[cfg(feature = "greeners-ols")]
     GmmResult(Arc<greeners::gmm::GmmResult>),
-    #[cfg(feature = "greeners-panel")]
-    SysGmmResult(Arc<greeners::dynamic_panel::SystemGmmResult>),
-    #[cfg(feature = "greeners-panel")]
-    FE2SLSResult(Arc<greeners::panel::PanelIvResult>),
-    #[cfg(feature = "greeners-panel")]
-    PcseResult(Arc<greeners::panel::PcseResult>),
-    #[cfg(feature = "greeners-panel")]
-    PanelGlsResult(Arc<greeners::panel::PanelGlsResult>),
     #[cfg(feature = "greeners-causal")]
     RdResult(Arc<greeners::rd::RdResult>),
     #[cfg(feature = "greeners-causal")]
@@ -279,9 +266,6 @@ pub enum Value {
 
     #[cfg(feature = "greeners-timeseries")]
     EtsResult(Arc<greeners::ets::ETSResult>),
-
-    #[cfg(feature = "greeners-panel")]
-    ThresholdResult(Arc<greeners::threshold::ThresholdResult>),
     #[cfg(feature = "greeners-timeseries")]
     AutoRegResult(Arc<greeners::autoreg::AutoRegResult>),
     #[cfg(feature = "greeners-timeseries")]
@@ -596,8 +580,6 @@ impl std::fmt::Display for Value {
             Value::Bool(v) => write!(f, "{v}"),
             Value::Str(v) => write!(f, "{v}"),
             Value::DataFrame(df) => write!(f, "{df}"),
-            #[cfg(feature = "greeners-panel")]
-            Value::BetweenResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::ArimaResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
@@ -607,18 +589,8 @@ impl std::fmt::Display for Value {
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => write!(f, "{r}"),
             Value::DiagResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-panel")]
-            Value::AbResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]
             Value::GmmResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-panel")]
-            Value::SysGmmResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-panel")]
-            Value::FE2SLSResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-panel")]
-            Value::PcseResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-panel")]
-            Value::PanelGlsResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
             Value::RdResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
@@ -658,8 +630,6 @@ impl std::fmt::Display for Value {
             Value::SVarResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::EtsResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-panel")]
-            Value::ThresholdResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::AutoRegResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]

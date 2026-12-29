@@ -1425,35 +1425,71 @@ Value::ArimaResult(r) => {
     }
 
     #[cfg(feature = "greeners-panel")]
+    fn panel_formula_plugin(
+        &mut self,
+        kind: &str,
+        args: &[Expr],
+        _opts: &[Opt],
+        opt_map: &HashMap<String, Value>,
+        keys: &[&str],
+        require_time: bool,
+    ) -> Result<Value> {
+        let (formula_ast, df, df_name, id_col) = self.extract_panel_args(args, opt_map)?;
+        let time_col = if require_time {
+            Some(self.get_time_col(&df_name, opt_map)?)
+        } else {
+            None
+        };
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        for key in keys {
+            if let Some(value) = opt_map.get(*key) {
+                plugin_options.insert((*key).to_string(), value.clone());
+            }
+        }
+        plugin_options.insert("id".into(), Value::Str(id_col));
+        if let Some(time_col) = time_col {
+            plugin_options.insert("time".into(), Value::Str(time_col));
+        }
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin(kind, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{kind}: no plugin registered for builtin '{kind}' (register GreenersPlugin as 'greeners')"
+        )))
+    }
+
+    #[cfg(feature = "greeners-panel")]
     pub(super) fn be(
         &mut self,
         _func: &str,
         args: &[Expr],
-        _opts: &[Opt],
+        opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df, _df_name, id_col) = self.extract_panel_args(args, opt_map)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let ids_owned: ndarray::Array1<i64>;
-        let ids = match df.get_int(&id_col) {
-            Ok(arr) => arr,
-            Err(_) => {
-                let floats = df.get(id_col.as_str()).map_err(|_| {
-                    HayashiError::Runtime(format!("column '{id_col}' must be integer for be()"))
-                })?;
-                ids_owned = floats.mapv(|v| v as i64);
-                &ids_owned
-            }
-        };
-
-        let g_formula = crate::lang::greeners_bridge::to_greeners_formula(&g_formula);
-        let gdf =
-            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
-        let result = greeners::BetweenEstimator::from_formula(&g_formula, &gdf, ids)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::BetweenResult(Arc::new(result)))
+        self.panel_formula_plugin("be", args, opts, opt_map, &[], false)
     }
 
     #[cfg(all(
@@ -2009,72 +2045,10 @@ Value::ArimaResult(r) => {
         &mut self,
         _func: &str,
         args: &[Expr],
-        _opts: &[Opt],
+        opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df, df_name, id_col) = self.extract_panel_args(args, opt_map)?;
-        let time_col = self.get_time_col(&df_name, opt_map)?;
-
-        let max_lags: usize = match opt_map.get("lags") {
-            Some(Value::Int(v)) => (*v).max(1) as usize,
-            Some(Value::Float(v)) => (*v as i64).max(1) as usize,
-            None => 2,
-            _ => {
-                return Err(HayashiError::Runtime(
-                    "ab(): lags must be positive integer".into(),
-                ))
-            }
-        };
-
-        let two_step: bool = match opt_map.get("step") {
-            Some(Value::Int(2)) => true,
-            Some(Value::Float(v)) if *v as i64 == 2 => true,
-            Some(Value::Int(_)) | Some(Value::Float(_)) | None => false,
-            _ => return Err(HayashiError::Runtime("ab(): step must be 1 or 2".into())),
-        };
-
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let entity_ids: Vec<i64> = if let Ok(ids) = df.get_int(&id_col) {
-            ids.to_vec()
-        } else if let Ok(floats) = df.get(&id_col) {
-            floats.iter().map(|&v| v as i64).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "ab: id column '{id_col}' not found"
-            )));
-        };
-
-        let time_ids: Vec<i64> = if let Ok(ids) = df.get_int(&time_col) {
-            ids.to_vec()
-        } else if let Ok(floats) = df.get(&time_col) {
-            floats.iter().map(|&v| v as i64).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "ab: time column '{time_col}' not found"
-            )));
-        };
-
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let result = greeners::ArellanoBond::fit(
-            &y_vec,
-            &x_mat,
-            &entity_ids,
-            &time_ids,
-            max_lags,
-            two_step,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::AbResult(Arc::new(result)))
+        self.panel_formula_plugin("ab", args, opts, opt_map, &["lags", "step"], true)
     }
 
     #[cfg(feature = "greeners-ols")]
@@ -2155,76 +2129,10 @@ Value::ArimaResult(r) => {
         &mut self,
         _func: &str,
         args: &[Expr],
-        _opts: &[Opt],
+        opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df, df_name, id_col) = self.extract_panel_args(args, opt_map)?;
-        let time_col = self.get_time_col(&df_name, opt_map)?;
-
-        let max_lags: usize = match opt_map.get("lags") {
-            Some(Value::Int(v)) => (*v).max(1) as usize,
-            Some(Value::Float(v)) => (*v as i64).max(1) as usize,
-            None => 2,
-            _ => {
-                return Err(HayashiError::Runtime(
-                    "sysgmm(): lags must be positive integer".into(),
-                ))
-            }
-        };
-
-        let two_step: bool = match opt_map.get("step") {
-            Some(Value::Int(2)) => true,
-            Some(Value::Float(v)) if *v as i64 == 2 => true,
-            Some(Value::Int(_)) | Some(Value::Float(_)) | None => false,
-            _ => {
-                return Err(HayashiError::Runtime(
-                    "sysgmm(): step must be 1 or 2".into(),
-                ))
-            }
-        };
-
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let entity_ids: Vec<i64> = if let Ok(ids) = df.get_int(&id_col) {
-            ids.to_vec()
-        } else if let Ok(floats) = df.get(&id_col) {
-            floats.iter().map(|&v| v as i64).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "sysgmm: id column '{id_col}' not found"
-            )));
-        };
-
-        let time_ids: Vec<i64> = if let Ok(ids) = df.get_int(&time_col) {
-            ids.to_vec()
-        } else if let Ok(floats) = df.get(&time_col) {
-            floats.iter().map(|&v| v as i64).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "sysgmm: time column '{time_col}' not found"
-            )));
-        };
-
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let result = greeners::dynamic_panel::SystemGmm::fit(
-            &y_vec,
-            &x_mat,
-            &entity_ids,
-            &time_ids,
-            max_lags,
-            two_step,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::SysGmmResult(Arc::new(result)))
+        self.panel_formula_plugin("sysgmm", args, opts, opt_map, &["lags", "step"], true)
     }
 
     #[cfg(feature = "greeners-panel")]
@@ -2259,7 +2167,6 @@ Value::ArimaResult(r) => {
                 )))
             }
         };
-
         let id_col = match opt_map.get("id") {
             Some(Value::Str(s)) => s.clone(),
             _ => {
@@ -2269,57 +2176,44 @@ Value::ArimaResult(r) => {
             }
         };
 
-        // structural formula → y and X (no constant, FE absorbs it)
-        let (df_endog2, mut g_endog, _) = self.prepare_formula(&endog_ast, &df)?;
-        g_endog.intercept = false;
-        let (y_vec, x_mat) = df_endog2
-            .to_design_matrix(&g_endog)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        // instrument formula → Z (no constant); materializamos para suportar exprs
-        let (_, mut g_instr2, _) = self.prepare_formula(&instr_ast, &df)?;
-        g_instr2.intercept = false;
-        let instr_vars: Vec<String> = g_instr2.independents;
-
-        let n = y_vec.len();
-        let l = instr_vars.len();
-        if l == 0 {
-            return Err(HayashiError::Runtime(
-                "feiv(): instrument formula must have at least one instrument".into(),
-            ));
+        let (df_endog, g_endog, endog_display) = self.prepare_formula(&endog_ast, &df)?;
+        let (df_instr, g_instr, _instr_display) = self.prepare_formula(&instr_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("id".into(), Value::Str(id_col));
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                endog_display.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df_endog),
+            Value::Str(g_endog.dependent.clone()),
+            Value::List(Arc::new(
+                g_endog
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+            Value::DataFrame(df_instr),
+            Value::List(Arc::new(
+                g_instr
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("feiv", plugin_args, plugin_options)? {
+            return Ok(value);
         }
-        let mut z_mat = ndarray::Array2::<f64>::zeros((n, l));
-        for (j, col_name) in instr_vars.iter().enumerate() {
-            let col = df.get(col_name).map_err(|_| {
-                HayashiError::Runtime(format!(
-                    "feiv: instrument '{col_name}' not found in DataFrame"
-                ))
-            })?;
-            for (i, &v) in col.iter().enumerate() {
-                z_mat[[i, j]] = v;
-            }
-        }
-
-        // entity IDs
-        let entity_ids: Vec<i64> = if let Ok(ids) = df.get_int(&id_col) {
-            ids.to_vec()
-        } else if let Ok(floats) = df.get(&id_col) {
-            floats.iter().map(|&v| v as i64).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "feiv: id column '{id_col}' not found"
-            )));
-        };
-
-        let var_names = df
-            .formula_var_names(&g_endog)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let result =
-            greeners::panel::FE2SLS::fit(&y_vec, &x_mat, &z_mat, &entity_ids, Some(var_names))
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::FE2SLSResult(Arc::new(result)))
+        Err(HayashiError::Runtime(
+            "feiv: no plugin registered for builtin 'feiv' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-panel")]
@@ -2327,26 +2221,10 @@ Value::ArimaResult(r) => {
         &mut self,
         _func: &str,
         args: &[Expr],
-        _opts: &[Opt],
+        opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df, df_name, id_col) = self.extract_panel_args(args, opt_map)?;
-        let time_col = self.get_time_col(&df_name, opt_map)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let entity_ids =
-            Self::col_as_i64(&df, &id_col).map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let time_ids =
-            Self::col_as_i64(&df, &time_col).map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let result =
-            greeners::panel::PCSE::fit(&y_vec, &x_mat, &entity_ids, &time_ids, Some(var_names))
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::PcseResult(Arc::new(result)))
+        self.panel_formula_plugin("pcse", args, opts, opt_map, &[], true)
     }
 
     #[cfg(feature = "greeners-panel")]
@@ -2354,44 +2232,10 @@ Value::ArimaResult(r) => {
         &mut self,
         _func: &str,
         args: &[Expr],
-        _opts: &[Opt],
+        opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df, df_name, id_col) = self.extract_panel_args(args, opt_map)?;
-        let time_col = self.get_time_col(&df_name, opt_map)?;
-        let panels_opt = match opt_map.get("panels") {
-            Some(Value::Str(s)) if s == "corr" => greeners::panel::GlsPanels::Correlated,
-            Some(Value::Str(s)) if s == "hetero" || s == "heteroscedastic" => {
-                greeners::panel::GlsPanels::Hetero
-            }
-            None => greeners::panel::GlsPanels::Hetero,
-            _ => {
-                return Err(HayashiError::Runtime(
-                    "xtgls(): panels must be \"hetero\" or \"corr\"".into(),
-                ))
-            }
-        };
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let entity_ids =
-            Self::col_as_i64(&df, &id_col).map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let time_ids =
-            Self::col_as_i64(&df, &time_col).map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let result = greeners::panel::PanelGLS::fit(
-            &y_vec,
-            &x_mat,
-            &entity_ids,
-            &time_ids,
-            panels_opt,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::PanelGlsResult(Arc::new(result)))
+        self.panel_formula_plugin("xtgls", args, opts, opt_map, &["panels"], true)
     }
 
     #[cfg(feature = "greeners-diagnostics")]

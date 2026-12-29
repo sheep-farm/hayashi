@@ -94,48 +94,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::SysGmmResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("sargan_stat".into(), scalar(r.sargan_stat));
-                            map.insert("sargan_p".into(), scalar(r.sargan_pvalue));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(
-                                    (r.n_obs_fd + r.n_obs_lev) as i64,
-                                )])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::FE2SLSResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert("sigma".into(), scalar(r.sigma));
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::PcseResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert("sigma".into(), scalar(r.sigma));
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::PanelGlsResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert("sigma".into(), scalar(r.sigma));
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::RecursiveLSResult(r) => {
                             map.insert(
@@ -207,12 +165,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::ThresholdResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("threshold".into(), scalar(r.threshold_gamma));
-                            map.insert("r2".into(), scalar(r.r_squared));
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::EtsResult(r) => {
                             let scalar = |v: f64| self.gf(v);
@@ -233,24 +185,6 @@ impl Interpreter {
                             map.insert(
                                 "n".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-panel")]
-                        Value::AbResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("sargan_stat".into(), scalar(r.sargan_stat));
-                            map.insert("sargan_p".into(), scalar(r.sargan_pvalue));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_entities".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_entities as i64)])),
-                            );
-                            map.insert(
-                                "n_instruments".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_instruments as i64)])),
                             );
                         }
                         #[cfg(feature = "greeners-ols")]

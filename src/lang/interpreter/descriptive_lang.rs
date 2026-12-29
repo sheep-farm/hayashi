@@ -118,6 +118,21 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
             Some(Value::Str(kind)) if kind == "probit" => "Probit".to_string(),
             _ => "Binary".to_string(),
         }
+    } else if mv.type_name == "BetweenResult" {
+        "Between".to_string()
+    } else if mv.type_name == "AbResult" {
+        "AB-GMM".to_string()
+    } else if mv.type_name == "SysGmmResult" {
+        "SysGMM".to_string()
+    } else if mv.type_name == "PcseResult" {
+        "PCSE".to_string()
+    } else if mv.type_name == "PanelGlsResult" {
+        match mv.extras.get("panels") {
+            Some(Value::Str(panels)) if panels == "Correlated" => "XTGLS-C".to_string(),
+            _ => "XTGLS-H".to_string(),
+        }
+    } else if mv.type_name == "FE2SLSResult" {
+        "FE-IV".to_string()
     } else if mv.type_name == "MixedResult" {
         "MixedLM".to_string()
     } else if mv.type_name == "TobitResult" {
@@ -1910,8 +1925,7 @@ impl Interpreter {
             if let Some(mv) = val.to_model_view() {
                 let skip = matches!(
                     mv.type_name.as_str(),
-                    "PanelGlsResult"
-                        | "ZeroInflatedResult"
+                    "ZeroInflatedResult"
                         | "SurResult"
                         | "RollingResult"
                         | "RecursiveLSResult"
@@ -1962,20 +1976,12 @@ impl Interpreter {
                         "MNLogitResult" => {
                             "esttab() does not support mlogit (multiple equations) — use print()"
                         }
+                        "ThresholdResult" => {
+                            "esttab() does not support panel threshold (two regimes) — use print()"
+                        }
                         _ => "esttab() does not support this model type",
                     };
                     return Err(HayashiError::Runtime(message.into()));
-                }
-                #[cfg(feature = "greeners-panel")]
-                Value::AbResult(r) => {
-                    models.push(esttab_extract_std(
-                        "AB-GMM",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
                 }
                 #[cfg(feature = "greeners-ols")]
                 Value::GmmResult(r) => {
@@ -1984,54 +1990,6 @@ impl Interpreter {
                     models.push(esttab_extract_std(
                         "GMM",
                         &names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-panel")]
-                Value::SysGmmResult(r) => {
-                    models.push(esttab_extract_std(
-                        "SysGMM",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs_fd,
-                    ));
-                }
-                #[cfg(feature = "greeners-panel")]
-                Value::PcseResult(r) => {
-                    models.push(esttab_extract_std(
-                        "PCSE",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-panel")]
-                Value::PanelGlsResult(r) => {
-                    let label = match r.panels {
-                        greeners::panel::GlsPanels::Hetero => "XTGLS-H",
-                        greeners::panel::GlsPanels::Correlated => "XTGLS-C",
-                    };
-                    models.push(esttab_extract_std(
-                        label,
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-panel")]
-                Value::FE2SLSResult(r) => {
-                    models.push(esttab_extract_std(
-                        "FE-IV",
-                        &r.variable_names,
                         &r.params,
                         &r.std_errors,
                         &r.p_values,
@@ -2148,13 +2106,6 @@ impl Interpreter {
                 Value::EtsResult(_) => {
                     return Err(HayashiError::Runtime(
                         "esttab() does not support ETS (smoothing parameters) — use print()".into(),
-                    ));
-                }
-                #[cfg(feature = "greeners-panel")]
-                Value::ThresholdResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support panel threshold (two regimes) — use print()"
-                            .into(),
                     ));
                 }
                 _ => {

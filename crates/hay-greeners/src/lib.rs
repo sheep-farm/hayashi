@@ -157,6 +157,34 @@ impl Plugin for GreenersPlugin {
                 name: "mixed",
                 function: "mixed",
             },
+            PluginBuiltin {
+                name: "be",
+                function: "be",
+            },
+            PluginBuiltin {
+                name: "ab",
+                function: "ab",
+            },
+            PluginBuiltin {
+                name: "sysgmm",
+                function: "sysgmm",
+            },
+            PluginBuiltin {
+                name: "feiv",
+                function: "feiv",
+            },
+            PluginBuiltin {
+                name: "pcse",
+                function: "pcse",
+            },
+            PluginBuiltin {
+                name: "xtgls",
+                function: "xtgls",
+            },
+            PluginBuiltin {
+                name: "pthresh",
+                function: "pthresh",
+            },
         ]
     }
 
@@ -199,6 +227,13 @@ impl Plugin for GreenersPlugin {
             "tobit" => handle_tobit(args, options),
             "heckman" => handle_heckman(args, options),
             "mixed" => handle_mixed(args, options),
+            "be" => handle_between(args, options),
+            "ab" => handle_ab(args, options),
+            "sysgmm" => handle_sysgmm(args, options),
+            "feiv" => handle_feiv(args, options),
+            "pcse" => handle_pcse(args, options),
+            "xtgls" => handle_xtgls(args, options),
+            "pthresh" => handle_pthresh(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -1844,6 +1879,618 @@ fn handle_mixed(
     model
         .extras
         .insert("converged".into(), PluginValue::Bool(result.converged));
+    Ok(PluginValue::Model(model))
+}
+
+fn panel_terms_and_design(
+    table: &PluginTable,
+    y_name: &str,
+    x_arg: Option<&PluginValue>,
+    options: &BTreeMap<String, PluginValue>,
+    context: &str,
+) -> Result<(Array1<f64>, Array2<f64>, Vec<String>), PluginError> {
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    build_table_design(table, y_name, x_arg, options, intercept, "_cons", context)
+}
+
+fn handle_between(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["id", "intercept", "terms", "intercept_only"])?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("be: id option is required"))?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "be: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("be: y column must be a string"))?;
+    let (y, x, display_terms) = panel_terms_and_design(table, y_name, args.get(2), options, "be")?;
+    let ids = entity_ids_i64(table, &id_col, "be")?;
+    let entity_ids = Array1::from(ids);
+    let result = greeners::BetweenEstimator::fit(&y, &x, &entity_ids)
+        .map_err(|error| PluginError::new(format!("be failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Between(k={}, entities={}), R2={:.4}",
+        result.params.len(),
+        result.n_entities,
+        result.r_squared
+    );
+    let design_names = design_names_for(&display_terms, x.ncols());
+    let mut model = PluginModel::new("BetweenResult", summary)
+        .with_coefficients(
+            display_terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.fit.insert("r2".into(), result.r_squared);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("n_entities".into(), result.n_entities as f64);
+    model.fit.insert("n_obs".into(), y.len() as f64);
+    model.fit.insert("n".into(), y.len() as f64);
+    model.extras.insert(
+        "inference".into(),
+        PluginValue::Text(format!("{:?}", result.inference_type)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn design_names_for(terms: &[String], cols: usize) -> Vec<String> {
+    if terms.len() == cols {
+        terms.to_vec()
+    } else {
+        (0..cols).map(|i| format!("x{i}")).collect()
+    }
+}
+
+fn handle_ab(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "id",
+            "time",
+            "lags",
+            "step",
+            "intercept",
+            "terms",
+            "intercept_only",
+        ],
+    )?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("ab: id option is required"))?;
+    let time_col = option_string(options, "time")?
+        .ok_or_else(|| PluginError::new("ab: time option is required"))?;
+    let max_lags = match options.get("lags") {
+        Some(PluginValue::Int(v)) => (*v).max(1) as usize,
+        Some(PluginValue::Float(v)) => (*v as i64).max(1) as usize,
+        Some(PluginValue::Nil) | None => 2,
+        Some(_) => return Err(PluginError::new("ab: lags must be positive integer")),
+    };
+    let two_step = match options.get("step") {
+        Some(PluginValue::Int(2)) => true,
+        Some(PluginValue::Float(v)) if *v as i64 == 2 => true,
+        Some(PluginValue::Int(_)) | Some(PluginValue::Float(_)) | Some(PluginValue::Nil) | None => {
+            false
+        }
+        Some(_) => return Err(PluginError::new("ab: step must be 1 or 2")),
+    };
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "ab: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("ab: y column must be a string"))?;
+    let (y, x, terms) = panel_terms_and_design(table, y_name, args.get(2), options, "ab")?;
+    let entity_ids = entity_ids_i64(table, &id_col, "ab")?;
+    let time_ids = entity_ids_i64(table, &time_col, "ab")?;
+    let result = greeners::ArellanoBond::fit(
+        &y,
+        &x,
+        &entity_ids,
+        &time_ids,
+        max_lags,
+        two_step,
+        Some(terms.clone()),
+    )
+    .map_err(|error| PluginError::new(format!("ab failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Arellano-Bond(k={}, n={}, entities={})",
+        result.params.len(),
+        result.n_obs,
+        result.n_entities
+    );
+    let names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| terms.clone());
+    let design_names = design_names_for(&names, x.ncols());
+    let mut model = PluginModel::new("AbResult", summary)
+        .with_coefficients(
+            names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_entities", result.n_entities as f64),
+        ("sargan_stat", result.sargan_stat),
+        ("sargan_pvalue", result.sargan_pvalue),
+        ("sargan_df", result.sargan_df as f64),
+        ("t_bar", result.t_bar),
+        ("n_instruments", result.n_instruments as f64),
+        ("max_lags", result.max_lags as f64),
+        ("step", result.step as f64),
+        ("m1_stat", result.m1_stat),
+        ("m1_pval", result.m1_pval),
+        ("m2_stat", result.m2_stat),
+        ("m2_pval", result.m2_pval),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_sysgmm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "id",
+            "time",
+            "lags",
+            "step",
+            "intercept",
+            "terms",
+            "intercept_only",
+        ],
+    )?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("sysgmm: id option is required"))?;
+    let time_col = option_string(options, "time")?
+        .ok_or_else(|| PluginError::new("sysgmm: time option is required"))?;
+    let max_lags = match options.get("lags") {
+        Some(PluginValue::Int(v)) => (*v).max(1) as usize,
+        Some(PluginValue::Float(v)) => (*v as i64).max(1) as usize,
+        Some(PluginValue::Nil) | None => 2,
+        Some(_) => return Err(PluginError::new("sysgmm: lags must be positive integer")),
+    };
+    let two_step = match options.get("step") {
+        Some(PluginValue::Int(2)) => true,
+        Some(PluginValue::Float(v)) if *v as i64 == 2 => true,
+        Some(PluginValue::Int(_)) | Some(PluginValue::Float(_)) | Some(PluginValue::Nil) | None => {
+            false
+        }
+        Some(_) => return Err(PluginError::new("sysgmm: step must be 1 or 2")),
+    };
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "sysgmm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("sysgmm: y column must be a string"))?;
+    let (y, x, terms) = panel_terms_and_design(table, y_name, args.get(2), options, "sysgmm")?;
+    let entity_ids = entity_ids_i64(table, &id_col, "sysgmm")?;
+    let time_ids = entity_ids_i64(table, &time_col, "sysgmm")?;
+    let result = greeners::dynamic_panel::SystemGmm::fit(
+        &y,
+        &x,
+        &entity_ids,
+        &time_ids,
+        max_lags,
+        two_step,
+        Some(terms.clone()),
+    )
+    .map_err(|error| PluginError::new(format!("sysgmm failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "System GMM(k={}, n_fd={}, n_lev={})",
+        result.params.len(),
+        result.n_obs_fd,
+        result.n_obs_lev
+    );
+    let names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| terms.clone());
+    let design_names = design_names_for(&names, x.ncols());
+    let mut model = PluginModel::new("SysGmmResult", summary)
+        .with_coefficients(
+            names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    for (key, value) in [
+        ("n_obs", (result.n_obs_fd + result.n_obs_lev) as f64),
+        ("n", (result.n_obs_fd + result.n_obs_lev) as f64),
+        ("n_obs_fd", result.n_obs_fd as f64),
+        ("n_obs_lev", result.n_obs_lev as f64),
+        ("n_entities", result.n_entities as f64),
+        ("sargan_stat", result.sargan_stat),
+        ("sargan_pvalue", result.sargan_pvalue),
+        ("sargan_df", result.sargan_df as f64),
+        ("n_instruments", result.n_instruments as f64),
+        ("max_lags", result.max_lags as f64),
+        ("step", result.step as f64),
+        ("m1_stat", result.m1_stat),
+        ("m1_pval", result.m1_pval),
+        ("m2_stat", result.m2_stat),
+        ("m2_pval", result.m2_pval),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_feiv(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["id", "terms"])?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("feiv: id option is required"))?;
+    let table = match arg(args, 0, "outcome data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "feiv: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("feiv: y column must be a string"))?;
+    let instr_table = match arg(args, 3, "instrument data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "feiv: instrument data must be a DataFrame/table",
+            ))
+        }
+    };
+    let mut out_opts = BTreeMap::new();
+    out_opts.insert("intercept".into(), PluginValue::Bool(false));
+    if let Some(value) = options.get("terms") {
+        out_opts.insert("terms".into(), value.clone());
+    }
+    let (y, x, terms) =
+        build_table_design(table, y_name, args.get(2), &out_opts, false, "", "feiv")?;
+    let instr_names = string_list(args.get(4))?.unwrap_or_default();
+    if instr_names.is_empty() {
+        return Err(PluginError::new(
+            "feiv: instrument formula must have at least one instrument",
+        ));
+    }
+    let n = y.len();
+    let mut z = Array2::<f64>::zeros((n, instr_names.len()));
+    for (j, name) in instr_names.iter().enumerate() {
+        let values = column_f64(instr_table, name)?;
+        if values.len() != n {
+            return Err(PluginError::new(format!(
+                "feiv: instrument '{name}' length mismatch"
+            )));
+        }
+        z.column_mut(j).assign(&Array1::from(values));
+    }
+    let entity_ids = entity_ids_i64(table, &id_col, "feiv")?;
+    let result = greeners::panel::FE2SLS::fit(&y, &x, &z, &entity_ids, Some(terms.clone()))
+        .map_err(|error| PluginError::new(format!("feiv failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "FE2SLS(k={}, n={}), R2={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.r_squared
+    );
+    let names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| terms.clone());
+    let design_names = design_names_for(&names, x.ncols());
+    let mut model = PluginModel::new("FE2SLSResult", summary)
+        .with_coefficients(
+            names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    for (key, value) in [
+        ("r2", result.r_squared),
+        ("r_squared", result.r_squared),
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_entities", result.n_entities as f64),
+        ("df_resid", result.df_resid as f64),
+        ("sigma", result.sigma),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "inference".into(),
+        PluginValue::Text(format!("{:?}", result.inference_type)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn resolve_panel_columns(
+    options: &BTreeMap<String, PluginValue>,
+    kind: &str,
+) -> Result<(String, String), PluginError> {
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new(format!("{kind}: id option is required")))?;
+    let time_col = option_string(options, "time")?
+        .ok_or_else(|| PluginError::new(format!("{kind}: time option is required")))?;
+    Ok((id_col, time_col))
+}
+
+fn handle_pcse(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &["id", "time", "intercept", "terms", "intercept_only"],
+    )?;
+    let (id_col, time_col) = resolve_panel_columns(options, "pcse")?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "pcse: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("pcse: y column must be a string"))?;
+    let (y, x, terms) = panel_terms_and_design(table, y_name, args.get(2), options, "pcse")?;
+    let entity_ids = entity_ids_i64(table, &id_col, "pcse")?;
+    let time_ids = entity_ids_i64(table, &time_col, "pcse")?;
+    let result = greeners::panel::PCSE::fit(&y, &x, &entity_ids, &time_ids, Some(terms.clone()))
+        .map_err(|error| PluginError::new(format!("pcse failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "PCSE(k={}, n={}, entities={}), R2={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.n_entities,
+        result.r_squared
+    );
+    let names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| terms.clone());
+    let design_names = design_names_for(&names, x.ncols());
+    let mut model = PluginModel::new("PcseResult", summary)
+        .with_coefficients(
+            names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    for (key, value) in [
+        ("r2", result.r_squared),
+        ("r_squared", result.r_squared),
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_entities", result.n_entities as f64),
+        ("t_periods", result.t_periods as f64),
+        ("df_resid", result.df_resid as f64),
+        ("sigma", result.sigma),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_xtgls(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "id",
+            "time",
+            "panels",
+            "intercept",
+            "terms",
+            "intercept_only",
+        ],
+    )?;
+    let (id_col, time_col) = resolve_panel_columns(options, "xtgls")?;
+    let panels_name = option_string(options, "panels")?.unwrap_or_else(|| "hetero".to_string());
+    let panels = match panels_name.as_str() {
+        "corr" => greeners::panel::GlsPanels::Correlated,
+        "hetero" | "heteroscedastic" => greeners::panel::GlsPanels::Hetero,
+        _ => {
+            return Err(PluginError::new(
+                "xtgls: panels must be \"hetero\" or \"corr\"",
+            ))
+        }
+    };
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "xtgls: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("xtgls: y column must be a string"))?;
+    let (y, x, terms) = panel_terms_and_design(table, y_name, args.get(2), options, "xtgls")?;
+    let entity_ids = entity_ids_i64(table, &id_col, "xtgls")?;
+    let time_ids = entity_ids_i64(table, &time_col, "xtgls")?;
+    let result =
+        greeners::panel::PanelGLS::fit(&y, &x, &entity_ids, &time_ids, panels, Some(terms.clone()))
+            .map_err(|error| PluginError::new(format!("xtgls failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Panel GLS(k={}, n={}, entities={}), R2={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.n_entities,
+        result.r_squared
+    );
+    let names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| terms.clone());
+    let design_names = design_names_for(&names, x.ncols());
+    let mut model = PluginModel::new("PanelGlsResult", summary)
+        .with_coefficients(
+            names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    for (key, value) in [
+        ("r2", result.r_squared),
+        ("r_squared", result.r_squared),
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_entities", result.n_entities as f64),
+        ("t_periods", result.t_periods as f64),
+        ("df_resid", result.df_resid as f64),
+        ("sigma", result.sigma),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "panels".into(),
+        PluginValue::Text(format!("{:?}", result.panels)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_pthresh(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &["q", "id", "intercept", "terms", "intercept_only"],
+    )?;
+    let q_name = option_string(options, "q")?
+        .ok_or_else(|| PluginError::new("pthresh requires q=threshold_variable"))?;
+    let id_name = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("pthresh requires id=entity_column"))?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "pthresh: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("pthresh: y column must be a string"))?;
+    let (y, x, terms) = panel_terms_and_design(table, y_name, args.get(2), options, "pthresh")?;
+    let q = Array1::from(column_f64(table, &q_name)?);
+    let ids = entity_ids_i64(table, &id_name, "pthresh")?;
+    let entity_ids = Array1::from(ids);
+    let result = greeners::PanelThreshold::fit(&y, &x, &q, &entity_ids)
+        .map_err(|error| PluginError::new(format!("pthresh failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Threshold(gamma={:.4}, n_search={}), R2={:.4}",
+        result.threshold_gamma, result.n_search, result.r_squared
+    );
+    let mut names: Vec<String> = (0..result.params_regime1.len())
+        .map(|i| format!("regime1_x{i}"))
+        .collect();
+    names.extend((0..result.params_regime2.len()).map(|i| format!("regime2_x{i}")));
+    names.push("threshold".into());
+    let mut params = result.params_regime1.to_vec();
+    params.extend(result.params_regime2.iter().copied());
+    params.push(result.threshold_gamma);
+    let n = params.len();
+    let zeros = vec![0.0; n];
+    let mut model = PluginModel::new("ThresholdResult", summary)
+        .with_coefficients(names, params, zeros, vec![0.0; n], vec![1.0; n])
+        .with_display(display);
+    model.fit.insert("threshold".into(), result.threshold_gamma);
+    model
+        .fit
+        .insert("threshold_gamma".into(), result.threshold_gamma);
+    model.fit.insert("r2".into(), result.r_squared);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("ssr_min".into(), result.ssr_min);
+    model.fit.insert("n_search".into(), result.n_search as f64);
+    let r1_table = coef_table(
+        &(0..result.params_regime1.len())
+            .map(|i| format!("x{i}"))
+            .collect::<Vec<_>>(),
+        result.params_regime1.as_slice().unwrap_or(&[]),
+        &vec![0.0; result.params_regime1.len()],
+        &vec![0.0; result.params_regime1.len()],
+        &vec![0.0; result.params_regime1.len()],
+    )?;
+    let r2_table = coef_table(
+        &(0..result.params_regime2.len())
+            .map(|i| format!("x{i}"))
+            .collect::<Vec<_>>(),
+        result.params_regime2.as_slice().unwrap_or(&[]),
+        &vec![0.0; result.params_regime2.len()],
+        &vec![0.0; result.params_regime2.len()],
+        &vec![0.0; result.params_regime2.len()],
+    )?;
+    model
+        .extras
+        .insert("regime1".into(), PluginValue::Table(r1_table));
+    model
+        .extras
+        .insert("regime2".into(), PluginValue::Table(r2_table));
+    let _ = terms;
     Ok(PluginValue::Model(model))
 }
 

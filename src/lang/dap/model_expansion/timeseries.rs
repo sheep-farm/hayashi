@@ -325,46 +325,6 @@ pub fn ardl_fit_dict(r: &greeners::autoreg::ARDLResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-panel")]
-pub fn threshold_children(r: &greeners::threshold::ThresholdResult) -> Vec<(String, Value)> {
-    let mut vars = Vec::new();
-    let regime1_names: Vec<String> = (0..r.params_regime1.len())
-        .map(|i| format!("x{i}"))
-        .collect();
-    let regime2_names: Vec<String> = (0..r.params_regime2.len())
-        .map(|i| format!("x{i}"))
-        .collect();
-    let r1 = coef_dataframe(
-        &regime1_names,
-        &r.params_regime1,
-        &Array1::zeros(r.params_regime1.len()),
-        &Array1::zeros(r.params_regime1.len()),
-        &Array1::zeros(r.params_regime1.len()),
-        None,
-        None,
-    );
-    let r2 = coef_dataframe(
-        &regime2_names,
-        &r.params_regime2,
-        &Array1::zeros(r.params_regime2.len()),
-        &Array1::zeros(r.params_regime2.len()),
-        &Array1::zeros(r.params_regime2.len()),
-        None,
-        None,
-    );
-    vars.push(("regime1".into(), r1));
-    vars.push(("regime2".into(), r2));
-    vars.push(("fit".into(), threshold_fit_dict(r)));
-    vars
-}
-#[cfg(feature = "greeners-panel")]
-pub fn threshold_fit_dict(r: &greeners::threshold::ThresholdResult) -> Value {
-    fit_dict(&[
-        ("threshold_gamma", Value::Float(r.threshold_gamma)),
-        ("r2", Value::Float(r.r_squared)),
-        ("ssr_min", Value::Float(r.ssr_min)),
-        ("n_search", Value::Int(r.n_search as i64)),
-    ])
-}
 #[cfg(feature = "greeners-timeseries")]
 pub fn var_children(r: &greeners::var::VarResult) -> Vec<(String, Value)> {
     let mut vars = Vec::new();

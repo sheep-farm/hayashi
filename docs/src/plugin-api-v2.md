@@ -242,6 +242,18 @@ random effects are exposed as the `random_effects` extra table and fit
 metadata (`log_lik`, `aic`, `bic`, `var_resid`, `n_groups`) supports
 `glance()`, DAP, `ic()` and `esttab()` (`MixedLM`).
 
+`greeners::be`, `greeners::pcse`, `greeners::xtgls`, `greeners::feiv`,
+`greeners::ab`, `greeners::sysgmm` and `greeners::pthresh` expose the
+remaining panel estimators. They take the materialized table plus dependent
+and regressor column names and `id` required, plus `time` where applicable;
+`xtgls` accepts `panels=hetero|corr`, `ab`/`sysgmm` accept `lags` and `step`,
+`feiv` takes outcome and instrument tables separately, and `pthresh` accepts
+`q` and `id`. Results are generic plugin models (`BetweenResult`, `PcseResult`,
+`PanelGlsResult`, `FE2SLSResult`, `AbResult`, `SysGmmResult`,
+`ThresholdResult`) with fit metadata for `glance()`, DAP, prediction where
+meaningful, and `esttab` labels (`Between`, `PCSE`, `XTGLS-H/C`, `FE-IV`,
+`AB-GMM`, `SysGMM`; panel threshold remains print-only).
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -304,7 +316,8 @@ references in core code.
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
-`betareg`, `glsar`, `tobit`, `heckman` and `mixed` in this way, so registering it makes the corresponding
+`betareg`, `glsar`, `tobit`, `heckman`, `mixed`, `be`, `pcse`, `xtgls`,
+`feiv`, `ab`, `sysgmm` and `pthresh` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding
