@@ -1,4 +1,5 @@
 use super::interpreter::Value;
+pub mod inprocess;
 use arrow::array::{
     make_array, Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray,
 };
@@ -8,11 +9,31 @@ use ndarray::Array1;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Unified Hayashi Plugin Trait
-#[allow(dead_code)]
+/// Unified Hayashi Plugin Trait.
+///
+/// This is the host-side trait used by the interpreter dispatch. External
+/// native/WASM plugins implement it through their respective adapters;
+/// first-party Rust plugins implement [`hay_plugin_api::Plugin`] and are
+/// registered in-process (see [`inprocess`]).
 pub trait HayashiPlugin {
     fn name(&self) -> &str;
     fn call(&mut self, func_name: &str, args: &[Value]) -> Result<Value, String>;
+
+    /// Plugin contract version. Legacy native/WASM plugins report 1; the
+    /// in-process contract is `hay_plugin_api::PLUGIN_API_VERSION` (2).
+    fn api_version(&self) -> u32 {
+        1
+    }
+
+    /// Plugin identity and compatibility metadata.
+    fn metadata(&self) -> hay_plugin_api::PluginMetadata {
+        hay_plugin_api::PluginMetadata {
+            name: self.name().to_string(),
+            version: "unknown".to_string(),
+            api_version: self.api_version(),
+            description: None,
+        }
+    }
 }
 
 /// Converte uma coluna do Greeners em um ArrayRef do Arrow.
@@ -773,18 +794,36 @@ pub fn json_to_value(
 
 #[cfg(feature = "network")]
 pub struct RustNativePlugin {
-    #[allow(dead_code)]
     name: String,
     lib: libloading::Library,
+    api_version: u32,
 }
 
 #[cfg(feature = "network")]
 impl RustNativePlugin {
     pub fn new(path: &str, name: &str) -> Result<Self, String> {
         let lib = unsafe { libloading::Library::new(path).map_err(|e| e.to_string())? };
+        // Optional ABI version symbol. Plugins that export
+        // `plugin_api_version` must match the host contract; legacy plugins
+        // without the symbol are treated as ABI v1 for compatibility.
+        let mut api_version = 1u32;
+        unsafe {
+            if let Ok(symbol) = lib.get::<unsafe extern "C" fn() -> u32>(b"plugin_api_version") {
+                api_version = symbol();
+            }
+        }
+        if api_version != 1 && api_version != hay_plugin_api::PLUGIN_API_VERSION {
+            return Err(format!(
+                "native plugin '{}' uses unsupported plugin ABI version {} (host supports 1 and {})",
+                name,
+                api_version,
+                hay_plugin_api::PLUGIN_API_VERSION
+            ));
+        }
         Ok(Self {
             name: name.to_string(),
             lib,
+            api_version,
         })
     }
 }
@@ -793,6 +832,10 @@ impl RustNativePlugin {
 impl HayashiPlugin for RustNativePlugin {
     fn name(&self) -> &str {
         &self.name
+    }
+
+    fn api_version(&self) -> u32 {
+        self.api_version
     }
 
     fn call(&mut self, func_name: &str, args: &[Value]) -> Result<Value, String> {

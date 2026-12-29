@@ -46,6 +46,7 @@
 - [Functions & Closures](./language/functions.md)
 - [Pipe Operator](./language/pipe.md)
 - [Namespaces & Modules](./language/namespaces.md)
+- [Plugin API v2](./plugin-api-v2.md)
 - [Date & Time](./language/datetime.md)
 
 # Debugging

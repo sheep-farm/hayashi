@@ -451,6 +451,43 @@ impl Interpreter {
             _ => return Err(HayashiError::Type("import() requires a string".into())),
         };
 
+        // In-process plugins (API v2) are registered directly in the
+        // interpreter. `import("namespace")` only marks the namespace as
+        // imported (and supports `as=` aliasing).
+        if self.plugins.contains_key(&module) {
+            let alias = match opt_map.get("as") {
+                Some(Value::Str(alias)) if alias != &module => Some(alias.clone()),
+                _ => None,
+            };
+            let mut namespace = module.clone();
+            if let Some(alias) = alias {
+                if let Some(plugin) = self.plugins.remove(&module) {
+                    self.plugins.insert(alias.clone(), plugin);
+                    namespace = alias;
+                }
+            }
+            self.imported.insert(module.clone());
+            let metadata = self.plugins.get(&namespace).map(|plugin| plugin.metadata());
+            let mut fields = vec![
+                ("module".to_string(), Value::Str(module.clone())),
+                ("namespace".to_string(), Value::Str(namespace)),
+                ("plugin_type".to_string(), Value::Str("in-process".into())),
+                ("status".to_string(), Value::Str("loaded".into())),
+            ];
+            if let Some(metadata) = metadata {
+                fields.push(("version".to_string(), Value::Str(metadata.version)));
+                fields.push((
+                    "api_version".to_string(),
+                    Value::Int(metadata.api_version as i64),
+                ));
+            }
+            let display = format!("import {module} (in-process plugin)");
+            let summary = format!("loaded in-process plugin '{module}'");
+            return Ok(model_expansion::model_result(
+                display, summary, "import", fields,
+            ));
+        }
+
         if self.imported.contains(&module) {
             let display = format!("import {module} (already imported)");
             let summary = format!("{module} already imported");

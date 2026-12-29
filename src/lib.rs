@@ -29,6 +29,12 @@ pub mod lang;
 pub use lang::interpreter::Interpreter;
 pub use lang::run_source;
 
+/// Neutral plugin contract (API v2); plugins depend on `hay-plugin-api`
+/// directly and should not depend on Hayashi internals.
+pub mod plugin_api {
+    pub use hay_plugin_api::*;
+}
+
 /// Print a string to the output stream. On native targets this calls `print!`.
 /// On wasm32, this calls a JavaScript callback stored via `set_print_callback`.
 #[inline]

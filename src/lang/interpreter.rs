@@ -1088,6 +1088,49 @@ impl Interpreter {
         Ok(col)
     }
 
+    /// Registers an in-process Rust plugin implementing the neutral
+    /// `hay_plugin_api::Plugin` contract (API v2).
+    ///
+    /// First-party plugins (Greeners, Frenchrs, etc.) can be linked into the
+    /// host and registered here without going through a C ABI/JSON boundary.
+    pub fn register_plugin(
+        &mut self,
+        namespace: &str,
+        plugin: Box<dyn hay_plugin_api::Plugin>,
+    ) -> Result<()> {
+        let namespace = namespace.trim();
+        if namespace.is_empty() {
+            return Err(HayashiError::Runtime(
+                "register_plugin: namespace cannot be empty".into(),
+            ));
+        }
+        if namespace.contains("::") {
+            return Err(HayashiError::Runtime(
+                "register_plugin: namespace cannot contain '::'".into(),
+            ));
+        }
+        let adapter = crate::lang::plugin::inprocess::InProcessPlugin::new(plugin)
+            .map_err(HayashiError::Runtime)?;
+        self.plugins
+            .insert(namespace.to_string(), Box::new(adapter));
+        Ok(())
+    }
+
+    /// Removes a registered plugin namespace; returns true if it existed.
+    pub fn unregister_plugin(&mut self, namespace: &str) -> bool {
+        self.plugins.remove(namespace).is_some()
+    }
+
+    /// Returns true when a plugin namespace is registered.
+    pub fn has_plugin(&self, namespace: &str) -> bool {
+        self.plugins.contains_key(namespace)
+    }
+
+    /// Returns metadata for a registered plugin namespace.
+    pub fn plugin_metadata(&self, namespace: &str) -> Option<hay_plugin_api::PluginMetadata> {
+        self.plugins.get(namespace).map(|plugin| plugin.metadata())
+    }
+
     pub fn load_plugins(&mut self) {
         let home = match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
             Some(h) => h,

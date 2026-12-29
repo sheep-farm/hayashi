@@ -1,0 +1,281 @@
+//! In-process adapter for the neutral `hay-plugin-api` contract.
+//!
+//! First-party Rust plugins implement [`hay_plugin_api::Plugin`] and are
+//! registered into the interpreter with `Interpreter::register_plugin`. They
+//! do not depend on Hayashi internals, Greeners or Frenchrs result types: the
+//! adapter below is the only place where neutral [`PluginValue`] values are
+//! converted to/from Hayashi [`Value`]s.
+
+use super::{
+    arrow_to_column, arrow_to_dataframe, column_to_arrow, column_to_value, list_to_column,
+    HayashiPlugin,
+};
+use crate::lang::interpreter::model::{GenericModel, Model};
+use crate::lang::interpreter::model_view::ModelView;
+use crate::lang::interpreter::value::Value;
+use hay_plugin_api::{Plugin, PluginMetadata, PluginModel, PluginTable, PluginValue};
+use indexmap::IndexMap;
+use ndarray::Array1;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+/// Adapter from a neutral in-process [`Plugin`] to the interpreter's internal
+/// [`HayashiPlugin`] trait.
+pub struct InProcessPlugin {
+    inner: Box<dyn Plugin>,
+}
+
+impl InProcessPlugin {
+    pub fn new(plugin: Box<dyn Plugin>) -> Result<Self, String> {
+        let version = plugin.api_version();
+        if version != hay_plugin_api::PLUGIN_API_VERSION {
+            return Err(format!(
+                "plugin '{}' implements API version {} but host expects {}",
+                plugin.name(),
+                version,
+                hay_plugin_api::PLUGIN_API_VERSION
+            ));
+        }
+        Ok(Self { inner: plugin })
+    }
+
+    pub fn plugin_metadata(&self) -> PluginMetadata {
+        self.inner.metadata()
+    }
+}
+
+impl HayashiPlugin for InProcessPlugin {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn api_version(&self) -> u32 {
+        self.inner.api_version()
+    }
+
+    fn metadata(&self) -> PluginMetadata {
+        self.inner.metadata()
+    }
+
+    fn call(&mut self, func_name: &str, args: &[Value]) -> Result<Value, String> {
+        let mut plugin_args = Vec::with_capacity(args.len());
+        for arg in args {
+            plugin_args.push(value_to_plugin_value(arg)?);
+        }
+        let result = self
+            .inner
+            .call(func_name, &plugin_args)
+            .map_err(|error| format!("plugin '{}': {error}", self.inner.name()))?;
+        plugin_value_to_value(result)
+    }
+}
+
+fn plugin_table_to_dataframe(table: &PluginTable) -> Result<greeners::DataFrame, String> {
+    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    for (name, array) in &table.columns {
+        columns.insert(name.clone(), arrow_to_column(array)?);
+    }
+    greeners::DataFrame::from_columns(columns).map_err(|error| error.to_string())
+}
+
+fn dataframe_to_plugin_table(df: &greeners::DataFrame) -> Result<PluginTable, String> {
+    let mut columns = Vec::new();
+    for name in df.column_names() {
+        if let Ok(column) = df.get_column(&name) {
+            columns.push((name, column_to_arrow(column)));
+        }
+    }
+    PluginTable::try_new(columns).map_err(|error| error.to_string())
+}
+
+fn plugin_array_to_value(array: &arrow::array::ArrayRef) -> Result<Value, String> {
+    if matches!(array.data_type(), arrow::datatypes::DataType::Struct(_)) {
+        let df = arrow_to_dataframe(array)?;
+        return Ok(Value::DataFrame(Arc::new(df)));
+    }
+    let column = arrow_to_column(array)?;
+    Ok(column_to_value(&column))
+}
+
+fn value_to_plugin_value(value: &Value) -> Result<PluginValue, String> {
+    match value {
+        Value::Nil => Ok(PluginValue::Nil),
+        Value::Bool(flag) => Ok(PluginValue::Bool(*flag)),
+        Value::Int(number) => Ok(PluginValue::Int(*number)),
+        Value::Float(number) => Ok(PluginValue::Float(*number)),
+        Value::Str(text) => Ok(PluginValue::Text(text.clone())),
+        Value::DataFrame(df) => Ok(PluginValue::Table(dataframe_to_plugin_table(df)?)),
+        Value::List(items) => {
+            if !items.is_empty() {
+                if let Some(column) = list_to_column(items) {
+                    return Ok(PluginValue::Array(column_to_arrow(&column)));
+                }
+            }
+            let mut out = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                out.push(value_to_plugin_value(item)?);
+            }
+            Ok(PluginValue::List(out))
+        }
+        Value::Dict(map) => {
+            let mut out = BTreeMap::new();
+            for (key, item) in map.iter() {
+                out.insert(key.clone(), value_to_plugin_value(item)?);
+            }
+            Ok(PluginValue::Dict(out))
+        }
+        Value::Series(series) => {
+            let values = value_to_plugin_value(&Value::List(Arc::new(series.values.clone())))?;
+            Ok(PluginValue::dict(vec![
+                ("name", PluginValue::Text(series.name.clone())),
+                ("values", values),
+            ]))
+        }
+        other => {
+            if let Some(view) = other.to_model_view() {
+                return Ok(PluginValue::Model(model_view_to_plugin_model(&view)?));
+            }
+            Err(format!(
+                "value type '{}' is not supported by the in-process plugin API yet",
+                crate::lang::host_api::value_kind(other)
+            ))
+        }
+    }
+}
+
+fn resize_f64(values: Vec<f64>, len: usize) -> Array1<f64> {
+    let mut values = values;
+    values.resize(len, f64::NAN);
+    Array1::from_vec(values)
+}
+
+fn resize_terms(terms: Vec<String>, len: usize) -> Vec<String> {
+    let mut terms = terms;
+    if terms.len() < len {
+        for index in terms.len()..len {
+            terms.push(format!("x{index}"));
+        }
+    }
+    terms.truncate(len);
+    terms
+}
+
+fn model_view_to_plugin_model(view: &ModelView) -> Result<PluginModel, String> {
+    let mut fit = BTreeMap::new();
+    for (key, value) in &view.fit {
+        if let Some(number) = scalar_f64(value) {
+            fit.insert(key.clone(), number);
+        }
+    }
+    let mut extras = BTreeMap::new();
+    for (key, value) in &view.extras {
+        extras.insert(key.clone(), value_to_plugin_value(value)?);
+    }
+    Ok(PluginModel {
+        type_name: view.type_name.clone(),
+        summary: view.summary.clone(),
+        terms: view.variable_names.clone(),
+        estimates: view.params.to_vec(),
+        std_errors: view.std_errors.to_vec(),
+        test_values: view.test_values.to_vec(),
+        p_values: view.p_values.to_vec(),
+        conf_lower: view.conf_lower.as_ref().map(|values| values.to_vec()),
+        conf_upper: view.conf_upper.as_ref().map(|values| values.to_vec()),
+        fit,
+        residuals: view.residuals.as_ref().map(|values| values.to_vec()),
+        fitted_values: view.fitted_values.as_ref().map(|values| values.to_vec()),
+        extras,
+    })
+}
+
+fn scalar_f64(value: &Value) -> Option<f64> {
+    match value {
+        Value::Float(number) => Some(*number),
+        Value::Int(number) => Some(*number as f64),
+        _ => None,
+    }
+}
+
+fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
+    let len = model.estimates.len();
+    let terms = resize_terms(model.terms, len);
+    let params = resize_f64(model.estimates, len);
+    let std_errors = resize_f64(model.std_errors, len);
+    let test_values = resize_f64(model.test_values, len);
+    let p_values = resize_f64(model.p_values, len);
+    let conf_lower = model.conf_lower.map(|values| resize_f64(values, len));
+    let conf_upper = model.conf_upper.map(|values| resize_f64(values, len));
+    let fit: HashMap<String, Value> = model
+        .fit
+        .into_iter()
+        .map(|(key, value)| (key, Value::Float(value)))
+        .collect();
+    let mut extras = HashMap::new();
+    for (key, value) in model.extras {
+        extras.insert(key, plugin_value_to_value(value)?);
+    }
+    let mut fields = fit.clone();
+    fields.extend(extras.clone());
+    fields.insert(
+        "terms".into(),
+        Value::List(Arc::new(terms.iter().cloned().map(Value::Str).collect())),
+    );
+    fields.insert(
+        "params".into(),
+        Value::List(Arc::new(params.iter().map(|&v| Value::Float(v)).collect())),
+    );
+    fields.insert(
+        "std_errors".into(),
+        Value::List(Arc::new(
+            std_errors.iter().map(|&v| Value::Float(v)).collect(),
+        )),
+    );
+    let view = ModelView {
+        type_name: model.type_name,
+        summary: model.summary,
+        variable_names: terms,
+        params,
+        std_errors,
+        test_values,
+        p_values,
+        conf_lower,
+        conf_upper,
+        fit,
+        residuals: model.residuals.map(|values| resize_f64(values, len)),
+        fitted_values: model.fitted_values.map(|values| resize_f64(values, len)),
+        x: None,
+        extras,
+    };
+    let model: Arc<dyn Model> = Arc::new(GenericModel::new(view, fields));
+    Ok(Value::Model(model))
+}
+
+fn plugin_value_to_value(value: PluginValue) -> Result<Value, String> {
+    match value {
+        PluginValue::Nil => Ok(Value::Nil),
+        PluginValue::Bool(flag) => Ok(Value::Bool(flag)),
+        PluginValue::Int(number) => Ok(Value::Int(number)),
+        PluginValue::Float(number) => Ok(Value::Float(number)),
+        PluginValue::Text(text) => Ok(Value::Str(text)),
+        PluginValue::Array(array) => plugin_array_to_value(&array),
+        PluginValue::Table(table) => {
+            let df = plugin_table_to_dataframe(&table)?;
+            Ok(Value::DataFrame(Arc::new(df)))
+        }
+        PluginValue::List(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(plugin_value_to_value(item)?);
+            }
+            Ok(Value::List(Arc::new(out)))
+        }
+        PluginValue::Dict(map) => {
+            let mut out = HashMap::new();
+            for (key, item) in map {
+                out.insert(key, plugin_value_to_value(item)?);
+            }
+            Ok(Value::Dict(Arc::new(out)))
+        }
+        PluginValue::Model(model) => plugin_model_to_value(model),
+    }
+}

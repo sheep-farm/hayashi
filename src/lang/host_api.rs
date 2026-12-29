@@ -99,6 +99,17 @@ impl Session {
         self.run_captured(source)
     }
 
+    /// Registers an in-process Rust plugin for hosts embedding Hayashi.
+    pub fn register_plugin(
+        &mut self,
+        namespace: &str,
+        plugin: Box<dyn hay_plugin_api::Plugin>,
+    ) -> Result<(), String> {
+        self.interp
+            .register_plugin(namespace, plugin)
+            .map_err(|error| error.to_string())
+    }
+
     pub fn reset(&mut self) {
         let plugins = std::mem::take(&mut self.interp.plugins);
         let mut interp = Interpreter::new();

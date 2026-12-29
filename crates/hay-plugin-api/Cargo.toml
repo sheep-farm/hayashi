@@ -1,0 +1,10 @@
+[package]
+name = "hay-plugin-api"
+version = "0.3.0-dev"
+edition = "2021"
+license = "MIT"
+description = "Stable, Greeners-independent plugin contract for Hayashi"
+repository = "https://github.com/sheep-farm/hayashi"
+
+[dependencies]
+arrow = { version = "60", default-features = false, features = ["ffi"] }

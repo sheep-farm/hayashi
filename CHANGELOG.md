@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **Plugin API v2 (architecture 0.3.0-dev):** new neutral `hay-plugin-api`
+  crate (`PLUGIN_API_VERSION = 2`) for in-process Rust plugins. The contract
+  exposes scalar/list/dict values, Arrow-backed arrays/tables and generic
+  models without depending on Hayashi, Greeners or Frenchrs result types.
+  Hosts register plugins with `Interpreter::register_plugin` /
+  `Session::register_plugin`; scripts import registered namespaces with
+  `import("namespace")` (and optional `as=`). Plugin metadata and API version
+  are checked at registration. Native `.so` plugins may export
+  `plugin_api_version()` (legacy plugins without it remain ABI v1).
+- `tests/plugin_api_v2.rs` covers in-process registration, aliasing, tables,
+  Arrow/list values, generic models (`tidy`/`glance`/field access), metadata
+  and error propagation.
+- `docs/src/plugin-api-v2.md` documents the new contract.
+
 ### Changed
 
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`
