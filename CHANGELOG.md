@@ -154,6 +154,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `outcome` column for multinomial models via model extras, DAP/field access
   gains `category_*`/`count_coefficients`/`inflate_coefficients` tables, and
   ZIP/ZINB prediction reads count/inflate coefficients from extras.
+- **Generic model JSON:** `GenericModel` (the generic `ModelView` adapter used
+  by plugin-backed estimators) now implements `to_json()`, exposing model type,
+  terms, coefficients, standard errors, test statistics, p-values, `n`, fit
+  statistics and a `stats` map for plugin arguments and JSON inspection.
 
 ### Changed
 

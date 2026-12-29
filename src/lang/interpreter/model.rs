@@ -240,4 +240,91 @@ impl Model for GenericModel {
             .cloned()
             .ok_or_else(|| HayashiError::Runtime(format!("field '{name}' not found")))
     }
+
+    fn to_json(&self) -> serde_json::Value {
+        let numbers = |values: &Array1<f64>| {
+            values
+                .iter()
+                .map(|value| {
+                    if value.is_finite() {
+                        serde_json::json!(value)
+                    } else {
+                        serde_json::Value::Null
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut map = serde_json::Map::new();
+        map.insert(
+            "__model_type__".into(),
+            serde_json::json!(self.view.type_name),
+        );
+        map.insert(
+            "variable".into(),
+            serde_json::json!(self.view.variable_names),
+        );
+        map.insert("coef".into(), serde_json::json!(numbers(&self.view.params)));
+        map.insert(
+            "std_err".into(),
+            serde_json::json!(numbers(&self.view.std_errors)),
+        );
+        map.insert(
+            "t".into(),
+            serde_json::json!(numbers(&self.view.test_values)),
+        );
+        map.insert(
+            "p_value".into(),
+            serde_json::json!(numbers(&self.view.p_values)),
+        );
+        if let Some(n) = self.view.n_obs() {
+            map.insert("n".into(), serde_json::json!(n));
+        }
+        let mut stats = serde_json::Map::new();
+        for (key, value) in &self.view.fit {
+            let mut temp = Vec::new();
+            let json_value = crate::lang::plugin::value_to_json(value, false, &mut temp);
+            stats.insert(key.clone(), json_value.clone());
+            map.entry(key.clone()).or_insert(json_value);
+        }
+        map.insert("stats".into(), serde_json::Value::Object(stats));
+        serde_json::Value::Object(map)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lang::interpreter::model_view::ModelView;
+    use ndarray::array;
+    use std::collections::HashMap;
+
+    #[test]
+    fn generic_model_to_json_exposes_coefficients_and_fit() {
+        let mut fit = HashMap::new();
+        fit.insert("n_obs".to_string(), Value::Int(8));
+        fit.insert("r2".to_string(), Value::Float(0.75));
+        let view = ModelView {
+            type_name: "OlsResult".to_string(),
+            summary: "OLS".to_string(),
+            variable_names: vec!["_cons".to_string(), "x".to_string()],
+            params: array![1.0, 2.0],
+            std_errors: array![0.1, 0.2],
+            test_values: array![10.0, 10.0],
+            p_values: array![0.0, 0.0],
+            conf_lower: None,
+            conf_upper: None,
+            fit,
+            residuals: None,
+            fitted_values: None,
+            x: None,
+            extras: HashMap::new(),
+        };
+        let model = GenericModel::new(view, HashMap::new());
+        let json = model.to_json();
+        assert_eq!(json["__model_type__"], "OlsResult");
+        assert_eq!(json["variable"][1], "x");
+        assert_eq!(json["coef"][1], 2.0);
+        assert_eq!(json["stats"]["n_obs"], 8);
+        assert_eq!(json["r2"], 0.75);
+    }
 }
