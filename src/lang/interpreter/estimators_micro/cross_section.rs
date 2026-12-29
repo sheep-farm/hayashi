@@ -34,6 +34,42 @@ impl Interpreter {
         let df_raw2 = self.maybe_filter_df(&df_raw, opts)?;
         let (df, g_formula, display_names) =
             self.prepare_formula_allow_no_intercept(&formula_ast, &df_raw2)?;
+
+        // Prefer the in-process Greeners plugin bound to the global `ols`
+        // builtin. The host owns formula materialization and legacy
+        // compatibility; the plugin performs estimation.
+        let mut plugin_options = HashMap::new();
+        for key in ["cov", "cluster", "cluster2", "nw"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df.clone()),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("ols", plugin_args, plugin_options)? {
+            return legacy_ols_from_plugin(value);
+        }
+
         let cov = resolve_cov_full(opt_map, &df)?;
 
         let (y, x) = df
@@ -438,4 +474,117 @@ impl Interpreter {
             fields,
         ))
     }
+}
+
+#[cfg(feature = "greeners-ols")]
+fn legacy_ols_from_plugin(value: Value) -> Result<Value> {
+    let Value::Model(model) = value else {
+        return Err(HayashiError::Runtime(
+            "plugin 'ols' returned a non-model value".into(),
+        ));
+    };
+    let view = model.to_model_view();
+    let x = view.x.clone().ok_or_else(|| {
+        HayashiError::Runtime("plugin 'ols' did not return a design matrix".into())
+    })?;
+    let residuals = view
+        .residuals
+        .clone()
+        .ok_or_else(|| HayashiError::Runtime("plugin 'ols' did not return residuals".into()))?;
+    let fit_f64 = |key: &str| -> Option<f64> {
+        match view.fit.get(key) {
+            Some(Value::Float(value)) => Some(*value),
+            Some(Value::Int(value)) => Some(*value as f64),
+            _ => None,
+        }
+    };
+    let r_squared = fit_f64("r2")
+        .or_else(|| fit_f64("r_squared"))
+        .unwrap_or(f64::NAN);
+    let adj_r_squared = fit_f64("adj_r2")
+        .or_else(|| fit_f64("adj_r_squared"))
+        .unwrap_or(f64::NAN);
+    let f_statistic = fit_f64("f_stat")
+        .or_else(|| fit_f64("f_statistic"))
+        .unwrap_or(f64::NAN);
+    let prob_f = fit_f64("prob_f").unwrap_or(f64::NAN);
+    let log_likelihood = fit_f64("log_lik")
+        .or_else(|| fit_f64("log_likelihood"))
+        .unwrap_or(f64::NAN);
+    let aic = fit_f64("aic").unwrap_or(f64::NAN);
+    let bic = fit_f64("bic").unwrap_or(f64::NAN);
+    let sigma = fit_f64("sigma").unwrap_or(f64::NAN);
+    let n_obs = match view.fit.get("n_obs").or_else(|| view.fit.get("n")) {
+        Some(Value::Int(value)) => *value as usize,
+        Some(Value::Float(value)) => *value as usize,
+        _ => x.nrows(),
+    };
+    let k = view.params.len();
+    let df_resid = fit_f64("df_resid")
+        .map(|value| value as usize)
+        .unwrap_or_else(|| n_obs.saturating_sub(k));
+    let df_model = fit_f64("df_model")
+        .map(|value| value as usize)
+        .unwrap_or_else(|| k.saturating_sub(1));
+    let cov_type = match view.extras.get("cov_type") {
+        Some(Value::Str(label)) => match label.as_str() {
+            "HC1" => CovarianceType::HC1,
+            "HC2" => CovarianceType::HC2,
+            "HC3" => CovarianceType::HC3,
+            "HC4" => CovarianceType::HC4,
+            "NeweyWest" => {
+                let lags = match view.extras.get("nw_lags") {
+                    Some(Value::Int(value)) => *value as usize,
+                    Some(Value::Float(value)) => *value as usize,
+                    _ => 0,
+                };
+                CovarianceType::NeweyWest(lags)
+            }
+            "Clustered" => CovarianceType::Clustered(Vec::new()),
+            "ClusteredTwoWay" => CovarianceType::ClusteredTwoWay(Vec::new(), Vec::new()),
+            _ => CovarianceType::NonRobust,
+        },
+        _ => CovarianceType::NonRobust,
+    };
+    let inference_type = match view.extras.get("inference_type") {
+        Some(Value::Str(label)) if label == "Normal" => greeners::InferenceType::Normal,
+        _ => greeners::InferenceType::StudentT,
+    };
+    let conf_lower = view
+        .conf_lower
+        .clone()
+        .unwrap_or_else(|| ndarray::Array1::from_vec(vec![f64::NAN; k]));
+    let conf_upper = view
+        .conf_upper
+        .clone()
+        .unwrap_or_else(|| ndarray::Array1::from_vec(vec![f64::NAN; k]));
+    let result = greeners::OlsResult {
+        params: view.params.clone(),
+        std_errors: view.std_errors.clone(),
+        t_values: view.test_values.clone(),
+        p_values: view.p_values.clone(),
+        conf_lower,
+        conf_upper,
+        r_squared,
+        adj_r_squared,
+        f_statistic,
+        prob_f,
+        log_likelihood,
+        aic,
+        bic,
+        n_obs,
+        df_resid,
+        df_model,
+        sigma,
+        cov_type,
+        inference_type,
+        variable_names: Some(view.variable_names.clone()),
+        omitted_vars: Vec::new(),
+        x_clean: Some(x.clone()),
+    };
+    Ok(Value::Model(Arc::new(OlsModel {
+        result: Arc::new(result),
+        residuals,
+        x,
+    })))
 }

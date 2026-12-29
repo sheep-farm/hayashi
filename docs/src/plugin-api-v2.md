@@ -173,8 +173,16 @@ function while still owning language-level formula materialization. The host
 passes a neutral table plus column names; the plugin performs estimation.
 Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
-`GreenersPlugin` binds `fmb` in this way, so registering it makes both
-`greeners::fmb(...)` and the top-level `fmb(...)` use the in-process plugin.
+`GreenersPlugin` binds both `fmb` and `ols` in this way, so registering it
+makes `greeners::fmb(...)`, `fmb(...)`, `greeners::ols(...)` and `ols(...)`
+use the in-process plugin. The top-level `ols` path currently wraps the
+plugin result in the legacy `OlsModel` compatibility surface because many
+post-estimation commands still downcast to it; the estimator itself runs in
+the plugin and returns a generic model with coefficients, fit statistics,
+residuals and an optional design matrix.
+
+`PluginModel.design_matrix` carries X in term order for diagnostics and
+post-estimation (and is exposed as `ModelView.x` on the host).
 
 ## Named options
 

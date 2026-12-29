@@ -9,7 +9,7 @@ use greeners::{CovarianceType, DataFrame, Formula, OLS};
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// Greeners in-process plugin.
@@ -36,18 +36,20 @@ impl Plugin for GreenersPlugin {
     }
 
     fn builtins(&self) -> &'static [PluginBuiltin] {
-        &[PluginBuiltin {
-            name: "fmb",
-            function: "fmb",
-        }]
+        &[
+            PluginBuiltin {
+                name: "ols",
+                function: "ols",
+            },
+            PluginBuiltin {
+                name: "fmb",
+                function: "fmb",
+            },
+        ]
     }
 
     fn call(&mut self, func_name: &str, args: &[PluginValue]) -> Result<PluginValue, PluginError> {
-        match func_name {
-            "ols" => handle_ols(args),
-            "fmb" | "fama_macbeth" => handle_fmb(args),
-            other => Err(PluginError::new(format!("unknown function '{other}'"))),
-        }
+        self.call_with_options(func_name, args, &BTreeMap::new())
     }
 
     fn call_with_options(
@@ -56,31 +58,11 @@ impl Plugin for GreenersPlugin {
         args: &[PluginValue],
         options: &BTreeMap<String, PluginValue>,
     ) -> Result<PluginValue, PluginError> {
-        if options.is_empty() {
-            return self.call(func_name, args);
-        }
-        let mut args = args.to_vec();
         match func_name {
-            "ols" => {
-                reject_unknown_options(options, &["cov", "cov_type"])?;
-                if let Some(cov) = options.get("cov").or_else(|| options.get("cov_type")) {
-                    let is_table = matches!(args.first(), Some(PluginValue::Table(_)));
-                    let cov_index = if is_table { 3 } else { 2 };
-                    set_arg(&mut args, cov_index, cov.clone());
-                }
-            }
-            "fmb" | "fama_macbeth" => {
-                reject_unknown_options(options, &["time", "nw", "nw_lags"])?;
-                if let Some(time) = options.get("time") {
-                    set_arg(&mut args, 3, time.clone());
-                }
-                if let Some(nw) = options.get("nw").or_else(|| options.get("nw_lags")) {
-                    set_arg(&mut args, 4, nw.clone());
-                }
-            }
-            _ => return self.call(func_name, &args),
+            "ols" => handle_ols(args, options),
+            "fmb" | "fama_macbeth" => handle_fmb(args, options),
+            other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
-        self.call(func_name, &args)
     }
 }
 
@@ -95,10 +77,10 @@ fn arg<'a>(
 
 fn parse_cov_type(value: Option<&PluginValue>) -> Result<CovarianceType, PluginError> {
     let Some(value) = value else {
-        return Ok(CovarianceType::HC3);
+        return Ok(CovarianceType::NonRobust);
     };
     if matches!(value, PluginValue::Nil) {
-        return Ok(CovarianceType::HC3);
+        return Ok(CovarianceType::NonRobust);
     }
     let text = value
         .as_str()
@@ -106,7 +88,7 @@ fn parse_cov_type(value: Option<&PluginValue>) -> Result<CovarianceType, PluginE
         .to_lowercase();
     match text.replace(['_', '-', ' '], "").as_str() {
         "ols" | "nonrobust" | "none" | "classical" | "" => Ok(CovarianceType::NonRobust),
-        "hc1" => Ok(CovarianceType::HC1),
+        "robust" | "hc1" => Ok(CovarianceType::HC1),
         "hc2" => Ok(CovarianceType::HC2),
         "hc3" => Ok(CovarianceType::HC3),
         "hc4" => Ok(CovarianceType::HC4),
@@ -126,6 +108,12 @@ fn column_f64(table: &PluginTable, name: &str) -> Result<Vec<f64>, PluginError> 
     if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
         return Ok(values.iter().map(|v| v.unwrap_or(0) as f64).collect());
     }
+    if let Some(values) = array.as_any().downcast_ref::<BooleanArray>() {
+        return Ok(values
+            .iter()
+            .map(|v| if v.unwrap_or(false) { 1.0 } else { 0.0 })
+            .collect());
+    }
     Err(PluginError::new(format!(
         "column '{name}' is not numeric (Arrow type {:?})",
         array.data_type()
@@ -133,7 +121,9 @@ fn column_f64(table: &PluginTable, name: &str) -> Result<Vec<f64>, PluginError> 
 }
 
 fn is_numeric_column(array: &ArrayRef) -> bool {
-    array.as_any().is::<Float64Array>() || array.as_any().is::<Int64Array>()
+    array.as_any().is::<Float64Array>()
+        || array.as_any().is::<Int64Array>()
+        || array.as_any().is::<BooleanArray>()
 }
 
 fn string_list(value: Option<&PluginValue>) -> Result<Option<Vec<String>>, PluginError> {
@@ -209,34 +199,278 @@ fn build_design(intercept: bool, columns: &[(String, Vec<f64>)]) -> (Vec<String>
     )
 }
 
-fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
-    let (y, (terms, x), cov_type) = match arg(args, 0, "data")? {
+fn parse_bool_option(
+    options: &BTreeMap<String, PluginValue>,
+    key: &str,
+    default: bool,
+) -> Result<bool, PluginError> {
+    match options.get(key) {
+        None | Some(PluginValue::Nil) => Ok(default),
+        Some(PluginValue::Bool(value)) => Ok(*value),
+        Some(PluginValue::Int(value)) => Ok(*value != 0),
+        Some(PluginValue::Float(value)) => Ok(*value != 0.0),
+        Some(PluginValue::Text(value)) => match value.to_lowercase().as_str() {
+            "true" | "1" | "yes" => Ok(true),
+            "false" | "0" | "no" => Ok(false),
+            _ => Err(PluginError::new(format!("{key} must be boolean"))),
+        },
+        Some(_) => Err(PluginError::new(format!("{key} must be boolean"))),
+    }
+}
+
+fn option_string(
+    options: &BTreeMap<String, PluginValue>,
+    key: &str,
+) -> Result<Option<String>, PluginError> {
+    match options.get(key) {
+        None | Some(PluginValue::Nil) => Ok(None),
+        Some(value) => value
+            .as_str()
+            .map(|text| Some(text.to_string()))
+            .ok_or_else(|| PluginError::new(format!("{key} must be a string"))),
+    }
+}
+
+fn parse_nonneg_usize(value: &PluginValue, key: &str) -> Result<usize, PluginError> {
+    match value {
+        PluginValue::Int(value) if *value >= 0 => Ok(*value as usize),
+        PluginValue::Float(value) if *value >= 0.0 => Ok(*value as usize),
+        PluginValue::Text(text) => text
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| PluginError::new(format!("{key} must be a non-negative integer"))),
+        PluginValue::Nil => Ok(0),
+        _ => Err(PluginError::new(format!(
+            "{key} must be a non-negative integer"
+        ))),
+    }
+}
+
+fn parse_nw_lags(value: &PluginValue, rows: usize) -> Result<usize, PluginError> {
+    match value {
+        PluginValue::Text(text) if text.trim().is_empty() => Ok((rows as f64).powf(0.25) as usize),
+        _ => parse_nonneg_usize(value, "nw"),
+    }
+}
+
+fn cluster_ids(table: &PluginTable, column: &str) -> Result<Vec<usize>, PluginError> {
+    let array = table
+        .column(column)
+        .ok_or_else(|| PluginError::new(format!("DataFrame has no column '{column}'")))?;
+    let mut next = 0usize;
+    if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+        let mut map = BTreeMap::new();
+        return Ok(values
+            .iter()
+            .map(|value| {
+                let key = value.unwrap_or(0);
+                *map.entry(key).or_insert_with(|| {
+                    let id = next;
+                    next += 1;
+                    id
+                })
+            })
+            .collect());
+    }
+    if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+        let mut map = BTreeMap::new();
+        return Ok(values
+            .iter()
+            .map(|value| {
+                let key = value.unwrap_or(f64::NAN) as i64;
+                *map.entry(key).or_insert_with(|| {
+                    let id = next;
+                    next += 1;
+                    id
+                })
+            })
+            .collect());
+    }
+    if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
+        let mut map = BTreeMap::new();
+        return Ok(values
+            .iter()
+            .map(|value| {
+                let key = value.unwrap_or("").to_string();
+                *map.entry(key).or_insert_with(|| {
+                    let id = next;
+                    next += 1;
+                    id
+                })
+            })
+            .collect());
+    }
+    Err(PluginError::new(format!(
+        "cluster column '{column}' must be int, float or string"
+    )))
+}
+
+fn design_table(x: &Array2<f64>, names: &[String]) -> Result<PluginTable, PluginError> {
+    let mut columns = Vec::with_capacity(x.ncols());
+    for col in 0..x.ncols() {
+        let values: Vec<f64> = x.column(col).iter().copied().collect();
+        let array: ArrayRef = Arc::new(Float64Array::from(values));
+        let name = names.get(col).cloned().unwrap_or_else(|| format!("x{col}"));
+        columns.push((name, array));
+    }
+    PluginTable::try_new(columns)
+}
+
+fn cov_type_label(cov_type: &CovarianceType) -> &'static str {
+    match cov_type {
+        CovarianceType::NonRobust => "NonRobust",
+        CovarianceType::HC1 => "HC1",
+        CovarianceType::HC2 => "HC2",
+        CovarianceType::HC3 => "HC3",
+        CovarianceType::HC4 => "HC4",
+        CovarianceType::NeweyWest(_) => "NeweyWest",
+        CovarianceType::Clustered(_) => "Clustered",
+        CovarianceType::ClusteredTwoWay(_, _) => "ClusteredTwoWay",
+    }
+}
+
+fn expand_regressor(
+    table: &PluginTable,
+    name: &str,
+) -> Result<Vec<(String, Vec<f64>)>, PluginError> {
+    if !(name.starts_with("C(") && name.ends_with(')')) {
+        return Ok(vec![(name.to_string(), column_f64(table, name)?)]);
+    }
+    let inner = name[2..name.len() - 1].trim();
+    let array = table
+        .column(inner)
+        .ok_or_else(|| PluginError::new(format!("DataFrame has no column '{inner}'")))?;
+    if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
+        let categories: BTreeSet<String> = values
+            .iter()
+            .map(|value| value.unwrap_or("").to_string())
+            .collect();
+        if categories.len() < 2 {
+            return Err(PluginError::new(format!(
+                "categorical variable '{inner}' must have at least 2 categories"
+            )));
+        }
+        let mut out = Vec::new();
+        for category in categories.into_iter().skip(1) {
+            let dummy: Vec<f64> = values
+                .iter()
+                .map(|value| {
+                    if value.unwrap_or("") == category {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            out.push((format!("C({inner})[{category}]"), dummy));
+        }
+        return Ok(out);
+    }
+    let values = column_f64(table, inner)?;
+    let codes: Vec<i64> = values.iter().map(|value| value.round() as i64).collect();
+    let categories: BTreeSet<i64> = codes.iter().copied().collect();
+    if categories.len() < 2 {
+        return Err(PluginError::new(format!(
+            "categorical variable '{inner}' must have at least 2 categories"
+        )));
+    }
+    let mut out = Vec::new();
+    for category in categories.into_iter().skip(1) {
+        let dummy: Vec<f64> = codes
+            .iter()
+            .map(|&code| if code == category { 1.0 } else { 0.0 })
+            .collect();
+        out.push((format!("C({inner})[{category}]"), dummy));
+    }
+    Ok(out)
+}
+
+fn handle_ols(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "cov",
+            "cov_type",
+            "intercept",
+            "terms",
+            "intercept_only",
+            "cluster",
+            "cluster2",
+            "nw",
+            "nw_lags",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let intercept_only = parse_bool_option(options, "intercept_only", false)?;
+    let terms_option = string_list(options.get("terms"))?;
+    let cov_option = options.get("cov").or_else(|| options.get("cov_type"));
+    let cluster_option = option_string(options, "cluster")?;
+    let cluster2_option = option_string(options, "cluster2")?;
+    if cluster2_option.is_some() && cluster_option.is_none() {
+        return Err(PluginError::new("ols: cluster2 requires cluster"));
+    }
+    let nw_option = options.get("nw").or_else(|| options.get("nw_lags"));
+
+    let (y_values, regressors, base_terms, table_ref, positional_cov) = match arg(args, 0, "data")?
+    {
         PluginValue::Table(table) => {
             let y_name = arg(args, 1, "y")?
                 .as_str()
                 .ok_or_else(|| PluginError::new("ols: y column must be a string"))?;
             let y_values = column_f64(table, y_name)?;
             let requested = string_list(args.get(2))?;
+            let requested = requested.filter(|names| !names.is_empty());
             let mut regressors = Vec::new();
-            if let Some(names) = requested.filter(|names| !names.is_empty()) {
-                for name in names {
-                    regressors.push((name.clone(), column_f64(table, &name)?));
-                }
-            } else {
-                for (name, values) in numeric_columns(table)? {
-                    if name != y_name {
-                        regressors.push((name, values));
+            let mut terms = Vec::new();
+            if !intercept_only {
+                if let Some(names) = requested {
+                    if let Some(provided) = terms_option.as_ref() {
+                        if provided.len() != names.len() {
+                            return Err(PluginError::new(format!(
+                                "ols: terms has {} names but there are {} regressor terms",
+                                provided.len(),
+                                names.len()
+                            )));
+                        }
+                    }
+                    for (index, name) in names.iter().enumerate() {
+                        let expanded = expand_regressor(table, name)?;
+                        let multiple = expanded.len() > 1;
+                        for (expanded_name, values) in expanded {
+                            let term_name = if multiple {
+                                expanded_name.clone()
+                            } else if let Some(provided) = terms_option.as_ref() {
+                                provided[index].clone()
+                            } else {
+                                expanded_name.clone()
+                            };
+                            regressors.push((expanded_name, values));
+                            terms.push(term_name);
+                        }
+                    }
+                } else {
+                    for (name, values) in numeric_columns(table)? {
+                        if name != y_name {
+                            regressors.push((name.clone(), values));
+                            terms.push(name);
+                        }
+                    }
+                    if let Some(provided) = terms_option.as_ref() {
+                        if provided.len() != terms.len() {
+                            return Err(PluginError::new(format!(
+                                "ols: terms has {} names but there are {} numeric regressors",
+                                provided.len(),
+                                terms.len()
+                            )));
+                        }
+                        terms = provided.clone();
                     }
                 }
             }
-            if regressors.is_empty() {
-                return Err(PluginError::new(format!(
-                    "ols: no regressors selected for '{y_name}'"
-                )));
-            }
-            let (terms, x) = build_design(true, &regressors);
-            let cov_type = parse_cov_type(args.get(3))?;
-            (y_values, (terms, x), cov_type)
+            (y_values, regressors, terms, Some(table), args.get(3))
         }
         PluginValue::Array(_) | PluginValue::List(_) => {
             let y_values = args
@@ -263,12 +497,20 @@ fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
                     ))
                 }
             };
-            if regressors.is_empty() {
-                return Err(PluginError::new("ols: no regressors"));
-            }
-            let (terms, x) = build_design(true, &regressors);
-            let cov_type = parse_cov_type(args.get(2))?;
-            (y_values, (terms, x), cov_type)
+            let terms = match terms_option.as_ref() {
+                Some(provided) => {
+                    if provided.len() != regressors.len() {
+                        return Err(PluginError::new(format!(
+                            "ols: terms has {} names but there are {} regressors",
+                            provided.len(),
+                            regressors.len()
+                        )));
+                    }
+                    provided.clone()
+                }
+                None => regressors.iter().map(|(name, _)| name.clone()).collect(),
+            };
+            (y_values, regressors, terms, None, args.get(2))
         }
         _ => {
             return Err(PluginError::new(
@@ -276,7 +518,46 @@ fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
             ))
         }
     };
-    let y = Array1::from_vec(y.clone());
+    if regressors.is_empty() && !intercept {
+        return Err(PluginError::new(
+            "ols: no regressors and no intercept requested",
+        ));
+    }
+
+    let cov_type = if let Some(cluster) = cluster_option {
+        let table = table_ref.ok_or_else(|| {
+            PluginError::new("ols: cluster covariance requires a DataFrame/table input")
+        })?;
+        let ids = cluster_ids(table, &cluster)?;
+        if let Some(cluster2) = cluster2_option {
+            let ids2 = cluster_ids(table, &cluster2)?;
+            CovarianceType::ClusteredTwoWay(ids, ids2)
+        } else {
+            CovarianceType::Clustered(ids)
+        }
+    } else if let Some(nw_value) = nw_option {
+        let rows = table_ref
+            .map(|table| table.num_rows())
+            .or_else(|| regressors.first().map(|(_, values)| values.len()))
+            .unwrap_or(0);
+        CovarianceType::NeweyWest(parse_nw_lags(nw_value, rows)?)
+    } else {
+        parse_cov_type(cov_option.or(positional_cov))?
+    };
+
+    let x = if regressors.is_empty() {
+        Array2::<f64>::ones((y_values.len(), 1))
+    } else {
+        build_design(intercept, &regressors).1
+    };
+    let display_terms: Vec<String> = if intercept {
+        std::iter::once("_cons".to_string())
+            .chain(base_terms)
+            .collect()
+    } else {
+        base_terms
+    };
+    let y = Array1::from_vec(y_values);
     if x.nrows() != y.len() || x.ncols() == 0 {
         return Err(PluginError::new(format!(
             "ols: y has {} observations but design matrix is {}x{}",
@@ -285,21 +566,32 @@ fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
             x.ncols()
         )));
     }
-    let result = OLS::fit(&y, &x, cov_type)
+    let result = OLS::fit_with_names(&y, &x, cov_type, Some(display_terms.clone()))
         .map_err(|error| PluginError::new(format!("OLS failed: {error}")))?;
     let display = result.to_string();
-    let fitted = x.dot(&result.params);
+    let x_used = result.x_clean.clone().unwrap_or_else(|| x.clone());
+    let fitted = x_used.dot(&result.params);
     let residuals: Vec<f64> = y
         .iter()
         .zip(fitted.iter())
         .map(|(&yi, &fi)| yi - fi)
         .collect();
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x_used.ncols() {
+        terms.clone()
+    } else {
+        (0..x_used.ncols()).map(|i| format!("x{i}")).collect()
+    };
     let summary = format!(
         "OLS(k={}, n={}), R2={:.4}",
         result.params.len(),
         result.n_obs,
         result.r_squared
     );
+    let cov_label = cov_type_label(&result.cov_type);
     let mut model = PluginModel::new("OlsResult", summary)
         .with_coefficients(
             terms,
@@ -308,7 +600,8 @@ fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
             result.t_values.to_vec(),
             result.p_values.to_vec(),
         )
-        .with_display(display);
+        .with_display(display)
+        .with_design_matrix(design_table(&x_used, &design_names)?);
     model.conf_lower = Some(result.conf_lower.to_vec());
     model.conf_upper = Some(result.conf_upper.to_vec());
     model.residuals = Some(residuals);
@@ -316,12 +609,27 @@ fn handle_ols(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
     model.fit.insert("r2".into(), result.r_squared);
     model.fit.insert("adj_r2".into(), result.adj_r_squared);
     model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("df_resid".into(), result.df_resid as f64);
+    model.fit.insert("df_model".into(), result.df_model as f64);
     model.fit.insert("f_stat".into(), result.f_statistic);
     model.fit.insert("prob_f".into(), result.prob_f);
     model.fit.insert("log_lik".into(), result.log_likelihood);
     model.fit.insert("aic".into(), result.aic);
     model.fit.insert("bic".into(), result.bic);
     model.fit.insert("sigma".into(), result.sigma);
+    model
+        .extras
+        .insert("cov_type".into(), PluginValue::Text(cov_label.into()));
+    model.extras.insert(
+        "inference_type".into(),
+        PluginValue::Text(format!("{:?}", result.inference_type)),
+    );
+    if let CovarianceType::NeweyWest(lags) = &result.cov_type {
+        model
+            .extras
+            .insert("nw_lags".into(), PluginValue::Int(*lags as i64));
+    }
     Ok(PluginValue::Model(model))
 }
 
@@ -365,7 +673,11 @@ fn plugin_table_to_dataframe(table: &PluginTable) -> Result<DataFrame, PluginErr
         .map_err(|error| PluginError::new(format!("DataFrame error: {error}")))
 }
 
-fn handle_fmb(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+fn handle_fmb(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["time", "nw", "nw_lags"])?;
     let table = match arg(args, 0, "data")? {
         PluginValue::Table(table) => table,
         _ => {
@@ -392,26 +704,24 @@ fn handle_fmb(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
             )));
         }
     }
-    let time_col = arg(args, 3, "time")?
-        .as_str()
-        .ok_or_else(|| PluginError::new("fmb: time column must be a string"))?
-        .to_string();
+    let time_col = match option_string(options, "time")? {
+        Some(time_col) => time_col,
+        None => arg(args, 3, "time")?
+            .as_str()
+            .ok_or_else(|| PluginError::new("fmb: time column must be a string"))?
+            .to_string(),
+    };
     if table.column(&time_col).is_none() {
         return Err(PluginError::new(format!(
             "fmb: DataFrame has no time column '{time_col}'"
         )));
     }
-    let nw_lags = match args.get(4) {
-        None | Some(PluginValue::Nil) => 0usize,
-        Some(value) => {
-            let value = value
-                .as_i64()
-                .ok_or_else(|| PluginError::new("fmb: nw_lags must be an integer"))?;
-            if value < 0 {
-                return Err(PluginError::new("fmb: nw_lags must be non-negative"));
-            }
-            value as usize
-        }
+    let nw_lags = if let Some(value) = options.get("nw").or_else(|| options.get("nw_lags")) {
+        parse_nonneg_usize(value, "nw_lags")?
+    } else if let Some(value) = args.get(4) {
+        parse_nonneg_usize(value, "nw_lags")?
+    } else {
+        0usize
     };
     let formula_text = format!("{} ~ {}", y_name, x_names.join(" + "));
     let formula = Formula::parse(&formula_text)
@@ -489,13 +799,6 @@ fn coef_table(
         ("t".to_string(), float_col(t_values.to_vec())),
         ("p_value".to_string(), float_col(p_values.to_vec())),
     ])
-}
-
-fn set_arg(args: &mut Vec<PluginValue>, index: usize, value: PluginValue) {
-    while args.len() <= index {
-        args.push(PluginValue::Nil);
-    }
-    args[index] = value;
 }
 
 fn reject_unknown_options(

@@ -68,6 +68,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   in-process handles for domain structures beyond tables/models (meshes,
   sparse matrices, solver states). The host stores and returns handles
   unchanged; plugins downcast their own payloads.
+- **Global `ols` runs through the Greeners plugin:** `GreenersPlugin` now
+  supports named `intercept`, `terms`, `cluster`, `cluster2` and `nw` options,
+  returns the design matrix in `PluginModel.design_matrix`, and binds the
+  top-level `ols` builtin. The host keeps a transitional `OlsModel` view for
+  existing post-estimation/downcast consumers while estimation runs in the
+  plugin; the legacy path remains as fallback. Fixed residual/fitted
+  truncation in the plugin model adapter.
 
 ### Changed
 

@@ -15,7 +15,7 @@ use crate::lang::interpreter::model_view::ModelView;
 use crate::lang::interpreter::value::Value;
 use hay_plugin_api::{Plugin, PluginMetadata, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
-use ndarray::Array1;
+use ndarray::{Array1, Array2};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -178,6 +178,32 @@ fn resize_terms(terms: Vec<String>, len: usize) -> Vec<String> {
     terms
 }
 
+fn array2_to_plugin_table(x: &Array2<f64>, names: &[String]) -> Result<PluginTable, String> {
+    let mut columns = Vec::with_capacity(x.ncols());
+    for col in 0..x.ncols() {
+        let values: Vec<f64> = x.column(col).iter().copied().collect();
+        let array: arrow::array::ArrayRef = Arc::new(arrow::array::Float64Array::from(values));
+        let name = names.get(col).cloned().unwrap_or_else(|| format!("x{col}"));
+        columns.push((name, array));
+    }
+    PluginTable::try_new(columns).map_err(|error| error.to_string())
+}
+
+fn plugin_table_to_array2(table: &PluginTable) -> Result<Array2<f64>, String> {
+    let columns = table.to_f64_columns().map_err(|error| error.to_string())?;
+    if columns.is_empty() {
+        return Ok(Array2::zeros((0, 0)));
+    }
+    let rows = columns[0].1.len();
+    let mut data = Vec::with_capacity(rows * columns.len());
+    for row in 0..rows {
+        for (_, values) in &columns {
+            data.push(values[row]);
+        }
+    }
+    Array2::from_shape_vec((rows, columns.len()), data).map_err(|error| error.to_string())
+}
+
 fn model_view_to_plugin_model(view: &ModelView) -> Result<PluginModel, String> {
     let mut fit = BTreeMap::new();
     for (key, value) in &view.fit {
@@ -189,6 +215,10 @@ fn model_view_to_plugin_model(view: &ModelView) -> Result<PluginModel, String> {
     for (key, value) in &view.extras {
         extras.insert(key.clone(), value_to_plugin_value(value)?);
     }
+    let design_matrix = match &view.x {
+        Some(x) => Some(array2_to_plugin_table(x, &view.variable_names)?),
+        None => None,
+    };
     Ok(PluginModel {
         type_name: view.type_name.clone(),
         summary: view.summary.clone(),
@@ -203,6 +233,7 @@ fn model_view_to_plugin_model(view: &ModelView) -> Result<PluginModel, String> {
         fit,
         residuals: view.residuals.as_ref().map(|values| values.to_vec()),
         fitted_values: view.fitted_values.as_ref().map(|values| values.to_vec()),
+        design_matrix,
         extras,
     })
 }
@@ -224,6 +255,10 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     let type_name = model.type_name;
     let summary = model.summary;
     let display = model.display;
+    let design_matrix = match model.design_matrix {
+        Some(table) => Some(plugin_table_to_array2(&table)?),
+        None => None,
+    };
     let terms = resize_terms(model.terms, len);
     let params = resize_f64(model.estimates, len);
     let std_errors = resize_f64(model.std_errors, len);
@@ -231,8 +266,8 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     let p_values = resize_f64(model.p_values, len);
     let conf_lower = model.conf_lower.map(|values| resize_f64(values, len));
     let conf_upper = model.conf_upper.map(|values| resize_f64(values, len));
-    let residuals = model.residuals.map(|values| resize_f64(values, len));
-    let fitted_values = model.fitted_values.map(|values| resize_f64(values, len));
+    let residuals = model.residuals.map(Array1::from_vec);
+    let fitted_values = model.fitted_values.map(Array1::from_vec);
     let fit: HashMap<String, Value> = model
         .fit
         .into_iter()
@@ -302,7 +337,7 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
         fit,
         residuals,
         fitted_values,
-        x: None,
+        x: design_matrix,
         extras,
     };
     let model: Arc<dyn Model> = Arc::new(GenericModel::new(view, fields).with_display(display));

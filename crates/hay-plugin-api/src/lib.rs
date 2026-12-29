@@ -207,6 +207,9 @@ pub struct PluginModel {
     pub fit: BTreeMap<String, f64>,
     pub residuals: Option<Vec<f64>>,
     pub fitted_values: Option<Vec<f64>>,
+    /// Design matrix (columns in coefficient/term order) for diagnostics and
+    /// post-estimation that need X without re-reading the source DataFrame.
+    pub design_matrix: Option<PluginTable>,
     pub extras: BTreeMap<String, PluginValue>,
 }
 
@@ -242,6 +245,11 @@ impl PluginModel {
 
     pub fn with_display(mut self, display: impl Into<String>) -> Self {
         self.display = Some(display.into());
+        self
+    }
+
+    pub fn with_design_matrix(mut self, design_matrix: PluginTable) -> Self {
+        self.design_matrix = Some(design_matrix);
         self
     }
 }

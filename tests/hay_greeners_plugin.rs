@@ -113,3 +113,29 @@ assert(m["display"] != "", "global fmb display")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_ols_backs_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0],
+  "y": [3.0, 5.0, 7.0, 9.0, 11.0],
+  "grp": [1.0, 1.0, 2.0, 2.0, 3.0]
+})
+let m = ols(y ~ x, df, cov="HC1")
+assert(abs(coef(m, "x") - 2.0) < 1e-8, "global ols slope via plugin")
+assert(abs(coef(m, "_cons") - 1.0) < 1e-8, "global ols intercept via plugin")
+assert(nrow(tidy(m)) == 2, "global ols tidy via plugin")
+assert(abs(glance(m)["r2"][0] - 1.0) < 1e-8, "global ols glance via plugin")
+let mo = ols(y ~ 1, df)
+assert(nrow(tidy(mo)) == 1, "global intercept-only ols via plugin")
+assert(abs(coef(mo, "_cons") - 7.0) < 1e-8, "global intercept-only mean")
+let mc = ols(y ~ x, df, cluster=grp)
+assert(abs(coef(mc, "x") - 2.0) < 1e-8, "global clustered ols via plugin")
+assert(mc["cov_type"] != "", "global clustered cov_type")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
