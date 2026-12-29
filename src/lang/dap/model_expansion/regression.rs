@@ -41,43 +41,6 @@ pub fn tobit_fit_dict(r: &greeners::tobit::TobitResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-glm")]
-pub fn poisson_fit_dict(r: &greeners::poisson::PoissonResult) -> Value {
-    fit_dict(&[
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("deviance", Value::Float(r.deviance)),
-        ("null_deviance", Value::Float(r.null_deviance)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("pseudo_r2", Value::Float(r.pseudo_r2)),
-        ("pearson_chi2", Value::Float(r.pearson_chi2)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("df_model", Value::Int(r.df_model as i64)),
-        ("iterations", Value::Int(r.n_iter as i64)),
-        ("converged", Value::Bool(r.converged)),
-        ("inference", Value::Str(format!("{:?}", r.inference_type))),
-    ])
-}
-#[cfg(feature = "greeners-glm")]
-pub fn negbin_fit_dict(r: &greeners::negbin::NegBinResult) -> Value {
-    fit_dict(&[
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("deviance", Value::Float(r.deviance)),
-        ("null_deviance", Value::Float(r.null_deviance)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("pseudo_r2", Value::Float(r.pseudo_r2)),
-        ("pearson_chi2", Value::Float(r.pearson_chi2)),
-        ("alpha", Value::Float(r.alpha)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("df_model", Value::Int(r.df_model as i64)),
-        ("iterations", Value::Int(r.n_iter as i64)),
-        ("converged", Value::Bool(r.converged)),
-        ("inference", Value::Str(format!("{:?}", r.inference_type))),
-    ])
-}
-#[cfg(feature = "greeners-glm")]
 pub fn rlm_fit_dict(r: &greeners::rlm::RlmResult) -> Value {
     fit_dict(&[
         ("scale", Value::Float(r.scale)),

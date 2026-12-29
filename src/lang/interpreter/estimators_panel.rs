@@ -1043,10 +1043,7 @@ impl Interpreter {
                         .unwrap_or(0);
                     (ll, k, n)
                 }
-                #[cfg(feature = "greeners-glm")]
-                Value::PoissonResult(r) => (r.log_likelihood, r.params.len(), r.n_obs),
-                #[cfg(feature = "greeners-glm")]
-                Value::NegBinResult(r) => (r.log_likelihood, r.params.len(), r.n_obs),
+
                 #[cfg(feature = "greeners-glm")]
                 Value::OrderedResult(r) => (
                     r.log_likelihood,
@@ -1249,10 +1246,6 @@ impl Interpreter {
                 }
 
                 #[cfg(feature = "greeners-glm")]
-                Value::PoissonResult(r) => r.log_likelihood,
-                #[cfg(feature = "greeners-glm")]
-                Value::NegBinResult(r) => r.log_likelihood,
-                #[cfg(feature = "greeners-glm")]
                 Value::OrderedResult(r) => r.log_likelihood,
                 #[cfg(feature = "greeners-ols")]
                 Value::TobitResult(r) => r.log_likelihood,
@@ -1269,10 +1262,6 @@ impl Interpreter {
             let k = match &val {
                 Value::Model(m) => m.to_model_view().params.len(),
 
-                #[cfg(feature = "greeners-glm")]
-                Value::PoissonResult(r) => r.params.len(),
-                #[cfg(feature = "greeners-glm")]
-                Value::NegBinResult(r) => r.params.len(),
                 #[cfg(feature = "greeners-glm")]
                 Value::OrderedResult(r) => r.params.len() + r.thresholds.len(),
                 #[cfg(feature = "greeners-ols")]
@@ -1343,10 +1332,6 @@ impl Interpreter {
                 (ll, mv.params.len())
             }
 
-                        #[cfg(feature = "greeners-glm")]
-Value::PoissonResult(r) => (r.log_likelihood, r.params.len()),
-                        #[cfg(feature = "greeners-glm")]
-Value::NegBinResult(r) => (r.log_likelihood, r.params.len()),
                         #[cfg(feature = "greeners-glm")]
 Value::OrderedResult(r) => {
                 (r.log_likelihood, r.params.len() + r.thresholds.len())

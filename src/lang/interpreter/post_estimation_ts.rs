@@ -77,234 +77,209 @@ impl Interpreter {
                     // ── Logit / Probit ────────────────────────────────────────
                     #[cfg(feature = "greeners-glm")]
                     Value::Model(m) => {
-                        let bm =
-                            crate::lang::interpreter::binary_view::BinaryView::from_model_view(
-                                m.to_model_view(),
-                            )
-                            .ok_or_else(|| {
-                                HayashiError::Type("margins: expected binary model".into())
+                        let view = m.to_model_view();
+                        if matches!(view.type_name.as_str(), "PoissonResult" | "NegBinResult") {
+                            let x = view.x.as_ref().ok_or_else(|| {
+                                HayashiError::Type(
+                                    "margins: count model has no design matrix".into(),
+                                )
                             })?;
-                        let mut x_use = bm.x.clone();
-                        for (var, val) in &at_vals {
-                            if let Some(idx) = bm.variable_names.iter().position(|n| n == var) {
-                                x_use = greeners::margins::Margins::with_at(&x_use, idx, *val);
-                            }
-                        }
-                        let vcov = Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
-                        let mut ame_result = if bm.kind == "logit" {
-                            match &vcov {
-                                Some(v) => greeners::margins::Margins::ame_logit_with_vcov(
-                                    &bm.params,
-                                    &x_use,
-                                    &bm.variable_names,
-                                    v,
-                                ),
-                                None => greeners::margins::Margins::ame_logit(
-                                    &bm.params,
-                                    &x_use,
-                                    &bm.variable_names,
-                                ),
-                            }
-                        } else {
-                            match &vcov {
-                                Some(v) => greeners::margins::Margins::ame_probit_with_vcov(
-                                    &bm.params,
-                                    &x_use,
-                                    &bm.variable_names,
-                                    v,
-                                ),
-                                None => greeners::margins::Margins::ame_probit(
-                                    &bm.params,
-                                    &x_use,
-                                    &bm.variable_names,
-                                ),
-                            }
-                        };
-                        if let Ok(normal_dist) = Normal::new(0.0, 1.0) {
-                            for i in 0..ame_result.effects.len() {
-                                let se = ame_result.std_errors[i];
-                                if se.is_finite() && se > 1e-15 {
-                                    let z = ame_result.effects[i] / se;
-                                    ame_result.z_values[i] = z;
-                                    ame_result.p_values[i] = 2.0 * (1.0 - normal_dist.cdf(z.abs()));
+                            let names: Vec<String> = if view.variable_names.is_empty() {
+                                (0..view.params.len()).map(|i| format!("x{i}")).collect()
+                            } else {
+                                view.variable_names.clone()
+                            };
+                            let mut x_use = x.clone();
+                            for (var, val) in &at_vals {
+                                if let Some(idx) = names.iter().position(|n| n == var) {
+                                    x_use = greeners::margins::Margins::with_at(&x_use, idx, *val);
                                 }
                             }
-                        }
-                        let at_label = if at_vals.is_empty() {
-                            String::new()
-                        } else {
-                            format!(
-                                "  at({})",
-                                at_vals
-                                    .iter()
-                                    .map(|(k, v)| format!("{k}={v}"))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            )
-                        };
-                        let has_se = ame_result.std_errors.iter().any(|s| s.is_finite());
-                        println!("\n{sep2}");
-                        println!(
-                            " Average Marginal Effects — {}{at_label}",
-                            bm.kind.to_uppercase()
-                        );
-                        println!("{sep2}");
-                        if has_se {
-                            println!(
-                                "{:<18} {:>10} {:>10} {:>8} {:>8}",
-                                "Variable", "dy/dx", "Std.Err.", "z", "P>|z|"
+                            let ame_result = greeners::margins::Margins::ame_exponential(
+                                &view.params,
+                                &x_use,
+                                &names,
                             );
-                        } else {
-                            println!("{:<22} {:>14}", "Variable", "dy/dx");
-                        }
-                        println!("{sep}");
-                        for (i, name) in ame_result.variable_names.iter().enumerate() {
-                            if !show_var(name) {
-                                continue;
-                            }
-                            if has_se {
-                                let sig = if ame_result.p_values[i] < 0.01 {
-                                    "***"
-                                } else if ame_result.p_values[i] < 0.05 {
-                                    "**"
-                                } else if ame_result.p_values[i] < 0.10 {
-                                    "*"
-                                } else {
-                                    ""
-                                };
+                            let at_label = if at_vals.is_empty() {
+                                String::new()
+                            } else {
+                                format!(
+                                    "  at({})",
+                                    at_vals
+                                        .iter()
+                                        .map(|(k, v)| format!("{k}={v}"))
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                )
+                            };
+                            let is_negbin = view.type_name == "NegBinResult";
+                            println!("\n{sep2}");
+                            if is_negbin {
+                                println!(" Average Marginal Effects — NEG. BINOMIAL{at_label}  (dy/dx = β·μ̄)");
+                            } else {
                                 println!(
-                                    "{:<18} {:>10.6} {:>10.6} {:>8.3} {:>8.4} {sig}",
-                                    name,
-                                    ame_result.effects[i],
-                                    ame_result.std_errors[i],
-                                    ame_result.z_values[i],
-                                    ame_result.p_values[i]
+                                    " Average Marginal Effects — POISSON{at_label}  (dy/dx = β·μ̄)"
+                                );
+                            }
+                            println!("{sep2}");
+                            println!("{:<22} {:>14}", "Variable", "dy/dx");
+                            println!("{sep}");
+                            for (k_idx, name) in ame_result.variable_names.iter().enumerate() {
+                                if !show_var(name) {
+                                    continue;
+                                }
+                                let ame = ame_result.effects[k_idx];
+                                println!("{:<22} {:>14.6}", name, ame);
+                                var_vec.push(Value::Str(name.clone()));
+                                dy_dx_vec.push(Value::Float(ame));
+                                se_vec.push(Value::Float(f64::NAN));
+                                z_vec.push(Value::Float(f64::NAN));
+                                p_vec.push(Value::Float(f64::NAN));
+                                cat_vec.push(Value::Str("".into()));
+                            }
+                            println!("{sep}");
+                            if is_negbin {
+                                let alpha = match view.fit.get("alpha") {
+                                    Some(Value::Float(value)) => *value,
+                                    Some(Value::Int(value)) => *value as f64,
+                                    _ => f64::NAN,
+                                };
+                                println!("n = {}   α = {:.4}", ame_result.n_obs, alpha);
+                            } else {
+                                println!("n = {}", ame_result.n_obs);
+                            }
+                            println!("{sep2}\n");
+                        } else {
+                            let bm =
+                                crate::lang::interpreter::binary_view::BinaryView::from_model_view(
+                                    m.to_model_view(),
+                                )
+                                .ok_or_else(|| {
+                                    HayashiError::Type("margins: expected binary model".into())
+                                })?;
+                            let mut x_use = bm.x.clone();
+                            for (var, val) in &at_vals {
+                                if let Some(idx) = bm.variable_names.iter().position(|n| n == var) {
+                                    x_use = greeners::margins::Margins::with_at(&x_use, idx, *val);
+                                }
+                            }
+                            let vcov = Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
+                            let mut ame_result = if bm.kind == "logit" {
+                                match &vcov {
+                                    Some(v) => greeners::margins::Margins::ame_logit_with_vcov(
+                                        &bm.params,
+                                        &x_use,
+                                        &bm.variable_names,
+                                        v,
+                                    ),
+                                    None => greeners::margins::Margins::ame_logit(
+                                        &bm.params,
+                                        &x_use,
+                                        &bm.variable_names,
+                                    ),
+                                }
+                            } else {
+                                match &vcov {
+                                    Some(v) => greeners::margins::Margins::ame_probit_with_vcov(
+                                        &bm.params,
+                                        &x_use,
+                                        &bm.variable_names,
+                                        v,
+                                    ),
+                                    None => greeners::margins::Margins::ame_probit(
+                                        &bm.params,
+                                        &x_use,
+                                        &bm.variable_names,
+                                    ),
+                                }
+                            };
+                            if let Ok(normal_dist) = Normal::new(0.0, 1.0) {
+                                for i in 0..ame_result.effects.len() {
+                                    let se = ame_result.std_errors[i];
+                                    if se.is_finite() && se > 1e-15 {
+                                        let z = ame_result.effects[i] / se;
+                                        ame_result.z_values[i] = z;
+                                        ame_result.p_values[i] =
+                                            2.0 * (1.0 - normal_dist.cdf(z.abs()));
+                                    }
+                                }
+                            }
+                            let at_label = if at_vals.is_empty() {
+                                String::new()
+                            } else {
+                                format!(
+                                    "  at({})",
+                                    at_vals
+                                        .iter()
+                                        .map(|(k, v)| format!("{k}={v}"))
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                )
+                            };
+                            let has_se = ame_result.std_errors.iter().any(|s| s.is_finite());
+                            println!("\n{sep2}");
+                            println!(
+                                " Average Marginal Effects — {}{at_label}",
+                                bm.kind.to_uppercase()
+                            );
+                            println!("{sep2}");
+                            if has_se {
+                                println!(
+                                    "{:<18} {:>10} {:>10} {:>8} {:>8}",
+                                    "Variable", "dy/dx", "Std.Err.", "z", "P>|z|"
                                 );
                             } else {
-                                println!("{:<22} {:>14.6}", name, ame_result.effects[i]);
+                                println!("{:<22} {:>14}", "Variable", "dy/dx");
                             }
-                            var_vec.push(Value::Str(name.clone()));
-                            dy_dx_vec.push(Value::Float(ame_result.effects[i]));
-                            se_vec.push(Value::Float(if has_se {
-                                ame_result.std_errors[i]
-                            } else {
-                                f64::NAN
-                            }));
-                            z_vec.push(Value::Float(if has_se {
-                                ame_result.z_values[i]
-                            } else {
-                                f64::NAN
-                            }));
-                            p_vec.push(Value::Float(if has_se {
-                                ame_result.p_values[i]
-                            } else {
-                                f64::NAN
-                            }));
-                            cat_vec.push(Value::Str("".into()));
-                        }
-                        println!("{sep}");
-                        println!("n = {}", ame_result.n_obs);
-                        println!("{sep2}\n");
-                    }
-
-                    // ── Poisson / NegBin ──────────────────────────────────────
-                    #[cfg(feature = "greeners-glm")]
-                    Value::PoissonResult(r) => {
-                        let x = r.x_data();
-                        let fb: Vec<String> =
-                            (0..r.params.len()).map(|i| format!("x{i}")).collect();
-                        let names = r.variable_names.as_ref().unwrap_or(&fb);
-                        let mut x_use = x.to_owned();
-                        for (var, val) in &at_vals {
-                            if let Some(idx) = names.iter().position(|n| n == var) {
-                                x_use = greeners::margins::Margins::with_at(&x_use, idx, *val);
+                            println!("{sep}");
+                            for (i, name) in ame_result.variable_names.iter().enumerate() {
+                                if !show_var(name) {
+                                    continue;
+                                }
+                                if has_se {
+                                    let sig = if ame_result.p_values[i] < 0.01 {
+                                        "***"
+                                    } else if ame_result.p_values[i] < 0.05 {
+                                        "**"
+                                    } else if ame_result.p_values[i] < 0.10 {
+                                        "*"
+                                    } else {
+                                        ""
+                                    };
+                                    println!(
+                                        "{:<18} {:>10.6} {:>10.6} {:>8.3} {:>8.4} {sig}",
+                                        name,
+                                        ame_result.effects[i],
+                                        ame_result.std_errors[i],
+                                        ame_result.z_values[i],
+                                        ame_result.p_values[i]
+                                    );
+                                } else {
+                                    println!("{:<22} {:>14.6}", name, ame_result.effects[i]);
+                                }
+                                var_vec.push(Value::Str(name.clone()));
+                                dy_dx_vec.push(Value::Float(ame_result.effects[i]));
+                                se_vec.push(Value::Float(if has_se {
+                                    ame_result.std_errors[i]
+                                } else {
+                                    f64::NAN
+                                }));
+                                z_vec.push(Value::Float(if has_se {
+                                    ame_result.z_values[i]
+                                } else {
+                                    f64::NAN
+                                }));
+                                p_vec.push(Value::Float(if has_se {
+                                    ame_result.p_values[i]
+                                } else {
+                                    f64::NAN
+                                }));
+                                cat_vec.push(Value::Str("".into()));
                             }
+                            println!("{sep}");
+                            println!("n = {}", ame_result.n_obs);
+                            println!("{sep2}\n");
                         }
-                        let ame_result =
-                            greeners::margins::Margins::ame_exponential(&r.params, &x_use, names);
-                        let at_label = if at_vals.is_empty() {
-                            String::new()
-                        } else {
-                            format!(
-                                "  at({})",
-                                at_vals
-                                    .iter()
-                                    .map(|(k, v)| format!("{k}={v}"))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            )
-                        };
-                        println!("\n{sep2}");
-                        println!(" Average Marginal Effects — POISSON{at_label}  (dy/dx = β·μ̄)");
-                        println!("{sep2}");
-                        println!("{:<22} {:>14}", "Variable", "dy/dx");
-                        println!("{sep}");
-                        for (k_idx, name) in ame_result.variable_names.iter().enumerate() {
-                            if !show_var(name) {
-                                continue;
-                            }
-                            let ame = ame_result.effects[k_idx];
-                            println!("{:<22} {:>14.6}", name, ame);
-                            var_vec.push(Value::Str(name.clone()));
-                            dy_dx_vec.push(Value::Float(ame));
-                            se_vec.push(Value::Float(f64::NAN));
-                            z_vec.push(Value::Float(f64::NAN));
-                            p_vec.push(Value::Float(f64::NAN));
-                            cat_vec.push(Value::Str("".into()));
-                        }
-                        println!("{sep}");
-                        println!("n = {}", ame_result.n_obs);
-                        println!("{sep2}\n");
-                    }
-                    #[cfg(feature = "greeners-glm")]
-                    Value::NegBinResult(r) => {
-                        let x = r.x_data();
-                        let fb: Vec<String> =
-                            (0..r.params.len()).map(|i| format!("x{i}")).collect();
-                        let names = r.variable_names.as_ref().unwrap_or(&fb);
-                        let mut x_use = x.to_owned();
-                        for (var, val) in &at_vals {
-                            if let Some(idx) = names.iter().position(|n| n == var) {
-                                x_use = greeners::margins::Margins::with_at(&x_use, idx, *val);
-                            }
-                        }
-                        let ame_result =
-                            greeners::margins::Margins::ame_exponential(&r.params, &x_use, names);
-                        let at_label = if at_vals.is_empty() {
-                            String::new()
-                        } else {
-                            format!(
-                                "  at({})",
-                                at_vals
-                                    .iter()
-                                    .map(|(k, v)| format!("{k}={v}"))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            )
-                        };
-                        println!("\n{sep2}");
-                        println!(
-                            " Average Marginal Effects — NEG. BINOMIAL{at_label}  (dy/dx = β·μ̄)"
-                        );
-                        println!("{sep2}");
-                        println!("{:<22} {:>14}", "Variable", "dy/dx");
-                        println!("{sep}");
-                        for (k_idx, name) in ame_result.variable_names.iter().enumerate() {
-                            if !show_var(name) {
-                                continue;
-                            }
-                            let ame = ame_result.effects[k_idx];
-                            println!("{:<22} {:>14.6}", name, ame);
-                            var_vec.push(Value::Str(name.clone()));
-                            dy_dx_vec.push(Value::Float(ame));
-                            se_vec.push(Value::Float(f64::NAN));
-                            z_vec.push(Value::Float(f64::NAN));
-                            p_vec.push(Value::Float(f64::NAN));
-                            cat_vec.push(Value::Str("".into()));
-                        }
-                        println!("{sep}");
-                        println!("n = {}   α = {:.4}", ame_result.n_obs, r.alpha);
-                        println!("{sep2}\n");
                     }
 
                     // ── Ordered Logit / Probit ────────────────────────────────

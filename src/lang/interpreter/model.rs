@@ -145,6 +145,21 @@ impl Model for GenericModel {
 
     fn predict(&self, kind: &str, _newdata: Option<&greeners::DataFrame>) -> Result<Vec<f64>> {
         match kind {
+            "count" | "mu"
+                if matches!(
+                    self.view.type_name.as_str(),
+                    "PoissonResult" | "NegBinResult"
+                ) =>
+            {
+                self.fitted_values()
+                    .map(|values| values.to_vec())
+                    .ok_or_else(|| {
+                        HayashiError::Runtime(format!(
+                            "predict: kind '{kind}' needs fitted counts for {}",
+                            self.view.type_name
+                        ))
+                    })
+            }
             "pr" | "mu" if self.view.type_name == "GlmResult" => self
                 .fitted_values()
                 .map(|values| values.to_vec())

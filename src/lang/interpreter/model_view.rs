@@ -275,10 +275,6 @@ impl Value {
             Value::PenalizedResult(m) => Some(m.to_model_view()),
             #[cfg(feature = "greeners-ols")]
             Value::TobitResult(r) => Some(model_view_from_tobit(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::PoissonResult(r) => Some(model_view_from_poisson(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::NegBinResult(r) => Some(model_view_from_negbin(r)),
             #[cfg(feature = "greeners-ols")]
             Value::RlmResult(r) => Some(model_view_from_rlm(r)),
             #[cfg(feature = "greeners-glm")]
@@ -453,71 +449,6 @@ fn model_view_from_tobit(r: &Arc<greeners::tobit::TobitResult>) -> ModelView {
     }
 }
 #[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_poisson(r: &Arc<greeners::poisson::PoissonResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("pseudo_r2".into(), Value::Float(r.pseudo_r2));
-    fit.insert("deviance".into(), Value::Float(r.deviance));
-
-    ModelView {
-        type_name: "PoissonResult".into(),
-        summary: format!(
-            "Poisson(k={}, n={}), pseudo-R2={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.pseudo_r2
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: Some(r.conf_lower.clone()),
-        conf_upper: Some(r.conf_upper.clone()),
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_negbin(r: &Arc<greeners::negbin::NegBinResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("pseudo_r2".into(), Value::Float(r.pseudo_r2));
-    fit.insert("alpha".into(), Value::Float(r.alpha));
-
-    ModelView {
-        type_name: "NegBinResult".into(),
-        summary: format!(
-            "Negative Binomial(k={}, n={}), alpha={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.alpha
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: Some(r.conf_lower.clone()),
-        conf_upper: Some(r.conf_upper.clone()),
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
 #[cfg(feature = "greeners-ols")]
 #[cfg(feature = "greeners-ols")]
 fn model_view_from_rlm(r: &Arc<greeners::rlm::RlmResult>) -> ModelView {

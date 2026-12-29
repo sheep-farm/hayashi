@@ -297,3 +297,27 @@ assert(abs(coef(direct_g, "x") - coef(mg, "x")) < 1e-8, "direct glm matches glob
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_poisson_and_nbreg_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+  "y": [1.0, 2.0, 2.0, 4.0, 3.0, 6.0, 5.0, 8.0]
+})
+let mp = poisson(y ~ x, df)
+assert(nrow(tidy(mp)) == 2, "poisson tidy rows")
+assert(glance(mp)["n_obs"][0] == 8, "poisson n_obs")
+let dp = greeners::poisson(df, "y", ["x"])
+assert(abs(coef(dp, "x") - coef(mp, "x")) < 1e-8, "direct poisson matches global")
+let mn = nbreg(y ~ x, df)
+assert(nrow(tidy(mn)) == 2, "nbreg tidy rows")
+assert(glance(mn)["alpha"][0] >= 0.0, "nbreg alpha")
+let dn = greeners::nbreg(df, "y", ["x"])
+assert(abs(coef(dn, "x") - coef(mn, "x")) < 1e-8, "direct nbreg matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

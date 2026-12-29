@@ -248,10 +248,6 @@ pub enum Value {
     #[cfg(feature = "greeners-causal")]
     PsmResult(Arc<greeners::psm::PsmResult>),
     #[cfg(feature = "greeners-glm")]
-    PoissonResult(Arc<greeners::poisson::PoissonResult>),
-    #[cfg(feature = "greeners-glm")]
-    NegBinResult(Arc<greeners::negbin::NegBinResult>),
-    #[cfg(feature = "greeners-glm")]
     OrderedResult(Arc<greeners::ordered::OrderedResult>),
     #[cfg(feature = "greeners-glm")]
     MNLogitResult(Arc<greeners::mnlogit::MNLogitResult>),
@@ -662,10 +658,6 @@ impl std::fmt::Display for Value {
             Value::SynthResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
             Value::PsmResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::PoissonResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::NegBinResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]
             Value::OrderedResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]

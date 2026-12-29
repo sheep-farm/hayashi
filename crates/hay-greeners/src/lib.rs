@@ -6,8 +6,8 @@
 
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
 use greeners::{
-    CorrStructure, CovarianceType, DataFrame, Family, FixedEffects, Formula, Link, Logit, Probit,
-    RandomEffects, GEE, GLM, IV, OLS,
+    CorrStructure, CovarianceType, DataFrame, Family, FixedEffects, Formula, Link, Logit, NegBin,
+    Poisson, Probit, RandomEffects, GEE, GLM, IV, OLS,
 };
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
@@ -104,6 +104,14 @@ impl Plugin for GreenersPlugin {
                 name: "glm",
                 function: "glm",
             },
+            PluginBuiltin {
+                name: "poisson",
+                function: "poisson",
+            },
+            PluginBuiltin {
+                name: "nbreg",
+                function: "nbreg",
+            },
         ]
     }
 
@@ -133,6 +141,8 @@ impl Plugin for GreenersPlugin {
             "xtpoisson" => handle_gee("xtpoisson", args, options),
             "xtgee" => handle_gee("xtgee", args, options),
             "glm" => handle_glm(args, options),
+            "poisson" => handle_count("poisson", args, options),
+            "nbreg" | "negbin" => handle_count("nbreg", args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -710,6 +720,166 @@ fn ols_model_from_result(
             .insert("nw_lags".into(), PluginValue::Int(*lags as i64));
     }
     Ok(PluginValue::Model(model))
+}
+
+fn handle_count(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "cov",
+            "cov_type",
+            "intercept",
+            "intercept_only",
+            "terms",
+            "cluster",
+            "cluster2",
+            "nw",
+            "nw_lags",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let cov_option = options.get("cov").or_else(|| options.get("cov_type"));
+    let cluster_option = option_string(options, "cluster")?;
+    let cluster2_option = option_string(options, "cluster2")?;
+    if cluster2_option.is_some() && cluster_option.is_none() {
+        return Err(PluginError::new(format!(
+            "{kind}: cluster2 requires cluster"
+        )));
+    }
+    let nw_option = options.get("nw").or_else(|| options.get("nw_lags"));
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: y column must be a string")))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "const",
+        kind,
+    )?;
+    let cov_type = if let Some(cluster) = cluster_option {
+        let ids = cluster_ids(table, &cluster)?;
+        if let Some(cluster2) = cluster2_option {
+            let ids2 = cluster_ids(table, &cluster2)?;
+            CovarianceType::ClusteredTwoWay(ids, ids2)
+        } else {
+            CovarianceType::Clustered(ids)
+        }
+    } else if let Some(nw_value) = nw_option {
+        CovarianceType::NeweyWest(parse_nw_lags(nw_value, table.num_rows())?)
+    } else {
+        parse_cov_type(cov_option)?
+    };
+    if kind == "poisson" {
+        let result = Poisson::fit_with_names(&y, &x, cov_type, Some(display_terms.clone()))
+            .map_err(|error| PluginError::new(format!("Poisson failed: {error}")))?;
+        let display = result.to_string();
+        let summary = format!(
+            "Poisson(k={}, n={}), pseudo-R2={:.4}",
+            result.params.len(),
+            result.n_obs,
+            result.pseudo_r2
+        );
+        let terms = result
+            .variable_names
+            .clone()
+            .unwrap_or_else(|| display_terms.clone());
+        let design_names: Vec<String> = if terms.len() == x.ncols() {
+            terms.clone()
+        } else {
+            (0..x.ncols()).map(|i| format!("x{i}")).collect()
+        };
+        let fitted = result.fitted_values();
+        let mut model = PluginModel::new("PoissonResult", summary)
+            .with_coefficients(
+                terms,
+                result.params.to_vec(),
+                result.std_errors.to_vec(),
+                result.z_values.to_vec(),
+                result.p_values.to_vec(),
+            )
+            .with_display(display)
+            .with_design_matrix(design_table(&x, &design_names)?);
+        model.conf_lower = Some(result.conf_lower.to_vec());
+        model.conf_upper = Some(result.conf_upper.to_vec());
+        model.fitted_values = Some(fitted.to_vec());
+        model.fit.insert("n_obs".into(), result.n_obs as f64);
+        model
+            .fit
+            .insert("log_likelihood".into(), result.log_likelihood);
+        model.fit.insert("aic".into(), result.aic);
+        model.fit.insert("bic".into(), result.bic);
+        model.fit.insert("pseudo_r2".into(), result.pseudo_r2);
+        model.fit.insert("deviance".into(), result.deviance);
+        model.fit.insert("df_resid".into(), result.df_resid as f64);
+        model.fit.insert("df_model".into(), result.df_model as f64);
+        model
+            .extras
+            .insert("y".into(), PluginValue::float_array(y.to_vec()));
+        Ok(PluginValue::Model(model))
+    } else {
+        let result = NegBin::fit_with_names(&y, &x, cov_type, Some(display_terms.clone()))
+            .map_err(|error| PluginError::new(format!("NegBin failed: {error}")))?;
+        let display = result.to_string();
+        let summary = format!(
+            "Negative Binomial(k={}, n={}), alpha={:.4}",
+            result.params.len(),
+            result.n_obs,
+            result.alpha
+        );
+        let terms = result
+            .variable_names
+            .clone()
+            .unwrap_or_else(|| display_terms.clone());
+        let design_names: Vec<String> = if terms.len() == x.ncols() {
+            terms.clone()
+        } else {
+            (0..x.ncols()).map(|i| format!("x{i}")).collect()
+        };
+        let fitted = result.fitted_values();
+        let mut model = PluginModel::new("NegBinResult", summary)
+            .with_coefficients(
+                terms,
+                result.params.to_vec(),
+                result.std_errors.to_vec(),
+                result.z_values.to_vec(),
+                result.p_values.to_vec(),
+            )
+            .with_display(display)
+            .with_design_matrix(design_table(&x, &design_names)?);
+        model.conf_lower = Some(result.conf_lower.to_vec());
+        model.conf_upper = Some(result.conf_upper.to_vec());
+        model.fitted_values = Some(fitted.to_vec());
+        model.fit.insert("n_obs".into(), result.n_obs as f64);
+        model
+            .fit
+            .insert("log_likelihood".into(), result.log_likelihood);
+        model.fit.insert("aic".into(), result.aic);
+        model.fit.insert("bic".into(), result.bic);
+        model.fit.insert("pseudo_r2".into(), result.pseudo_r2);
+        model.fit.insert("alpha".into(), result.alpha);
+        model.fit.insert("deviance".into(), result.deviance);
+        model.fit.insert("df_resid".into(), result.df_resid as f64);
+        model.fit.insert("df_model".into(), result.df_model as f64);
+        model
+            .extras
+            .insert("y".into(), PluginValue::float_array(y.to_vec()));
+        Ok(PluginValue::Model(model))
+    }
 }
 
 fn handle_glm(

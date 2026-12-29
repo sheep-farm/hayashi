@@ -193,6 +193,17 @@ and `intercept_only`. `glm` accepts `family` (gaussian, binomial, poisson,
 gamma, inverse_gaussian, negbin, tweedie), `link`, `alpha`, `power`, `terms`,
 `intercept` and the OLS covariance/cluster/Newey-West options.
 
+`greeners::poisson` and `greeners::nbreg` (alias `negbin`) expose count models
+(`PoissonResult` / `NegBinResult`):
+
+```hayashi
+let m = greeners::poisson(df, "y", ["x1", "x2"])
+let n = greeners::nbreg(df, "y", ["x1", "x2"], cov="HC1")
+```
+
+Both accept `terms`, `intercept`, `intercept_only` and the OLS covariance/
+cluster/Newey-West options.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -243,14 +254,14 @@ passes a neutral table plus column names; the plugin performs estimation.
 Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
-`fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee` and `glm` in
-this way, so registering it makes the corresponding namespace calls and
-top-level builtins use the in-process plugin. Top-level OLS, IV, binary, WLS,
-quantile, panel, GEE and GLM builtins return generic plugin models directly;
-there are no core fallbacks, so embedding hosts that use
-`Session::new()`/`Interpreter::new()` must register `GreenersPlugin` to make
-those builtins available. Post-estimation and diagnostics consume the models
-through `ModelView`/`OlsView`/`BinaryView`.
+`fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
+`poisson` and `nbreg` in this way, so registering it makes the corresponding
+namespace calls and top-level builtins use the in-process plugin. Top-level
+OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
+generic plugin models directly; there are no core fallbacks, so embedding
+hosts that use `Session::new()`/`Interpreter::new()` must register
+`GreenersPlugin` to make those builtins available. Post-estimation and
+diagnostics consume the models through `ModelView`/`OlsView`/`BinaryView`.
 
 `PluginModel.design_matrix` carries X in term order for diagnostics and
 post-estimation (and is exposed as `ModelView.x` on the host). `OlsView`

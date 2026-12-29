@@ -108,25 +108,6 @@ impl Interpreter {
                             );
                         }
                         #[cfg(feature = "greeners-glm")]
-                        Value::PoissonResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.z_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::NegBinResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.z_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::TobitResult(r) => {
                             map = self.build_tidy_simple(

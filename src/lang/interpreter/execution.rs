@@ -664,10 +664,6 @@ impl Interpreter {
         match (model_val, kind) {
             (Value::Model(m), k) => m.predict(k, None),
             #[cfg(feature = "greeners-glm")]
-            (Value::PoissonResult(r), k) => self.predict_poisson_vals(r, k),
-            #[cfg(feature = "greeners-glm")]
-            (Value::NegBinResult(r), k) => self.predict_negbin_vals(r, k),
-            #[cfg(feature = "greeners-glm")]
             (Value::OrderedResult(r), k) => self.predict_ordered_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
             (Value::TobitResult(r), k) => self.predict_tobit_vals(r, k, df),
@@ -745,37 +741,6 @@ impl Interpreter {
         let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
         Ok(x.dot(params).to_vec())
     }
-
-    #[cfg(feature = "greeners-glm")]
-    fn predict_poisson_vals(
-        &self,
-        r: &greeners::poisson::PoissonResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "count" | "mu" | "fitted" => Ok(r.fitted_values().to_vec()),
-            "xb" => Ok(r.x_data().dot(&r.params).to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict Poisson: kind '{k}' unknown — use: count, xb"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-glm")]
-    fn predict_negbin_vals(
-        &self,
-        r: &greeners::negbin::NegBinResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "count" | "mu" | "fitted" => Ok(r.fitted_values().to_vec()),
-            "xb" => Ok(r.x_data().dot(&r.params).to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict NegBin: kind '{k}' unknown — use: count, xb"
-            ))),
-        }
-    }
-
     #[cfg(feature = "greeners-glm")]
     fn predict_ordered_vals(
         &self,

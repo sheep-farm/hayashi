@@ -45,10 +45,6 @@ pub(in crate::lang::interpreter) fn value_as_bool(v: &Value) -> bool {
 pub(in crate::lang::interpreter) fn extract_params(v: &Value) -> Option<Vec<f64>> {
     match v {
         Value::Model(m) => Some(m.to_model_view().params.to_vec()),
-        #[cfg(feature = "greeners-glm")]
-        Value::PoissonResult(r) => Some(r.params.to_vec()),
-        #[cfg(feature = "greeners-glm")]
-        Value::NegBinResult(r) => Some(r.params.to_vec()),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => Some(r.params.to_vec()),
         _ => None,
@@ -59,10 +55,6 @@ pub(in crate::lang::interpreter) fn extract_params(v: &Value) -> Option<Vec<f64>
 pub(in crate::lang::interpreter) fn extract_se(v: &Value) -> Option<Vec<f64>> {
     match v {
         Value::Model(m) => Some(m.to_model_view().std_errors.to_vec()),
-        #[cfg(feature = "greeners-glm")]
-        Value::PoissonResult(r) => Some(r.std_errors.to_vec()),
-        #[cfg(feature = "greeners-glm")]
-        Value::NegBinResult(r) => Some(r.std_errors.to_vec()),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => Some(r.std_errors.to_vec()),
         _ => None,
@@ -73,10 +65,6 @@ pub(in crate::lang::interpreter) fn extract_se(v: &Value) -> Option<Vec<f64>> {
 pub(in crate::lang::interpreter) fn extract_var_names(v: &Value) -> Vec<String> {
     match v {
         Value::Model(m) => m.to_model_view().variable_names,
-        #[cfg(feature = "greeners-glm")]
-        Value::PoissonResult(r) => r.variable_names.clone().unwrap_or_default(),
-        #[cfg(feature = "greeners-glm")]
-        Value::NegBinResult(r) => r.variable_names.clone().unwrap_or_default(),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => r.variable_names.clone().unwrap_or_default(),
         _ => vec![],

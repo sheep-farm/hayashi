@@ -88,7 +88,11 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
         .or_else(|| fit_float(&mv.fit, &["r2", "r_squared", "r_squared_overall"]));
     let adj_r2 = fit_float(&mv.fit, &["adj_r2", "adj_r_squared"]);
     let ll = fit_float(&mv.fit, &["log_lik", "log_likelihood"]);
-    let label = if mv.type_name == "GlmResult" {
+    let label = if mv.type_name == "PoissonResult" {
+        "Poisson".to_string()
+    } else if mv.type_name == "NegBinResult" {
+        "NegBin".to_string()
+    } else if mv.type_name == "GlmResult" {
         let family = match mv.extras.get("family") {
             Some(Value::Str(family)) => family.as_str(),
             _ => "Gaussian",
@@ -1924,28 +1928,6 @@ impl Interpreter {
                 Value::Model(_) => {
                     return Err(HayashiError::Runtime(
                         "esttab() does not support this model type".into(),
-                    ));
-                }
-                #[cfg(feature = "greeners-glm")]
-                Value::PoissonResult(r) => {
-                    models.push(esttab_extract_std(
-                        "Poisson",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-glm")]
-                Value::NegBinResult(r) => {
-                    models.push(esttab_extract_std(
-                        "NegBin",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
                     ));
                 }
                 #[cfg(feature = "greeners-glm")]

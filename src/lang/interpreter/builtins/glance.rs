@@ -59,30 +59,6 @@ impl Interpreter {
                             );
                         }
                         #[cfg(feature = "greeners-glm")]
-                        Value::PoissonResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert("pseudo_r2".into(), scalar(r.pseudo_r2));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::NegBinResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert("pseudo_r2".into(), scalar(r.pseudo_r2));
-                            map.insert("alpha".into(), scalar(r.alpha));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::TobitResult(r) => {
                             let scalar = |v: f64| self.gf(v);

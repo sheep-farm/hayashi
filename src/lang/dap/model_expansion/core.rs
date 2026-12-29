@@ -77,34 +77,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             fitted_values: None,
             x: None,
         }),
-        #[cfg(feature = "greeners-glm")]
-        Value::PoissonResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.z_values,
-            p_values: &r.p_values,
-            conf_lower: Some(&r.conf_lower),
-            conf_upper: Some(&r.conf_upper),
-            fit: poisson_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
-        #[cfg(feature = "greeners-glm")]
-        Value::NegBinResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.z_values,
-            p_values: &r.p_values,
-            conf_lower: Some(&r.conf_lower),
-            conf_upper: Some(&r.conf_upper),
-            fit: negbin_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-ols")]
         Value::RlmResult(r) => regression_children(RegressionCtx {
             names: r.variable_names.clone().unwrap_or_default(),
@@ -407,26 +379,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.sigma
             ),
             "TobitResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::PoissonResult(r) => (
-            format!(
-                "Poisson(k={}, n={}), pseudoR2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.pseudo_r2
-            ),
-            "PoissonResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::NegBinResult(r) => (
-            format!(
-                "NegBin(k={}, n={}), alpha={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.alpha
-            ),
-            "NegBinResult",
         ),
         #[cfg(feature = "greeners-ols")]
         Value::RlmResult(r) => (

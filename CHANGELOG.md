@@ -133,6 +133,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   serialization/prediction special cases. GLM prediction kinds and residual
   arrays travel through plugin extras; `esttab` keeps the `GEE` and
   `GLM(Family)` labels.
+- **Poisson/NegBin plugin:** `poisson`, `nbreg`/`negbin` and their
+  `greeners::` namespace forms now run through `GreenersPlugin`. Removed
+  `Value::PoissonResult` and `Value::NegBinResult`; margins use the generic
+  `ModelView` design matrix and coefficient vector, prediction uses fitted
+  counts from the plugin model, and `esttab` keeps `Poisson`/`NegBin` labels.
 
 ### Changed
 
