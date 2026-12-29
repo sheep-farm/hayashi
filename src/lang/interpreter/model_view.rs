@@ -279,8 +279,6 @@ impl Value {
             Value::PoissonResult(r) => Some(model_view_from_poisson(r)),
             #[cfg(feature = "greeners-glm")]
             Value::NegBinResult(r) => Some(model_view_from_negbin(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::GlmResult(r) => Some(model_view_from_glm(r)),
             #[cfg(feature = "greeners-ols")]
             Value::RlmResult(r) => Some(model_view_from_rlm(r)),
             #[cfg(feature = "greeners-glm")]
@@ -299,8 +297,6 @@ impl Value {
             Value::OrderedResult(r) => Some(model_view_from_ordered(r)),
             #[cfg(feature = "greeners-survival")]
             Value::CoxResult(r) => Some(model_view_from_cox(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::GeeResult(r) => Some(model_view_from_gee(r)),
             #[cfg(feature = "greeners-bayesian")]
             Value::MixedResult(r) => Some(model_view_from_mixed(r)),
             #[cfg(feature = "greeners-glm")]
@@ -507,40 +503,6 @@ fn model_view_from_negbin(r: &Arc<greeners::negbin::NegBinResult>) -> ModelView 
             r.params.len(),
             r.n_obs,
             r.alpha
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: Some(r.conf_lower.clone()),
-        conf_upper: Some(r.conf_upper.clone()),
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_glm(r: &Arc<greeners::glm::GlmResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("pseudo_r2".into(), Value::Float(r.pseudo_r2));
-    fit.insert("deviance".into(), Value::Float(r.deviance));
-    fit.insert("dispersion".into(), Value::Float(r.dispersion));
-
-    ModelView {
-        type_name: "GlmResult".into(),
-        summary: format!(
-            "GLM(k={}, n={}), pseudo-R2={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.pseudo_r2
         ),
         variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
         params: r.params.clone(),
@@ -844,37 +806,6 @@ fn model_view_from_cox(r: &Arc<greeners::survival::CoxResult>) -> ModelView {
         variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
         params: r.params.clone(),
         std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_gee(r: &Arc<greeners::gee::GeeResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_groups".into(), Value::Int(r.n_groups as i64));
-    fit.insert("scale".into(), Value::Float(r.scale));
-    fit.insert("qic".into(), Value::Float(r.qic));
-
-    ModelView {
-        type_name: "GeeResult".into(),
-        summary: format!(
-            "GEE(k={}, n={}, groups={})",
-            r.params.len(),
-            r.n_obs,
-            r.n_groups
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.robust_se.clone(),
         test_values: r.z_values.clone(),
         p_values: r.p_values.clone(),
         conf_lower: None,

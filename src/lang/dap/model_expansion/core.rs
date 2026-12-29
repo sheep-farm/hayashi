@@ -105,20 +105,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             fitted_values: None,
             x: None,
         }),
-        #[cfg(feature = "greeners-glm")]
-        Value::GlmResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.z_values,
-            p_values: &r.p_values,
-            conf_lower: Some(&r.conf_lower),
-            conf_upper: Some(&r.conf_upper),
-            fit: glm_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-ols")]
         Value::RlmResult(r) => regression_children(RegressionCtx {
             names: r.variable_names.clone().unwrap_or_default(),
@@ -315,8 +301,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::CoxResult(r) => cox_children(r),
         #[cfg(feature = "greeners-ols")]
         Value::HeckmanResult(r) => heckman_children(r),
-        #[cfg(feature = "greeners-glm")]
-        Value::GeeResult(r) => gee_children(r),
         Value::LowessResult(r) => lowess_children(r),
         #[cfg(feature = "greeners-ols")]
         Value::PenalizedResult(m) => penalized_children(m),
@@ -443,16 +427,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.alpha
             ),
             "NegBinResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::GlmResult(r) => (
-            format!(
-                "GLM(k={}, n={}), pseudoR2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.pseudo_r2
-            ),
-            "GlmResult",
         ),
         #[cfg(feature = "greeners-ols")]
         Value::RlmResult(r) => (
@@ -779,16 +753,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.n_obs, r.n_selected, r.rho
             ),
             "HeckmanResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::GeeResult(r) => (
-            format!(
-                "GEE(k={}, groups={}), QIC={:.4}",
-                r.params.len(),
-                r.n_groups,
-                r.qic
-            ),
-            "GeeResult",
         ),
         Value::LowessResult(r) => (
             format!("Lowess(n={}, frac={:.4})", r.n_obs, r.frac),

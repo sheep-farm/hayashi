@@ -42,7 +42,6 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-glm")]
-    #[cfg(feature = "greeners-glm")]
     pub(super) fn gee(
         &mut self,
         _func: &str,
@@ -60,74 +59,43 @@ impl Interpreter {
             }
             _ => return Err(HayashiError::Type("id= must be string".into())),
         };
-        let family_str = match opt_map.get("family") {
-            None => "gaussian",
-            Some(Value::Str(s)) => match s.as_str() {
-                "gaussian" | "normal" => "gaussian",
-                "binomial" | "logit" => "binomial",
-                "poisson" => "poisson",
-                other => {
-                    return Err(HayashiError::Runtime(format!(
-                        "family='{other}' unknown — use: gaussian, binomial, poisson"
-                    )))
-                }
-            },
-            _ => return Err(HayashiError::Type("family= must be string".into())),
-        };
-        let corr_str = match opt_map.get("corr") {
-            None => "independence",
-            Some(Value::Str(s)) => s.as_str(),
-            _ => "independence",
-        };
-        let corr = match corr_str {
-            "independence" | "ind" => greeners::CorrStructure::Independence,
-            "exchangeable" | "exch" => greeners::CorrStructure::Exchangeable,
-            "ar1" | "ar(1)" => greeners::CorrStructure::AR1,
-            "unstructured" | "uns" => greeners::CorrStructure::Unstructured,
-            other => {
-                return Err(HayashiError::Runtime(format!(
-                    "corr='{other}' unknown — use: independence, exchangeable, ar1, unstructured"
-                )))
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        for key in ["family", "corr"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-        };
-        let (family, link) = match family_str {
-            "binomial" => (greeners::Family::Binomial, greeners::Link::Logit),
-            "poisson" => (greeners::Family::Poisson, greeners::Link::Log),
-            _ => (greeners::Family::Gaussian, greeners::Link::Identity),
-        };
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        // convert id column to group indices (usize)
-        let id_vals = get_col_f64(&df, &id_col)?;
-        let mut id_map: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
-        let mut next_id = 0usize;
-        let groups: ndarray::Array1<usize> = id_vals
-            .iter()
-            .map(|&v| {
-                let key = v as i64;
-                *id_map.entry(key).or_insert_with(|| {
-                    let id = next_id;
-                    next_id += 1;
-                    id
-                })
-            })
-            .collect();
-        let result = greeners::GEE::fit_with_names(
-            &y_vec,
-            &x_mat,
-            &groups,
-            &family,
-            &link,
-            &corr,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::GeeResult(Arc::new(result)))
+        }
+        plugin_options.insert("id".into(), Value::Str(id_col));
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("gee", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "gee: no plugin registered for builtin 'gee' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-bayesian")]
@@ -279,7 +247,6 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-glm")]
-    #[cfg(feature = "greeners-glm")]
     pub(super) fn glm(
         &mut self,
         _func: &str,
@@ -288,69 +255,43 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let cov = resolve_cov_full(opt_map, &df)?;
-
-        let alpha_val = match opt_map.get("alpha") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 1.0,
-        };
-        let power_val = match opt_map.get("power") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 1.5,
-        };
-
-        let family = match opt_map.get("family") {
-        None | Some(Value::Str(_)) if opt_map.get("family").is_none() => {
-            greeners::Family::Gaussian
-        }
-        Some(Value::Str(s)) => match s.as_str() {
-            "gaussian" | "normal" => greeners::Family::Gaussian,
-            "binomial" | "logistic" => greeners::Family::Binomial,
-            "poisson"  => greeners::Family::Poisson,
-            "gamma"    => greeners::Family::Gamma,
-            "inverse_gaussian" | "inversegaussian" => greeners::Family::InverseGaussian,
-            "negbin" | "negative_binomial" => greeners::Family::NegativeBinomial(alpha_val),
-            "tweedie" => greeners::Family::Tweedie(power_val),
-            other => return Err(HayashiError::Runtime(
-                format!("glm: family='{other}' unknown — use: gaussian, binomial, poisson, gamma, inverse_gaussian, negbin, tweedie")
-            )),
-        },
-        _ => greeners::Family::Gaussian,
-    };
-
-        let result = match opt_map.get("link") {
-            None => greeners::GLM::fit_with_names(&y_vec, &x_mat, family, cov, Some(var_names))
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?,
-            Some(Value::Str(s)) => {
-                let link = match s.as_str() {
-                "identity"  => greeners::Link::Identity,
-                "log"       => greeners::Link::Log,
-                "logit"     => greeners::Link::Logit,
-                "probit"    => greeners::Link::Probit,
-                "inverse"   => greeners::Link::InversePower,
-                "cloglog"   => greeners::Link::CLogLog,
-                other => return Err(HayashiError::Runtime(
-                    format!("glm: link='{other}' unknown — use: identity, log, logit, probit, inverse, cloglog")
-                )),
-            };
-                // fit_with_link does not accept var_names; set after
-                let mut r = greeners::GLM::fit_with_link(&y_vec, &x_mat, family, link, cov)
-                    .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-                r.variable_names = Some(var_names);
-                r
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        for key in [
+            "family", "link", "alpha", "power", "cov", "cluster", "cluster2", "nw",
+        ] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-            _ => greeners::GLM::fit_with_names(&y_vec, &x_mat, family, cov, Some(var_names))
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?,
-        };
-        Ok(Value::GlmResult(Arc::new(result)))
+        }
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("glm", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "glm: no plugin registered for builtin 'glm' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 }

@@ -178,6 +178,21 @@ let mre = greeners::re(df, "y", ["x1", "x2"], id="firm")
 options; `re` accepts `id` (required), `terms`, `intercept` and
 `intercept_only`.
 
+`greeners::gee`, `greeners::xtlogit`, `greeners::xtprobit`,
+`greeners::xtpoisson` and `greeners::xtgee` expose GEE/panel GLM models
+(`GeeResult`), and `greeners::glm` exposes generalized linear models
+(`GlmResult`):
+
+```hayashi
+let m = greeners::xtlogit(df, "y", ["x1", "x2"], id="firm")
+let g = greeners::glm(df, "y", ["x1", "x2"], family="poisson")
+```
+
+GEE functions accept `id` (required), `family`, `corr`, `terms`, `intercept`
+and `intercept_only`. `glm` accepts `family` (gaussian, binomial, poisson,
+gamma, inverse_gaussian, negbin, tweedie), `link`, `alpha`, `power`, `terms`,
+`intercept` and the OLS covariance/cluster/Newey-West options.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -228,10 +243,11 @@ passes a neutral table plus column names; the plugin performs estimation.
 Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
-`fe` and `re` in this way, so registering it makes the corresponding
-namespace calls and top-level builtins use the in-process plugin. Top-level
-OLS, IV, binary, WLS, quantile and panel builtins return generic plugin models
-directly; there are no core fallbacks, so embedding hosts that use
+`fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee` and `glm` in
+this way, so registering it makes the corresponding namespace calls and
+top-level builtins use the in-process plugin. Top-level OLS, IV, binary, WLS,
+quantile, panel, GEE and GLM builtins return generic plugin models directly;
+there are no core fallbacks, so embedding hosts that use
 `Session::new()`/`Interpreter::new()` must register `GreenersPlugin` to make
 those builtins available. Post-estimation and diagnostics consume the models
 through `ModelView`/`OlsView`/`BinaryView`.

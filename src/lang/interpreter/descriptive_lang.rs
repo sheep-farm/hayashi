@@ -88,7 +88,15 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
         .or_else(|| fit_float(&mv.fit, &["r2", "r_squared", "r_squared_overall"]));
     let adj_r2 = fit_float(&mv.fit, &["adj_r2", "adj_r_squared"]);
     let ll = fit_float(&mv.fit, &["log_lik", "log_likelihood"]);
-    let label = if mv.type_name == "PanelResult" {
+    let label = if mv.type_name == "GlmResult" {
+        let family = match mv.extras.get("family") {
+            Some(Value::Str(family)) => family.as_str(),
+            _ => "Gaussian",
+        };
+        format!("GLM({family})")
+    } else if mv.type_name == "GeeResult" {
+        "GEE".to_string()
+    } else if mv.type_name == "PanelResult" {
         "FE".to_string()
     } else if mv.type_name == "ReResult" {
         "RE".to_string()
@@ -2093,33 +2101,9 @@ impl Interpreter {
                     ));
                 }
                 #[cfg(feature = "greeners-glm")]
-                Value::GeeResult(r) => {
-                    // GEE uses robust SE (sandwich) by default
-                    models.push(esttab_extract_std(
-                        "GEE",
-                        &r.variable_names,
-                        &r.params,
-                        &r.robust_se,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-glm")]
                 Value::BetaResult(r) => {
                     models.push(esttab_extract_std(
                         "BetaReg",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-glm")]
-                Value::GlmResult(r) => {
-                    let family_name = format!("GLM({:?})", r.family);
-                    models.push(esttab_extract_std(
-                        &family_name,
                         &r.variable_names,
                         &r.params,
                         &r.std_errors,

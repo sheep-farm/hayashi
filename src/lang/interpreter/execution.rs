@@ -678,8 +678,6 @@ impl Interpreter {
             #[cfg(feature = "greeners-ols")]
             (Value::RlmResult(r), k) => self.predict_rlm_vals(r, k, df),
             #[cfg(feature = "greeners-glm")]
-            (Value::GeeResult(r), k) => self.predict_gee_vals(r, k, df),
-            #[cfg(feature = "greeners-glm")]
             (Value::BetaResult(r), k) => self.predict_beta_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
             (Value::GlsarResult(r), k) => self.predict_glsar_vals(r, k, df, varname),
@@ -691,8 +689,6 @@ impl Interpreter {
             (Value::RollingResult(r), k) => self.predict_rolling_vals(r, k),
             #[cfg(feature = "greeners-ols")]
             (Value::RecursiveLSResult(r), k) => self.predict_recursive_ls_vals(r, k),
-            #[cfg(feature = "greeners-glm")]
-            (Value::GlmResult(r), k) => self.predict_glm_vals(r, k, df),
             (Value::LowessResult(r), k) => self.predict_lowess_vals(r, k),
 
             #[cfg(feature = "greeners-timeseries")]
@@ -894,21 +890,6 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-glm")]
-    fn predict_gee_vals(
-        &self,
-        r: &greeners::gee::GeeResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict GEE: kind '{k}' unknown — use: xb"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-glm")]
     fn predict_beta_vals(
         &self,
         r: &greeners::beta_model::BetaResult,
@@ -1014,32 +995,6 @@ impl Interpreter {
             "cusum_sq" => Ok(r.cusum_squares.to_vec()),
             k => Err(HayashiError::Runtime(format!(
                 "predict RecursiveLS: kind '{k}' unknown — use: residuals, cusum, cusum_sq"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-glm")]
-    fn predict_glm_vals(
-        &self,
-        r: &greeners::glm::GlmResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        let names = r.variable_names.as_deref();
-        match kind {
-            "pr" | "mu" | "fitted" => {
-                let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
-                Ok(r.predict_mean(&x).to_vec())
-            }
-            "xb" => {
-                let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
-                Ok(r.predict(&x).to_vec())
-            }
-            "residuals" | "resid" | "e" | "deviance" => Ok(r.residuals().to_vec()),
-            "pearson" => Ok(r.pearson_residuals().to_vec()),
-            "working" => Ok(r.working_residuals().to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict GLM: kind '{k}' unknown — use: pr, xb, residuals, pearson, working"
             ))),
         }
     }

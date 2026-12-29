@@ -145,6 +145,41 @@ impl Model for GenericModel {
 
     fn predict(&self, kind: &str, _newdata: Option<&greeners::DataFrame>) -> Result<Vec<f64>> {
         match kind {
+            "pr" | "mu" if self.view.type_name == "GlmResult" => self
+                .fitted_values()
+                .map(|values| values.to_vec())
+                .ok_or_else(|| {
+                    HayashiError::Runtime(format!(
+                        "predict: kind '{kind}' needs fitted values for {}",
+                        self.view.type_name
+                    ))
+                }),
+            "pearson" | "working" if self.view.type_name == "GlmResult" => {
+                match self.view.extras.get(kind) {
+                    Some(Value::List(items)) => items
+                        .iter()
+                        .map(|value| match value {
+                            Value::Float(value) => Some(*value),
+                            Value::Int(value) => Some(*value as f64),
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| {
+                            HayashiError::Runtime(format!(
+                                "predict: GLM residual '{kind}' contains non-numeric values"
+                            ))
+                        }),
+                    _ => Err(HayashiError::Runtime(format!(
+                        "predict: GLM residual '{kind}' not available"
+                    ))),
+                }
+            }
+            "deviance" if self.view.type_name == "GlmResult" => self
+                .residuals()
+                .map(|values| values.to_vec())
+                .ok_or_else(|| {
+                    HayashiError::Runtime("predict: GLM deviance residuals not available".into())
+                }),
             "pr" | "prob" if self.view.type_name == "BinaryResult" => self
                 .fitted_values()
                 .map(|values| values.to_vec())

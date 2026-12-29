@@ -1361,7 +1361,6 @@ Value::ZeroInflatedResult(r) => (
                 r.count_params.len() + r.inflate_params.len(),
             ),
                         #[cfg(feature = "greeners-glm")]
-Value::GlmResult(r) => (r.log_likelihood, r.params.len()),
                         #[cfg(feature = "greeners-timeseries")]
 Value::GarchResult(r) => (r.log_likelihood, r.params.len()),
                         #[cfg(feature = "greeners-timeseries")]

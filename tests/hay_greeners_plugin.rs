@@ -258,3 +258,42 @@ assert(abs(coef(direct_re, "capital") - coef(mre, "capital")) < 1e-8, "direct re
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_xt_and_glm_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "id": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0],
+  "y": [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+  "x1": [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5],
+  "x2": [2.0, 2.5, 3.0, 3.5, 1.0, 1.5, 2.0, 2.5, 4.0, 4.5, 5.0, 5.5]
+})
+let m = xtlogit(y ~ x1 + x2, df, id="id")
+assert(nrow(tidy(m)) == 3, "xtlogit tidy rows")
+assert(glance(m)["n_groups"][0] == 3, "xtlogit groups")
+let direct = greeners::xtlogit(df, "y", ["x1", "x2"], id="id")
+assert(abs(coef(direct, "x1") - coef(m, "x1")) < 1e-8, "direct xtlogit matches global")
+
+let counts = dataframe({
+  "id": [1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0],
+  "y": [2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 5.0, 6.0, 7.0],
+  "x": [1.0, 1.5, 2.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+})
+let mp = xtpoisson(y ~ x, counts, id="id")
+assert(nrow(tidy(mp)) == 2, "xtpoisson tidy rows")
+
+let gdata = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0],
+  "y": [3.0, 5.0, 7.0, 9.0, 11.0]
+})
+let mg = glm(y ~ x, gdata, family="gaussian")
+assert(nrow(tidy(mg)) == 2, "glm tidy rows")
+assert(abs(coef(mg, "x") - 2.0) < 1e-6, "glm slope")
+let direct_g = greeners::glm(gdata, "y", ["x"], family="gaussian")
+assert(abs(coef(direct_g, "x") - coef(mg, "x")) < 1e-8, "direct glm matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

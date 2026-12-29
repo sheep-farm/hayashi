@@ -127,16 +127,6 @@ impl Interpreter {
                                 &r.p_values,
                             );
                         }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::GlmResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.z_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::TobitResult(r) => {
                             map = self.build_tidy_simple(
@@ -203,16 +193,6 @@ impl Interpreter {
                                 r.variable_names.clone().unwrap_or_default(),
                                 &r.params,
                                 &r.std_errors,
-                                &r.z_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::GeeResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.robust_se,
                                 &r.z_values,
                                 &r.p_values,
                             );

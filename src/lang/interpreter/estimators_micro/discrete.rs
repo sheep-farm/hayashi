@@ -273,72 +273,42 @@ impl Interpreter {
             }
             _ => return Err(HayashiError::Type("id= must be string".into())),
         };
-        let (family, link) = match func {
-            "xtlogit" => (greeners::Family::Binomial, greeners::Link::Logit),
-            "xtprobit" => (greeners::Family::Binomial, greeners::Link::Probit),
-            "xtpoisson" => (greeners::Family::Poisson, greeners::Link::Log),
-            _ => {
-                // xtgee — use family= option
-                let family_str = match opt_map.get("family") {
-                    None => "gaussian",
-                    Some(Value::Str(s)) => s.as_str(),
-                    _ => "gaussian",
-                };
-                match family_str {
-                    "binomial" | "logit" => (greeners::Family::Binomial, greeners::Link::Logit),
-                    "poisson" => (greeners::Family::Poisson, greeners::Link::Log),
-                    _ => (greeners::Family::Gaussian, greeners::Link::Identity),
-                }
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        for key in ["family", "corr"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-        };
-        let corr_str = match opt_map.get("corr") {
-            None => "exchangeable",
-            Some(Value::Str(s)) => s.as_str(),
-            _ => "exchangeable",
-        };
-        let corr = match corr_str {
-            "independence" | "ind" => greeners::CorrStructure::Independence,
-            "exchangeable" | "exch" => greeners::CorrStructure::Exchangeable,
-            "ar1" | "ar(1)" => greeners::CorrStructure::AR1,
-            "unstructured" | "uns" => greeners::CorrStructure::Unstructured,
-            other => {
-                return Err(HayashiError::Runtime(format!(
-                    "corr='{other}' unknown — use: independence, exchangeable, ar1, unstructured"
-                )))
-            }
-        };
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let id_vals = get_col_f64(&df, &id_col)?;
-        let mut id_map: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
-        let mut next_id = 0usize;
-        let groups: ndarray::Array1<usize> = id_vals
-            .iter()
-            .map(|&v| {
-                let key = v as i64;
-                *id_map.entry(key).or_insert_with(|| {
-                    let id = next_id;
-                    next_id += 1;
-                    id
-                })
-            })
-            .collect();
-        let result = greeners::GEE::fit_with_names(
-            &y_vec,
-            &x_mat,
-            &groups,
-            &family,
-            &link,
-            &corr,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::GeeResult(Arc::new(result)))
+        }
+        plugin_options.insert("id".into(), Value::Str(id_col));
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        if g_formula.independents.is_empty() {
+            plugin_options.insert("intercept_only".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin(func, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{func}: no plugin registered for builtin '{func}' (register GreenersPlugin as 'greeners')"
+        )))
     }
 
     #[cfg(feature = "greeners-glm")]

@@ -6,7 +6,8 @@
 
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
 use greeners::{
-    CovarianceType, DataFrame, FixedEffects, Formula, Logit, Probit, RandomEffects, IV, OLS,
+    CorrStructure, CovarianceType, DataFrame, Family, FixedEffects, Formula, Link, Logit, Probit,
+    RandomEffects, GEE, GLM, IV, OLS,
 };
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
@@ -79,6 +80,30 @@ impl Plugin for GreenersPlugin {
                 name: "re",
                 function: "re",
             },
+            PluginBuiltin {
+                name: "gee",
+                function: "gee",
+            },
+            PluginBuiltin {
+                name: "xtlogit",
+                function: "xtlogit",
+            },
+            PluginBuiltin {
+                name: "xtprobit",
+                function: "xtprobit",
+            },
+            PluginBuiltin {
+                name: "xtpoisson",
+                function: "xtpoisson",
+            },
+            PluginBuiltin {
+                name: "xtgee",
+                function: "xtgee",
+            },
+            PluginBuiltin {
+                name: "glm",
+                function: "glm",
+            },
         ]
     }
 
@@ -102,6 +127,12 @@ impl Plugin for GreenersPlugin {
             "qreg" => handle_qreg(args, options),
             "fe" => handle_fe(args, options),
             "re" => handle_re(args, options),
+            "gee" => handle_gee("gee", args, options),
+            "xtlogit" => handle_gee("xtlogit", args, options),
+            "xtprobit" => handle_gee("xtprobit", args, options),
+            "xtpoisson" => handle_gee("xtpoisson", args, options),
+            "xtgee" => handle_gee("xtgee", args, options),
+            "glm" => handle_glm(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -678,6 +709,321 @@ fn ols_model_from_result(
             .extras
             .insert("nw_lags".into(), PluginValue::Int(*lags as i64));
     }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_glm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "family",
+            "link",
+            "alpha",
+            "power",
+            "cov",
+            "cov_type",
+            "intercept",
+            "intercept_only",
+            "terms",
+            "cluster",
+            "cluster2",
+            "nw",
+            "nw_lags",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let alpha = match options.get("alpha") {
+        Some(PluginValue::Float(value)) => Some(*value),
+        Some(PluginValue::Int(value)) => Some(*value as f64),
+        _ => None,
+    };
+    let power = match options.get("power") {
+        Some(PluginValue::Float(value)) => Some(*value),
+        Some(PluginValue::Int(value)) => Some(*value as f64),
+        _ => None,
+    };
+    let alpha_val = alpha.unwrap_or(1.0);
+    let power_val = power.unwrap_or(1.5);
+    let family = match option_string(options, "family")?.as_deref() {
+        None | Some("gaussian") | Some("normal") => Family::Gaussian,
+        Some("binomial") | Some("logistic") => Family::Binomial,
+        Some("poisson") => Family::Poisson,
+        Some("gamma") => Family::Gamma,
+        Some("inverse_gaussian") | Some("inversegaussian") => Family::InverseGaussian,
+        Some("negbin") | Some("negative_binomial") => Family::NegativeBinomial(alpha_val),
+        Some("tweedie") => Family::Tweedie(power_val),
+        Some(other) => {
+            return Err(PluginError::new(format!(
+                "glm: family='{other}' unknown — use: gaussian, binomial, poisson, gamma, inverse_gaussian, negbin, tweedie"
+            )))
+        }
+    };
+    let link = match option_string(options, "link")?.as_deref() {
+        None => None,
+        Some("identity") => Some(Link::Identity),
+        Some("log") => Some(Link::Log),
+        Some("logit") => Some(Link::Logit),
+        Some("probit") => Some(Link::Probit),
+        Some("inverse") => Some(Link::InversePower),
+        Some("cloglog") => Some(Link::CLogLog),
+        Some(other) => {
+            return Err(PluginError::new(format!(
+                "glm: link='{other}' unknown — use: identity, log, logit, probit, inverse, cloglog"
+            )))
+        }
+    };
+    let cov_option = options.get("cov").or_else(|| options.get("cov_type"));
+    let cluster_option = option_string(options, "cluster")?;
+    let cluster2_option = option_string(options, "cluster2")?;
+    if cluster2_option.is_some() && cluster_option.is_none() {
+        return Err(PluginError::new("glm: cluster2 requires cluster"));
+    }
+    let nw_option = options.get("nw").or_else(|| options.get("nw_lags"));
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "glm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("glm: y column must be a string"))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "glm",
+    )?;
+    let cov_type = if let Some(cluster) = cluster_option {
+        let ids = cluster_ids(table, &cluster)?;
+        if let Some(cluster2) = cluster2_option {
+            let ids2 = cluster_ids(table, &cluster2)?;
+            CovarianceType::ClusteredTwoWay(ids, ids2)
+        } else {
+            CovarianceType::Clustered(ids)
+        }
+    } else if let Some(nw_value) = nw_option {
+        CovarianceType::NeweyWest(parse_nw_lags(nw_value, table.num_rows())?)
+    } else {
+        parse_cov_type(cov_option)?
+    };
+    let result = match link {
+        None => GLM::fit_with_names(&y, &x, family, cov_type, Some(display_terms.clone())),
+        Some(link) => {
+            let mut result = GLM::fit_with_link(&y, &x, family, link, cov_type);
+            if let Ok(ref mut fitted) = result {
+                fitted.variable_names = Some(display_terms.clone());
+            }
+            result
+        }
+    }
+    .map_err(|error| PluginError::new(format!("GLM failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "GLM(k={}, n={}), pseudo-R2={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.pseudo_r2
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x.ncols() {
+        terms.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let fitted = result.predict_mean(&x);
+    let residuals = result.residuals();
+    let pearson = result.pearson_residuals();
+    let working = result.working_residuals();
+    let mut model = PluginModel::new("GlmResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.conf_lower = Some(result.conf_lower.to_vec());
+    model.conf_upper = Some(result.conf_upper.to_vec());
+    model.fitted_values = Some(fitted.to_vec());
+    model.residuals = Some(residuals.to_vec());
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("pseudo_r2".into(), result.pseudo_r2);
+    model.fit.insert("deviance".into(), result.deviance);
+    model.fit.insert("dispersion".into(), result.dispersion);
+    model.extras.insert(
+        "family".into(),
+        PluginValue::Text(format!("{:?}", result.family)),
+    );
+    model.extras.insert(
+        "link".into(),
+        PluginValue::Text(format!("{:?}", result.link)),
+    );
+    model
+        .extras
+        .insert("pearson".into(), PluginValue::float_array(pearson.to_vec()));
+    model
+        .extras
+        .insert("working".into(), PluginValue::float_array(working.to_vec()));
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_gee(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "id",
+            "family",
+            "corr",
+            "terms",
+            "intercept",
+            "intercept_only",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new(format!("{kind}: id option is required")))?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: y column must be a string")))?;
+    let (y, x, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        kind,
+    )?;
+    let (family, link) = match kind {
+        "xtlogit" => (Family::Binomial, Link::Logit),
+        "xtprobit" => (Family::Binomial, Link::Probit),
+        "xtpoisson" => (Family::Poisson, Link::Log),
+        "gee" => {
+            let family_str =
+                option_string(options, "family")?.unwrap_or_else(|| "gaussian".to_string());
+            match family_str.as_str() {
+                "gaussian" | "normal" => (Family::Gaussian, Link::Identity),
+                "binomial" | "logistic" | "logit" => (Family::Binomial, Link::Logit),
+                "poisson" => (Family::Poisson, Link::Log),
+                other => {
+                    return Err(PluginError::new(format!(
+                        "gee: family='{other}' unknown — use: gaussian, binomial, poisson"
+                    )))
+                }
+            }
+        }
+        _ => {
+            let family_str =
+                option_string(options, "family")?.unwrap_or_else(|| "gaussian".to_string());
+            match family_str.as_str() {
+                "binomial" | "logit" => (Family::Binomial, Link::Logit),
+                "poisson" => (Family::Poisson, Link::Log),
+                _ => (Family::Gaussian, Link::Identity),
+            }
+        }
+    };
+    let default_corr = if kind == "gee" {
+        "independence"
+    } else {
+        "exchangeable"
+    };
+    let corr_str = option_string(options, "corr")?.unwrap_or_else(|| default_corr.to_string());
+    let corr = match corr_str.as_str() {
+        "independence" | "ind" => CorrStructure::Independence,
+        "exchangeable" | "exch" => CorrStructure::Exchangeable,
+        "ar1" | "ar(1)" => CorrStructure::AR1,
+        "unstructured" | "uns" => CorrStructure::Unstructured,
+        other => {
+            return Err(PluginError::new(format!(
+                "corr='{other}' unknown — use: independence, exchangeable, ar1, unstructured"
+            )))
+        }
+    };
+    let ids = entity_ids_i64(table, &id_col, kind)?;
+    let mut id_map = BTreeMap::new();
+    let mut next_id = 0usize;
+    let groups = Array1::from(
+        ids.iter()
+            .map(|&value| {
+                *id_map.entry(value).or_insert_with(|| {
+                    let id = next_id;
+                    next_id += 1;
+                    id
+                })
+            })
+            .collect::<Vec<_>>(),
+    );
+    let result = GEE::fit_with_names(
+        &y,
+        &x,
+        &groups,
+        &family,
+        &link,
+        &corr,
+        Some(display_terms.clone()),
+    )
+    .map_err(|error| PluginError::new(format!("GEE failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "GEE(k={}, n={}, groups={})",
+        result.params.len(),
+        result.n_obs,
+        result.n_groups
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let mut model = PluginModel::new("GeeResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.robust_se.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_groups".into(), result.n_groups as f64);
+    model.fit.insert("scale".into(), result.scale);
+    model.fit.insert("qic".into(), result.qic);
+    model
+        .extras
+        .insert("n_iter".into(), PluginValue::Int(result.n_iter as i64));
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
     Ok(PluginValue::Model(model))
 }
 

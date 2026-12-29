@@ -83,19 +83,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::GlmResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert("pseudo_r2".into(), scalar(r.pseudo_r2));
-                            map.insert("deviance".into(), scalar(r.deviance));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::TobitResult(r) => {
                             let scalar = |v: f64| self.gf(v);
@@ -363,20 +350,6 @@ impl Interpreter {
                             map.insert(
                                 "n".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::GeeResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("scale".into(), scalar(r.scale));
-                            map.insert("qic".into(), scalar(r.qic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_groups".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_groups as i64)])),
                             );
                         }
                         #[cfg(feature = "greeners-ols")]

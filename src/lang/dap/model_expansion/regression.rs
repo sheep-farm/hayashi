@@ -78,25 +78,6 @@ pub fn negbin_fit_dict(r: &greeners::negbin::NegBinResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-glm")]
-pub fn glm_fit_dict(r: &greeners::glm::GlmResult) -> Value {
-    fit_dict(&[
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("deviance", Value::Float(r.deviance)),
-        ("null_deviance", Value::Float(r.null_deviance)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("pseudo_r2", Value::Float(r.pseudo_r2)),
-        ("pearson_chi2", Value::Float(r.pearson_chi2)),
-        ("dispersion", Value::Float(r.dispersion)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("df_model", Value::Int(r.df_model as i64)),
-        ("iterations", Value::Int(r.n_iter as i64)),
-        ("converged", Value::Bool(r.converged)),
-        ("family", Value::Str(format!("{:?}", r.family))),
-    ])
-}
-#[cfg(feature = "greeners-ols")]
 pub fn rlm_fit_dict(r: &greeners::rlm::RlmResult) -> Value {
     fit_dict(&[
         ("scale", Value::Float(r.scale)),
@@ -412,39 +393,6 @@ pub fn mnlogit_fit_dict(r: &greeners::mnlogit::MNLogitResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-glm")]
-pub fn gee_children(r: &greeners::gee::GeeResult) -> Vec<(String, Value)> {
-    let mut vars = Vec::new();
-    let names = r.variable_names.clone().unwrap_or_default();
-    let coef = coef_dataframe(
-        &names,
-        &r.params,
-        &r.robust_se,
-        &r.z_values,
-        &r.p_values,
-        None,
-        None,
-    );
-    vars.push(("coefficients".into(), coef));
-    let n = r.working_correlation.nrows();
-    let wc_names: Vec<String> = (0..n).map(|i| format!("g{i}")).collect();
-    vars.push((
-        "working_correlation".into(),
-        array2_to_dataframe_named(&r.working_correlation, &wc_names),
-    ));
-    vars.push(("fit".into(), gee_fit_dict(r)));
-    vars
-}
-#[cfg(feature = "greeners-glm")]
-pub fn gee_fit_dict(r: &greeners::gee::GeeResult) -> Value {
-    fit_dict(&[
-        ("scale", Value::Float(r.scale)),
-        ("qic", Value::Float(r.qic)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_groups", Value::Int(r.n_groups as i64)),
-        ("n_iter", Value::Int(r.n_iter as i64)),
-        ("converged", Value::Bool(r.converged)),
-    ])
-}
 #[cfg(feature = "greeners-glm")]
 pub fn conditional_children(r: &greeners::conditional::ConditionalResult) -> Vec<(String, Value)> {
     let mut vars = Vec::new();

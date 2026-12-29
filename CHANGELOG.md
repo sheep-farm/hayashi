@@ -127,6 +127,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   plugin serialization arms, and the legacy `predict_panel_vals`/
   `predict_re_vals` special cases. Hausman tests, diagnostics, `ftest_robust`,
   `esttab` (`FE`/`RE` labels) and prediction consume generic `ModelView`.
+- **GEE/panel-GLM and GLM plugins:** `gee`, `xtlogit`, `xtprobit`,
+  `xtpoisson`, `xtgee` and `glm` now run through `GreenersPlugin`. Removed
+  `Value::GeeResult` and `Value::GlmResult` plus their DAP/tidy/glance/plugin
+  serialization/prediction special cases. GLM prediction kinds and residual
+  arrays travel through plugin extras; `esttab` keeps the `GEE` and
+  `GLM(Family)` labels.
 
 ### Changed
 

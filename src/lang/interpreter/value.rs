@@ -264,8 +264,6 @@ pub enum Value {
     #[cfg(feature = "greeners-ols")]
     RlmResult(Arc<greeners::rlm::RlmResult>),
     #[cfg(feature = "greeners-glm")]
-    GeeResult(Arc<greeners::gee::GeeResult>),
-    #[cfg(feature = "greeners-glm")]
     ZeroInflatedResult(Arc<greeners::zero_inflated::ZeroInflatedResult>),
     #[cfg(feature = "greeners-bayesian")]
     MixedResult(Arc<greeners::mixed::MixedResult>),
@@ -282,8 +280,6 @@ pub enum Value {
     RecursiveLSResult(Arc<greeners::rolling::RecursiveLSResult>),
     PcaResult(super::models::PcaModel),
     FactorResult(super::models::FactorModel),
-    #[cfg(feature = "greeners-glm")]
-    GlmResult(Arc<greeners::glm::GlmResult>),
     LowessResult(Arc<greeners::nonparametric::LowessResult>),
 
     #[cfg(feature = "greeners-timeseries")]
@@ -683,8 +679,6 @@ impl std::fmt::Display for Value {
             #[cfg(feature = "greeners-ols")]
             Value::RlmResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]
-            Value::GeeResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
             Value::ZeroInflatedResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-bayesian")]
             Value::MixedResult(r) => write!(f, "{r}"),
@@ -698,8 +692,6 @@ impl std::fmt::Display for Value {
             Value::RollingResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]
             Value::RecursiveLSResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::GlmResult(r) => write!(f, "{r}"),
             Value::LowessResult(r) => write!(f, "{r}"),
             Value::PcaResult(m) => write!(f, "{m}"),
             Value::FactorResult(m) => write!(f, "{m}"),
