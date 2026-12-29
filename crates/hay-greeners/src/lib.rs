@@ -65,6 +65,10 @@ impl Plugin for GreenersPlugin {
                 name: "wls",
                 function: "wls",
             },
+            PluginBuiltin {
+                name: "qreg",
+                function: "qreg",
+            },
         ]
     }
 
@@ -85,6 +89,7 @@ impl Plugin for GreenersPlugin {
             "logit" => handle_binary("logit", args, options),
             "probit" => handle_binary("probit", args, options),
             "wls" => handle_wls(args, options),
+            "qreg" => handle_qreg(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -661,6 +666,134 @@ fn ols_model_from_result(
             .extras
             .insert("nw_lags".into(), PluginValue::Int(*lags as i64));
     }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_qreg(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &["intercept", "terms", "intercept_only", "tau", "boot"],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let intercept_only = parse_bool_option(options, "intercept_only", false)?;
+    let terms_option = string_list(options.get("terms"))?;
+    let tau = match options.get("tau") {
+        None | Some(PluginValue::Nil) => 0.5,
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        Some(_) => return Err(PluginError::new("qreg: tau must be numeric")),
+    };
+    let n_boot = match options.get("boot") {
+        None | Some(PluginValue::Nil) => 200,
+        Some(value) => parse_nonneg_usize(value, "boot")?,
+    };
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "qreg: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("qreg: y column must be a string"))?;
+    let y_values = column_f64(table, y_name)?;
+    let requested = string_list(args.get(2))?.filter(|names| !names.is_empty());
+    let mut regressors = Vec::new();
+    let mut base_terms = Vec::new();
+    if !intercept_only {
+        if let Some(names) = requested {
+            if let Some(provided) = terms_option.as_ref() {
+                if provided.len() != names.len() {
+                    return Err(PluginError::new(format!(
+                        "qreg: terms has {} names but there are {} regressor terms",
+                        provided.len(),
+                        names.len()
+                    )));
+                }
+            }
+            for (index, name) in names.iter().enumerate() {
+                let expanded = expand_regressor(table, name)?;
+                let multiple = expanded.len() > 1;
+                for (expanded_name, values) in expanded {
+                    let term_name = if multiple {
+                        expanded_name.clone()
+                    } else if let Some(provided) = terms_option.as_ref() {
+                        provided[index].clone()
+                    } else {
+                        expanded_name.clone()
+                    };
+                    regressors.push((expanded_name, values));
+                    base_terms.push(term_name);
+                }
+            }
+        } else {
+            for (name, values) in numeric_columns(table)? {
+                if name != y_name {
+                    regressors.push((name.clone(), values));
+                    base_terms.push(name);
+                }
+            }
+        }
+    }
+    if regressors.is_empty() && !intercept {
+        return Err(PluginError::new(
+            "qreg: no regressors and no intercept requested",
+        ));
+    }
+    let x = if regressors.is_empty() {
+        Array2::<f64>::ones((y_values.len(), 1))
+    } else {
+        build_design(intercept, &regressors).1
+    };
+    let display_terms: Vec<String> = if intercept {
+        std::iter::once("_cons".to_string())
+            .chain(base_terms)
+            .collect()
+    } else {
+        base_terms
+    };
+    let y = Array1::from_vec(y_values);
+    let result =
+        greeners::QuantileReg::fit_with_names(&y, &x, tau, n_boot, Some(display_terms.clone()))
+            .map_err(|error| PluginError::new(format!("QREG failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Quantile Regression(tau={:.2}, k={})",
+        result.tau,
+        result.params.len()
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x.ncols() {
+        terms.clone()
+    } else {
+        (0..x.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let mut model = PluginModel::new("QuantileResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    model.fit.insert("tau".into(), result.tau);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("pseudo_r2".into(), result.r_squared);
+    model
+        .fit
+        .insert("iterations".into(), result.iterations as f64);
+    model.fit.insert("n_obs".into(), x.nrows() as f64);
+    model.fit.insert("n".into(), x.nrows() as f64);
     Ok(PluginValue::Model(model))
 }
 

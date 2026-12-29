@@ -484,22 +484,6 @@ pub fn value_to_json(
             serde_json::Value::Object(map)
         }
         #[cfg(feature = "greeners-ols")]
-        Value::QuantileResult(r) => {
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("quantile"));
-            map.insert(
-                "variable".into(),
-                serde_json::json!(r.variable_names.clone().unwrap_or_default()),
-            );
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("t".into(), serde_json::json!(r.t_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            map.insert("tau".into(), serde_json::json!(r.tau));
-            map.insert("pseudo_r2".into(), serde_json::json!(r.r_squared));
-            serde_json::Value::Object(map)
-        }
-        #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => {
             let mut map = serde_json::Map::new();
             map.insert("__model_type__".into(), serde_json::json!("tobit"));

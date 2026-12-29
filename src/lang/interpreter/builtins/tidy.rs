@@ -158,16 +158,6 @@ impl Interpreter {
                             );
                         }
                         #[cfg(feature = "greeners-ols")]
-                        Value::QuantileResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-ols")]
                         Value::TobitResult(r) => {
                             map = self.build_tidy_simple(
                                 r.variable_names.clone().unwrap_or_default(),

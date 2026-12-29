@@ -260,8 +260,6 @@ pub enum Value {
     MNLogitResult(Arc<greeners::mnlogit::MNLogitResult>),
     #[cfg(feature = "greeners-causal")]
     DidResult(Arc<greeners::did::DidResult>),
-    #[cfg(feature = "greeners-ols")]
-    QuantileResult(Arc<greeners::quantile::QuantileResult>),
     #[cfg(feature = "greeners-survival")]
     KMResult(Arc<greeners::survival::KMResult>),
     #[cfg(feature = "greeners-survival")]
@@ -685,8 +683,6 @@ impl std::fmt::Display for Value {
             Value::MNLogitResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
             Value::DidResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::QuantileResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-survival")]
             Value::KMResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-survival")]

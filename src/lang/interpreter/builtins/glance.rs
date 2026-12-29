@@ -119,12 +119,6 @@ impl Interpreter {
                             );
                         }
                         #[cfg(feature = "greeners-ols")]
-                        Value::QuantileResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("tau".into(), scalar(r.tau));
-                            map.insert("pseudo_r2".into(), scalar(r.r_squared));
-                        }
-                        #[cfg(feature = "greeners-ols")]
                         Value::TobitResult(r) => {
                             let scalar = |v: f64| self.gf(v);
                             map.insert("log_lik".into(), scalar(r.log_likelihood));

@@ -278,8 +278,6 @@ impl Value {
             #[cfg(feature = "greeners-panel")]
             Value::ReResult(r) => Some(model_view_from_random_effects(r)),
             #[cfg(feature = "greeners-ols")]
-            Value::QuantileResult(r) => Some(model_view_from_quantile(r)),
-            #[cfg(feature = "greeners-ols")]
             Value::TobitResult(r) => Some(model_view_from_tobit(r)),
             #[cfg(feature = "greeners-glm")]
             Value::PoissonResult(r) => Some(model_view_from_poisson(r)),
@@ -483,35 +481,6 @@ fn model_view_from_random_effects(r: &Arc<greeners::panel::RandomEffectsResult>)
             "Random Effects(k={}), R2={:.4}",
             r.params.len(),
             r.r_squared_overall
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
-fn model_view_from_quantile(r: &Arc<greeners::quantile::QuantileResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("tau".into(), Value::Float(r.tau));
-    fit.insert("r_squared".into(), Value::Float(r.r_squared));
-    fit.insert("iterations".into(), Value::Int(r.iterations as i64));
-
-    ModelView {
-        type_name: "QuantileResult".into(),
-        summary: format!(
-            "Quantile Regression(tau={:.2}, k={})",
-            r.tau,
-            r.params.len()
         ),
         variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
         params: r.params.clone(),

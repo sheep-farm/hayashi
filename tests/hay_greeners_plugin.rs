@@ -208,3 +208,23 @@ assert(abs(coef(direct, "x") - 2.0) < 1e-8, "direct plugin wls slope")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_qreg_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+  "y": [3.2, 4.8, 7.1, 9.2, 10.7, 13.3, 14.8, 17.2, 18.9, 21.3]
+})
+let m = qreg(y ~ x, df, tau=0.5, boot=20)
+assert(nrow(tidy(m)) == 2, "global qreg tidy rows")
+assert(abs(glance(m)["tau"][0] - 0.5) < 1e-12, "global qreg tau")
+assert(abs(coef(m, "x") - 2.0) < 0.4, "global qreg slope")
+let direct = greeners::qreg(df, "y", ["x"], tau=0.5, boot=20)
+assert(abs(coef(direct, "x") - coef(m, "x")) < 1e-8, "direct qreg matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

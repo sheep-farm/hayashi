@@ -92,20 +92,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             x: None,
         }),
         #[cfg(feature = "greeners-ols")]
-        Value::QuantileResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: quantile_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
-        #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => regression_children(RegressionCtx {
             names: r.variable_names.clone().unwrap_or_default(),
             params: &r.params,
@@ -479,16 +465,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.r_squared_overall
             ),
             "ReResult",
-        ),
-        #[cfg(feature = "greeners-ols")]
-        Value::QuantileResult(r) => (
-            format!(
-                "Quantile(tau={:.2}, k={}), R2={:.4}",
-                r.tau,
-                r.params.len(),
-                r.r_squared
-            ),
-            "QuantileResult",
         ),
         #[cfg(feature = "greeners-ols")]
         Value::TobitResult(r) => (

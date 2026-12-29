@@ -115,6 +115,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `GreenersPlugin` with `weights` plus the OLS covariance/cluster/Newey-West
   options; the core WLS fallback and the legacy result-to-generic helper were
   removed. OLS/WLS model construction is shared inside the plugin.
+- **Quantile regression plugin:** `greeners::qreg` and global `qreg(...)`
+  now run through `GreenersPlugin` (`tau`, `boot`, `intercept`,
+  `intercept_only`, `terms`). Removed the `Value::QuantileResult` variant and
+  its DAP/tidy/glance/esttab/predict special cases; models flow through
+  `ModelView`, with `esttab` preserving the `QReg(τ=...)` label.
 
 ### Changed
 

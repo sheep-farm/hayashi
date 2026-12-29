@@ -88,7 +88,10 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
         .or_else(|| fit_float(&mv.fit, &["r2", "r_squared", "r_squared_overall"]));
     let adj_r2 = fit_float(&mv.fit, &["adj_r2", "adj_r_squared"]);
     let ll = fit_float(&mv.fit, &["log_lik", "log_likelihood"]);
-    let label = if mv.type_name == "BinaryResult" {
+    let label = if mv.type_name == "QuantileResult" {
+        let tau = fit_float(&mv.fit, &["tau"]).unwrap_or(0.5);
+        format!("QReg(τ={tau:.2})")
+    } else if mv.type_name == "BinaryResult" {
         match mv.extras.get("kind") {
             Some(Value::Str(kind)) if kind == "logit" => "Logit".to_string(),
             Some(Value::Str(kind)) if kind == "probit" => "Probit".to_string(),
@@ -2083,18 +2086,6 @@ impl Interpreter {
                         &r.std_errors,
                         &r.p_values,
                         r.n_obs,
-                    ));
-                }
-                #[cfg(feature = "greeners-ols")]
-                Value::QuantileResult(r) => {
-                    let label = format!("QReg(τ={:.2})", r.tau);
-                    models.push(esttab_extract_std(
-                        &label,
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        0,
                     ));
                 }
                 #[cfg(feature = "greeners-survival")]

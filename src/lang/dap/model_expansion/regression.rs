@@ -51,14 +51,6 @@ pub fn re_fit_dict(r: &greeners::panel::RandomEffectsResult) -> Value {
     ])
 }
 #[cfg(feature = "greeners-glm")]
-pub fn quantile_fit_dict(r: &greeners::quantile::QuantileResult) -> Value {
-    fit_dict(&[
-        ("tau", Value::Float(r.tau)),
-        ("r2", Value::Float(r.r_squared)),
-        ("iterations", Value::Int(r.iterations as i64)),
-    ])
-}
-#[cfg(feature = "greeners-ols")]
 pub fn tobit_fit_dict(r: &greeners::tobit::TobitResult) -> Value {
     fit_dict(&[
         ("sigma", Value::Float(r.sigma)),

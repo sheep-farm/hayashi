@@ -680,8 +680,6 @@ impl Interpreter {
             #[cfg(feature = "greeners-survival")]
             (Value::CoxResult(r), k) => self.predict_cox_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
-            (Value::QuantileResult(r), k) => self.predict_quantile_vals(r, k, df),
-            #[cfg(feature = "greeners-ols")]
             (Value::RlmResult(r), k) => self.predict_rlm_vals(r, k, df),
             #[cfg(feature = "greeners-glm")]
             (Value::GeeResult(r), k) => self.predict_gee_vals(r, k, df),
@@ -910,21 +908,6 @@ impl Interpreter {
             "hr" | "hazard" => Ok(r.predict_hazard_ratio(&x).to_vec()),
             k => Err(HayashiError::Runtime(format!(
                 "predict Cox: kind '{k}' unknown — use: loghr, hr"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-ols")]
-    fn predict_quantile_vals(
-        &self,
-        r: &greeners::quantile::QuantileResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict QReg: kind '{k}' unknown — use: xb"
             ))),
         }
     }
