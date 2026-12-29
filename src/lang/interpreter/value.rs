@@ -222,8 +222,6 @@ pub enum Value {
     #[cfg(feature = "greeners-timeseries")]
     GarchResult(Arc<greeners::garch::GarchResult>),
     DiagResult(Arc<DiagResult>),
-    #[cfg(feature = "greeners-ols")]
-    GmmResult(Arc<greeners::gmm::GmmResult>),
     #[cfg(feature = "greeners-causal")]
     RdResult(Arc<greeners::rd::RdResult>),
     #[cfg(feature = "greeners-causal")]
@@ -245,8 +243,6 @@ pub enum Value {
 
     #[cfg(feature = "greeners-timeseries")]
     MarkovResult(Arc<greeners::markov::MarkovSwitchingResult>),
-    #[cfg(feature = "greeners-glm")]
-    ConditionalResult(Arc<greeners::conditional::ConditionalResult>),
     #[cfg(feature = "greeners-timeseries")]
     VarmaResult(Arc<greeners::varma::VarmaResult>),
     #[cfg(feature = "greeners-timeseries")]
@@ -589,8 +585,6 @@ impl std::fmt::Display for Value {
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => write!(f, "{r}"),
             Value::DiagResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::GmmResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
             Value::RdResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-causal")]
@@ -610,8 +604,6 @@ impl std::fmt::Display for Value {
             Value::LowessResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::MarkovResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::ConditionalResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::VarmaResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]

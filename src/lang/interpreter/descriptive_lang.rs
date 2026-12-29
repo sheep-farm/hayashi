@@ -118,6 +118,13 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
             Some(Value::Str(kind)) if kind == "probit" => "Probit".to_string(),
             _ => "Binary".to_string(),
         }
+    } else if mv.type_name == "GmmResult" {
+        "GMM".to_string()
+    } else if mv.type_name == "ConditionalResult" {
+        match mv.extras.get("model_name") {
+            Some(Value::Str(name)) => name.clone(),
+            _ => "Conditional".to_string(),
+        }
     } else if mv.type_name == "BetweenResult" {
         "Between".to_string()
     } else if mv.type_name == "AbResult" {
@@ -1983,19 +1990,6 @@ impl Interpreter {
                     };
                     return Err(HayashiError::Runtime(message.into()));
                 }
-                #[cfg(feature = "greeners-ols")]
-                Value::GmmResult(r) => {
-                    let names: Option<Vec<String>> =
-                        Some((0..r.params.len()).map(|i| format!("x{i}")).collect());
-                    models.push(esttab_extract_std(
-                        "GMM",
-                        &names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
                 #[cfg(feature = "greeners-survival")]
                 Value::CoxResult(r) => {
                     models.push(esttab_extract_std(
@@ -2011,17 +2005,6 @@ impl Interpreter {
                     return Err(HayashiError::Runtime(
                         "esttab() does not support lowess — use predict to extract smoothed values"
                             .into(),
-                    ));
-                }
-                #[cfg(feature = "greeners-glm")]
-                Value::ConditionalResult(r) => {
-                    models.push(esttab_extract_std(
-                        &r.model_name,
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
                     ));
                 }
                 #[cfg(feature = "greeners-timeseries")]

@@ -254,6 +254,13 @@ and regressor column names and `id` required, plus `time` where applicable;
 meaningful, and `esttab` labels (`Between`, `PCSE`, `XTGLS-H/C`, `FE-IV`,
 `AB-GMM`, `SysGMM`; panel threshold remains print-only).
 
+`greeners::clogit`, `greeners::cpoisson` and `greeners::cmnlogit` expose
+conditional-choice models (`ConditionalResult`) with `group` required (and
+`alts` for `cmnlogit`); fixed effects are absorbed and unconditional
+prediction stays unsupported. `greeners::gmm` exposes linear GMM
+(`GmmResult`) taking outcome and instrument tables separately, with intercept
+flags and J-statistic/overidentification metadata in fit/extras.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -317,7 +324,7 @@ references in core code.
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
 `betareg`, `glsar`, `tobit`, `heckman`, `mixed`, `be`, `pcse`, `xtgls`,
-`feiv`, `ab`, `sysgmm` and `pthresh` in this way, so registering it makes the corresponding
+`feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit` and `gmm` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

@@ -371,23 +371,6 @@ pub fn value_to_json(
         }
         // ── Model serialization: expose coefficients and fit stats as JSON dict ──
         Value::Model(m) => m.to_json(),
-        #[cfg(feature = "greeners-panel")]
-        #[cfg(feature = "greeners-ols")]
-        Value::GmmResult(r) => {
-            let names: Vec<String> = (0..r.params.len()).map(|i| format!("x{i}")).collect();
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("gmm"));
-            map.insert("variable".into(), serde_json::json!(names));
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("t".into(), serde_json::json!(r.t_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            map.insert("j_stat".into(), serde_json::json!(r.j_stat));
-            map.insert("j_p_value".into(), serde_json::json!(r.j_p_value));
-            map.insert("n".into(), serde_json::json!(r.n_obs));
-            map.insert("df_overid".into(), serde_json::json!(r.df_overid));
-            serde_json::Value::Object(map)
-        }
         #[cfg(feature = "greeners-glm")]
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => {

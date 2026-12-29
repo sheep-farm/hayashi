@@ -676,6 +676,12 @@ impl Interpreter {
                     "predict pthresh: kind '{k}' — use print() to see thresholds and coefficients"
                 )),
             ),
+            (Value::Model(m), _) if m.type_name() == "ConditionalResult" => {
+                Self::unsupported_predict(
+                    "clogit/cpoisson",
+                    "fixed effects absorbed — unconditional prediction not available; use β̂ coefficients for odds ratios or marginal effects",
+                )
+            }
             (Value::Model(m), k) => m.predict(k, None),
             #[cfg(feature = "greeners-survival")]
             (Value::CoxResult(r), k) => self.predict_cox_vals(r, k, df),
@@ -687,11 +693,6 @@ impl Interpreter {
 
             #[cfg(feature = "greeners-timeseries")]
             (Value::MarkovResult(r), k) => self.predict_markov_vals(r, k),
-            #[cfg(feature = "greeners-glm")]
-            (Value::ConditionalResult(_), _) => Self::unsupported_predict(
-                "clogit/cpoisson",
-                "fixed effects absorbed — unconditional prediction not available; use β̂ coefficients for odds ratios or marginal effects",
-            ),
             #[cfg(feature = "greeners-timeseries")]
             (Value::VarmaResult(_), _) => Self::unsupported_predict(
                 "varma",

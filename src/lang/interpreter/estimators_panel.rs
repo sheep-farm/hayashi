@@ -532,9 +532,9 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-glm")]
-    pub(super) fn clogit(
+    fn conditional_plugin(
         &mut self,
-        _func: &str,
+        kind: &str,
         args: &[Expr],
         opts: &[Opt],
         opt_map: &HashMap<String, Value>,
@@ -543,38 +543,72 @@ impl Interpreter {
         let group_col = match opt_map.get("group") {
             Some(Value::Str(s)) => s.clone(),
             None => {
-                return Err(HayashiError::Runtime(
-                    "clogit requires group=\"id_col\"".into(),
-                ))
+                return Err(HayashiError::Runtime(format!(
+                    "{kind} requires group=\"id_col\""
+                )))
             }
-            _ => return Err(HayashiError::Type("clogit: group= must be string".into())),
+            _ => return Err(HayashiError::Type(format!("{kind}: group= must be string"))),
         };
-        let (df, mut g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        g_formula.intercept = false;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let group_vals = get_col_f64(&df, &group_col)?;
-        let mut gmap: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
-        let mut gnext = 0usize;
-        let groups: Vec<usize> = group_vals
-            .iter()
-            .map(|&v| {
-                let key = v as i64;
-                *gmap.entry(key).or_insert_with(|| {
-                    let g = gnext;
-                    gnext += 1;
-                    g
-                })
-            })
-            .collect();
-        let result =
-            greeners::ConditionalLogit::fit_with_names(&y_vec, &x_mat, &groups, Some(var_names))
-                .map_err(|e| self.rt_err(format!("clogit: {e}")))?;
-        Ok(Value::ConditionalResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("group".into(), Value::Str(group_col));
+        if kind == "cmnlogit" {
+            match opt_map.get("alts") {
+                Some(Value::Int(n)) => {
+                    plugin_options.insert("alts".into(), Value::Int(*n));
+                }
+                Some(Value::Float(f)) => {
+                    plugin_options.insert("alts".into(), Value::Int(*f as i64));
+                }
+                None => {
+                    return Err(HayashiError::Runtime(
+                        "cmnlogit requires alts=N (number of alternatives)".into(),
+                    ))
+                }
+                _ => return Err(HayashiError::Type("cmnlogit: alts= must be integer".into())),
+            }
+        }
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let intercept = if kind == "cmnlogit" {
+            g_formula.intercept
+        } else {
+            false
+        };
+        plugin_options.insert("intercept".into(), Value::Bool(intercept));
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin(kind, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{kind}: no plugin registered for builtin '{kind}' (register GreenersPlugin as 'greeners')"
+        )))
+    }
+
+    #[cfg(feature = "greeners-glm")]
+    pub(super) fn clogit(
+        &mut self,
+        _func: &str,
+        args: &[Expr],
+        opts: &[Opt],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<Value> {
+        self.conditional_plugin("clogit", args, opts, opt_map)
     }
 
     #[cfg(feature = "greeners-glm")]
@@ -585,42 +619,7 @@ impl Interpreter {
         opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let group_col = match opt_map.get("group") {
-            Some(Value::Str(s)) => s.clone(),
-            None => {
-                return Err(HayashiError::Runtime(
-                    "cpoisson requires group=\"id_col\"".into(),
-                ))
-            }
-            _ => return Err(HayashiError::Type("cpoisson: group= must be string".into())),
-        };
-        let (df, mut g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        g_formula.intercept = false;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let group_vals = get_col_f64(&df, &group_col)?;
-        let mut gmap: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
-        let mut gnext = 0usize;
-        let groups: Vec<usize> = group_vals
-            .iter()
-            .map(|&v| {
-                let key = v as i64;
-                *gmap.entry(key).or_insert_with(|| {
-                    let g = gnext;
-                    gnext += 1;
-                    g
-                })
-            })
-            .collect();
-        let result =
-            greeners::ConditionalPoisson::fit_with_names(&y_vec, &x_mat, &groups, Some(var_names))
-                .map_err(|e| self.rt_err(format!("cpoisson: {e}")))?;
-        Ok(Value::ConditionalResult(Arc::new(result)))
+        self.conditional_plugin("cpoisson", args, opts, opt_map)
     }
 
     #[cfg(feature = "greeners-glm")]
@@ -631,56 +630,7 @@ impl Interpreter {
         opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let group_col = match opt_map.get("group") {
-            Some(Value::Str(s)) => s.clone(),
-            None => {
-                return Err(HayashiError::Runtime(
-                    "cmnlogit requires group=\"id_col\"".into(),
-                ))
-            }
-            _ => return Err(HayashiError::Type("cmnlogit: group= must be string".into())),
-        };
-        let n_alts = match opt_map.get("alts") {
-            Some(Value::Int(n)) => *n as usize,
-            Some(Value::Float(f)) => *f as usize,
-            None => {
-                return Err(HayashiError::Runtime(
-                    "cmnlogit requires alts=N (number of alternatives)".into(),
-                ))
-            }
-            _ => return Err(HayashiError::Type("cmnlogit: alts= must be integer".into())),
-        };
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-        let (y_vec, x_mat) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let group_vals = get_col_f64(&df, &group_col)?;
-        let mut gmap: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
-        let mut gnext = 0usize;
-        let groups: Vec<usize> = group_vals
-            .iter()
-            .map(|&v| {
-                let key = v as i64;
-                *gmap.entry(key).or_insert_with(|| {
-                    let g = gnext;
-                    gnext += 1;
-                    g
-                })
-            })
-            .collect();
-        let result = greeners::ConditionalMNLogit::fit_with_names(
-            &y_vec,
-            &x_mat,
-            &groups,
-            n_alts,
-            Some(var_names),
-        )
-        .map_err(|e| self.rt_err(format!("cmnlogit: {e}")))?;
-        Ok(Value::ConditionalResult(Arc::new(result)))
+        self.conditional_plugin("cmnlogit", args, opts, opt_map)
     }
 
     #[cfg(feature = "greeners-diagnostics")]
@@ -2078,50 +2028,51 @@ Value::ArimaResult(r) => {
             Some(Value::DataFrame(df)) => df.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
+        let (df_endog, g_endog, endog_display) =
+            self.prepare_formula_allow_no_intercept(&endog_ast, &df)?;
+        let (df_instr, g_instr, _instr_display) =
+            self.prepare_formula_allow_no_intercept(&instr_ast, &df)?;
 
-        let (df_endog, g_endog, _) = self.prepare_formula_allow_no_intercept(&endog_ast, &df)?;
-
-        let g_instr = if instr_ast.lhs.is_empty() {
-            let (_, g_i, _) = self.prepare_formula_allow_no_intercept(&instr_ast, &df)?;
-            GFormula {
-                dependent: String::new(),
-                independents: g_i.independents,
-                intercept: g_i.intercept,
-            }
-        } else {
-            let (_, g_i, _) = self.prepare_formula_allow_no_intercept(&instr_ast, &df)?;
-            g_i
-        };
-
-        let (y, x) = df_endog
-            .to_design_matrix(&g_endog)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let z = {
-            let n_rows = df_endog.n_rows();
-            let n_cols = g_instr.independents.len() + if g_instr.intercept { 1 } else { 0 };
-            let mut z_mat = ndarray::Array2::<f64>::zeros((n_rows, n_cols));
-            let mut col_idx = 0;
-            if g_instr.intercept {
-                for i in 0..n_rows {
-                    z_mat[[i, 0]] = 1.0;
-                }
-                col_idx = 1;
-            }
-            for (j, var_name) in g_instr.independents.iter().enumerate() {
-                let col_data = df_endog
-                    .get(var_name)
-                    .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-                for i in 0..n_rows {
-                    z_mat[[i, col_idx + j]] = col_data[i];
-                }
-            }
-            z_mat
-        };
-
-        let result =
-            greeners::GMM::fit(&y, &x, &z).map_err(|e| self.rt_err(format!("gmm: {e}")))?;
-        Ok(Value::GmmResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("intercept_out".into(), Value::Bool(g_endog.intercept));
+        plugin_options.insert("intercept_z".into(), Value::Bool(g_instr.intercept));
+        if g_endog.independents.is_empty() {
+            plugin_options.insert("intercept_only_out".into(), Value::Bool(true));
+        }
+        plugin_options.insert(
+            "terms_out".into(),
+            Value::List(Arc::new(
+                endog_display.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let plugin_args = vec![
+            Value::DataFrame(df_endog),
+            Value::Str(g_endog.dependent.clone()),
+            Value::List(Arc::new(
+                g_endog
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+            Value::DataFrame(df_instr),
+            Value::List(Arc::new(
+                g_instr
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("gmm", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "gmm: no plugin registered for builtin 'gmm' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-panel")]

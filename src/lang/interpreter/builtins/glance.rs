@@ -44,20 +44,6 @@ impl Interpreter {
                     map = mv.to_glance_map();
                 } else {
                     match val {
-                        #[cfg(feature = "greeners-ols")]
-                        Value::GmmResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("j_stat".into(), scalar(r.j_stat));
-                            map.insert("j_p_value".into(), scalar(r.j_p_value));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "df_overid".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.df_overid as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-timeseries")]
                         Value::ArimaResult(r) => {
                             let scalar = |v: f64| self.gf(v);
@@ -106,17 +92,6 @@ impl Interpreter {
                             let scalar = |v: f64| self.gf(v);
                             map.insert("log_lik".into(), scalar(r.log_likelihood));
                             map.insert("concordance".into(), scalar(r.concordance));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::ConditionalResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
                             map.insert(
                                 "n".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),

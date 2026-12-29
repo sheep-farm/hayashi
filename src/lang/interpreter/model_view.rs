@@ -262,8 +262,6 @@ impl std::fmt::Debug for ModelView {
 impl Value {
     pub fn to_model_view(&self) -> Option<ModelView> {
         match self {
-            #[cfg(feature = "greeners-ols")]
-            Value::GmmResult(r) => Some(model_view_from_gmm(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => Some(model_view_from_garch(r)),
             #[cfg(feature = "greeners-timeseries")]
@@ -278,8 +276,6 @@ impl Value {
             Value::RdResult(r) => Some(model_view_from_rd(r)),
             #[cfg(feature = "greeners-ols")]
             Value::RecursiveLSResult(r) => Some(model_view_from_recursive_ls(r)),
-            #[cfg(feature = "greeners-glm")]
-            Value::ConditionalResult(r) => Some(model_view_from_conditional(r)),
             #[cfg(feature = "greeners-glm")]
             Value::GamResult(r) => Some(model_view_from_gam(r)),
             #[cfg(feature = "greeners-timeseries")]
@@ -383,39 +379,7 @@ impl ModelView {
     }
 }
 
-// ── Arc<GreenersResult> converters ───────────────────────────────────────────#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
-fn model_view_from_gmm(r: &Arc<greeners::gmm::GmmResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("j_stat".into(), Value::Float(r.j_stat));
-    fit.insert("j_p_value".into(), Value::Float(r.j_p_value));
-    fit.insert("df_overid".into(), Value::Int(r.df_overid as i64));
-
-    ModelView {
-        type_name: "GmmResult".into(),
-        summary: format!(
-            "GMM(k={}, n={}), J={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.j_stat
-        ),
-        variable_names: (0..r.params.len()).map(|i| format!("x{i}")).collect(),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-timeseries")]
+// ── Arc<GreenersResult> converters ───────────────────────────────────────────#[cfg(feature = "greeners-glm")]#[cfg(feature = "greeners-timeseries")]
 #[cfg(feature = "greeners-timeseries")]
 fn model_view_from_garch(r: &Arc<greeners::garch::GarchResult>) -> ModelView {
     let mut fit = HashMap::new();
@@ -646,40 +610,6 @@ fn model_view_from_recursive_ls(r: &Arc<greeners::rolling::RecursiveLSResult>) -
         conf_upper: None,
         fit,
         residuals: Some(r.residuals.clone()),
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-fn model_view_from_conditional(r: &Arc<greeners::conditional::ConditionalResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_groups".into(), Value::Int(r.n_groups as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("iterations".into(), Value::Int(r.iterations as i64));
-
-    ModelView {
-        type_name: "ConditionalResult".into(),
-        summary: format!(
-            "{}(k={}, n={}, groups={})",
-            r.model_name,
-            r.params.len(),
-            r.n_obs,
-            r.n_groups
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
         fitted_values: None,
         x: None,
         extras: HashMap::new(),

@@ -185,6 +185,22 @@ impl Plugin for GreenersPlugin {
                 name: "pthresh",
                 function: "pthresh",
             },
+            PluginBuiltin {
+                name: "clogit",
+                function: "clogit",
+            },
+            PluginBuiltin {
+                name: "cpoisson",
+                function: "cpoisson",
+            },
+            PluginBuiltin {
+                name: "cmnlogit",
+                function: "cmnlogit",
+            },
+            PluginBuiltin {
+                name: "gmm",
+                function: "gmm",
+            },
         ]
     }
 
@@ -234,6 +250,10 @@ impl Plugin for GreenersPlugin {
             "pcse" => handle_pcse(args, options),
             "xtgls" => handle_xtgls(args, options),
             "pthresh" => handle_pthresh(args, options),
+            "clogit" => handle_conditional("clogit", args, options),
+            "cpoisson" => handle_conditional("cpoisson", args, options),
+            "cmnlogit" => handle_conditional("cmnlogit", args, options),
+            "gmm" => handle_gmm(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -2491,6 +2511,240 @@ fn handle_pthresh(
         .extras
         .insert("regime2".into(), PluginValue::Table(r2_table));
     let _ = terms;
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_conditional(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["group", "alts", "terms", "intercept"])?;
+    let intercept = parse_bool_option(options, "intercept", false)?;
+    let group_col = option_string(options, "group")?
+        .ok_or_else(|| PluginError::new(format!("{kind}: group option is required")))?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: y column must be a string")))?;
+    let mut design_opts = BTreeMap::new();
+    design_opts.insert("intercept".into(), PluginValue::Bool(intercept));
+    if let Some(terms) = options.get("terms") {
+        design_opts.insert("terms".into(), terms.clone());
+    }
+    let (y, x, terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        &design_opts,
+        intercept,
+        "_cons",
+        kind,
+    )?;
+    let group_values = column_f64(table, &group_col)?;
+    if group_values.len() != y.len() {
+        return Err(PluginError::new(format!(
+            "{kind}: group column length does not match data"
+        )));
+    }
+    let mut gmap = std::collections::HashMap::new();
+    let mut next = 0usize;
+    let groups: Vec<usize> = group_values
+        .iter()
+        .map(|&value| {
+            let key = value as i64;
+            *gmap.entry(key).or_insert_with(|| {
+                let id = next;
+                next += 1;
+                id
+            })
+        })
+        .collect();
+    let result = match kind {
+        "clogit" => {
+            greeners::ConditionalLogit::fit_with_names(&y, &x, &groups, Some(terms.clone()))
+        }
+        "cpoisson" => {
+            greeners::ConditionalPoisson::fit_with_names(&y, &x, &groups, Some(terms.clone()))
+        }
+        _ => {
+            let n_alts = match options.get("alts") {
+                Some(PluginValue::Int(value)) if *value > 0 => *value as usize,
+                Some(PluginValue::Float(value)) if *value > 0.0 => *value as usize,
+                _ => {
+                    return Err(PluginError::new(
+                        "cmnlogit: alts option is required and must be positive",
+                    ))
+                }
+            };
+            greeners::ConditionalMNLogit::fit_with_names(
+                &y,
+                &x,
+                &groups,
+                n_alts,
+                Some(terms.clone()),
+            )
+        }
+    }
+    .map_err(|error| PluginError::new(format!("{kind} failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "{}(k={}, n={}, groups={})",
+        result.model_name,
+        result.params.len(),
+        result.n_obs,
+        result.n_groups
+    );
+    let names = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| terms.clone());
+    let design_names = design_names_for(&names, x.ncols());
+    let mut model = PluginModel::new("ConditionalResult", summary)
+        .with_coefficients(
+            names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    for (key, value) in [
+        ("log_lik", result.log_likelihood),
+        ("log_likelihood", result.log_likelihood),
+        ("aic", result.aic),
+        ("bic", result.bic),
+        ("n", result.n_obs as f64),
+        ("n_obs", result.n_obs as f64),
+        ("n_groups", result.n_groups as f64),
+        ("iterations", result.iterations as f64),
+        ("converged", if result.converged { 1.0 } else { 0.0 }),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "model_name".into(),
+        PluginValue::Text(result.model_name.clone()),
+    );
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
+    model.extras.insert(
+        "inference".into(),
+        PluginValue::Text(format!("{:?}", result.inference_type)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_gmm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "intercept_out",
+            "intercept_z",
+            "terms_out",
+            "intercept_only_out",
+        ],
+    )?;
+    let intercept_out = parse_bool_option(options, "intercept_out", true)?;
+    let intercept_z = parse_bool_option(options, "intercept_z", true)?;
+    let table = match arg(args, 0, "outcome data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "gmm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("gmm: y column must be a string"))?;
+    let instr_table = match arg(args, 3, "instrument data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "gmm: instrument data must be a DataFrame/table",
+            ))
+        }
+    };
+    let mut out_opts = BTreeMap::new();
+    out_opts.insert("intercept".into(), PluginValue::Bool(intercept_out));
+    if let Some(value) = options.get("intercept_only_out") {
+        out_opts.insert("intercept_only".into(), value.clone());
+    }
+    if let Some(value) = options.get("terms_out") {
+        out_opts.insert("terms".into(), value.clone());
+    }
+    let (y, x, terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        &out_opts,
+        intercept_out,
+        "_cons",
+        "gmm",
+    )?;
+    let z_names = string_list(args.get(4))?.unwrap_or_default();
+    let n = y.len();
+    let n_cols = z_names.len() + usize::from(intercept_z);
+    let mut z = Array2::<f64>::zeros((n, n_cols));
+    let mut col_idx = 0usize;
+    if intercept_z {
+        for i in 0..n {
+            z[[i, 0]] = 1.0;
+        }
+        col_idx = 1;
+    }
+    for (j, name) in z_names.iter().enumerate() {
+        let values = column_f64(instr_table, name)?;
+        if values.len() != n {
+            return Err(PluginError::new(format!(
+                "gmm: instrument '{name}' length mismatch"
+            )));
+        }
+        z.column_mut(col_idx + j).assign(&Array1::from(values));
+    }
+    let result = greeners::GMM::fit(&y, &x, &z)
+        .map_err(|error| PluginError::new(format!("gmm failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "GMM(k={}, n={}), J={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.j_stat
+    );
+    let design_names = design_names_for(&terms, x.ncols());
+    let mut model = PluginModel::new("GmmResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x, &design_names)?);
+    for (key, value) in [
+        ("j_stat", result.j_stat),
+        ("j_p_value", result.j_p_value),
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("df_model", result.df_model as f64),
+        ("df_overid", result.df_overid as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
     Ok(PluginValue::Model(model))
 }
 

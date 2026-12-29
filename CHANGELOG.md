@@ -186,6 +186,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   design matrices and fit/diagnostic metadata travel through generic models,
   DAP/prediction use generic views, and `esttab` keeps the panel labels while
   panel threshold stays print-only.
+- **Conditional-choice and GMM plugins:** `clogit`, `cpoisson`, `cmnlogit`
+  and `gmm` now run through `GreenersPlugin`. Removed
+  `Value::ConditionalResult` and `Value::GmmResult`; coefficient names, design
+  matrices and J-test/overidentification/group metadata travel through generic
+  models, DAP/esttab labels preserve the estimator names, and conditional
+  models keep their explicit no-prediction guard.
 
 ### Changed
 

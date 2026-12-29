@@ -63,21 +63,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             .enumerate()
             .map(|(i, item): (usize, &Value)| (format!("[{i}]"), item.clone()))
             .collect(),
-        #[cfg(feature = "greeners-glm")]
-        #[cfg(feature = "greeners-ols")]
-        Value::GmmResult(r) => regression_children(RegressionCtx {
-            names: (0..r.params.len()).map(|i| format!("x{i}")).collect(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: gmm_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-panel")]
         #[cfg(feature = "greeners-panel")]
         #[cfg(feature = "greeners-panel")]
@@ -127,8 +112,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::MiceResult(r) => mice_children(r),
         #[cfg(feature = "greeners-glm")]
         Value::GamResult(r) => gam_children(r),
-        #[cfg(feature = "greeners-glm")]
-        Value::ConditionalResult(r) => conditional_children(r),
         #[cfg(feature = "greeners-ols")]
         Value::RollingResult(r) => rolling_children(r),
         #[cfg(feature = "greeners-ols")]
@@ -215,16 +198,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::List(lst) => (format!("List({} items)", lst.len()), "List"),
         Value::Dict(d) => (format!("Dict({} entries)", d.len()), "Dict"),
         Value::Series(s) => (format!("Series({}: {} values)", s.name, s.len()), "Series"),
-        #[cfg(feature = "greeners-ols")]
-        Value::GmmResult(r) => (
-            format!(
-                "GMM(k={}, n={}), J={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.j_stat
-            ),
-            "GmmResult",
-        ),
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => (
             format!(
@@ -400,11 +373,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.n_obs, r.n_linear, r.n_smooth, r.gcv_score
             ),
             "GamResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::ConditionalResult(r) => (
-            format!("{}(n={}, groups={})", r.model_name, r.n_obs, r.n_groups),
-            "ConditionalResult",
         ),
         #[cfg(feature = "greeners-ols")]
         Value::RollingResult(r) => (
