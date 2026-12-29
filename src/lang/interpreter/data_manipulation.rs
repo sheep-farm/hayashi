@@ -2,13 +2,13 @@ use super::eval_expr::ColResult;
 use super::helpers::*;
 use super::*;
 use crate::lang::dap::model_expansion;
-use greeners::dataframe::DataFrameBuilder;
+use hay_data::DataFrameBuilder;
 use std::sync::Arc;
 
 mod aggregation;
 
 fn df_col_f64(df: &DataFrame, col: &str) -> Vec<f64> {
-    use greeners::Column;
+    use hay_data::Column;
     match df.get_column(col) {
         Ok(Column::Float(a)) => a.to_vec(),
         Ok(Column::Int(a)) => a.iter().map(|&x| x as f64).collect(),
@@ -17,7 +17,7 @@ fn df_col_f64(df: &DataFrame, col: &str) -> Vec<f64> {
 }
 
 fn df_col_string(df: &DataFrame, col: &str) -> Vec<String> {
-    use greeners::Column;
+    use hay_data::Column;
     match df.get_column(col) {
         Ok(Column::String(a)) => a.to_vec(),
         Ok(Column::DateTime(a)) => a
@@ -80,7 +80,7 @@ impl Interpreter {
     // ── t-test helpers ────────────────────────────────────────────────────────
 
     fn ttest_get_col_vals(&self, df: &DataFrame, col: &str) -> Result<Vec<f64>> {
-        use greeners::Column;
+        use hay_data::Column;
         match df.get_column(col) {
             Ok(Column::Float(a)) => {
                 if a.iter().any(|v| !v.is_finite()) {
@@ -503,7 +503,7 @@ impl Interpreter {
         // string no DataFrame resultante; se não, converter para f64.
         let i_is_string = matches!(
             df.get_column(&i_col),
-            Ok(greeners::Column::String(_) | greeners::Column::Categorical(_))
+            Ok(hay_data::Column::String(_) | hay_data::Column::Categorical(_))
         );
 
         let mut unique_j: Vec<String> = j_strs.clone();
@@ -648,7 +648,7 @@ impl Interpreter {
 
         let mut builder = DataFrame::builder();
         for col in &all_names {
-            use greeners::Column;
+            use hay_data::Column;
             let in1 = names1.contains(col);
             let in2 = names2.contains(col);
             let is_num = if in1 {
@@ -756,7 +756,7 @@ impl Interpreter {
 
         let mut builder = DataFrame::builder();
         for col in &all_names {
-            use greeners::Column;
+            use hay_data::Column;
             // Determine column type from first df that has it.
             let is_num = dfs.iter().any(|df| {
                 matches!(
@@ -894,7 +894,7 @@ impl Interpreter {
 
         // columns from df1
         for col in &names1 {
-            use greeners::Column;
+            use hay_data::Column;
             if matches!(
                 df1.get_column(col),
                 Ok(Column::Float(_)) | Ok(Column::Int(_))
@@ -921,7 +921,7 @@ impl Interpreter {
 
         // extra columns from df2
         for (src_col, out_col) in &extra {
-            use greeners::Column;
+            use hay_data::Column;
             if matches!(
                 df2.get_column(src_col),
                 Ok(Column::Float(_)) | Ok(Column::Int(_))
@@ -1030,12 +1030,12 @@ impl Interpreter {
 
     fn reshape_long(
         &self,
-        df: &greeners::DataFrame,
+        df: &hay_data::DataFrame,
         i_col: &str,
         j_col: &str,
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        use greeners::Column;
+        use hay_data::Column;
 
         let stubs: Vec<String> = match opt_map.get("stubs") {
             Some(Value::List(lst)) => lst
@@ -1176,12 +1176,12 @@ impl Interpreter {
 
     fn reshape_wide(
         &self,
-        df: &greeners::DataFrame,
+        df: &hay_data::DataFrame,
         i_col: &str,
         j_col: &str,
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        use greeners::Column;
+        use hay_data::Column;
 
         let values: Vec<String> = match opt_map.get("values") {
             Some(Value::List(lst)) => lst
@@ -1423,7 +1423,7 @@ impl Interpreter {
         let keys: Vec<SortKey> = sort_vars
             .iter()
             .map(|v| {
-                use greeners::Column;
+                use hay_data::Column;
                 match df.get_column(v) {
                     Ok(Column::Float(arr)) => Ok(SortKey::Num(arr.to_vec())),
                     Ok(Column::Int(arr)) => {
@@ -1478,7 +1478,7 @@ impl Interpreter {
         let all_names = df.column_names();
         let mut builder = DataFrame::builder();
         for col_name in &all_names {
-            use greeners::Column;
+            use hay_data::Column;
             match df.get_column(col_name) {
                 Ok(Column::Float(arr)) => {
                     builder = builder
@@ -1583,7 +1583,7 @@ impl Interpreter {
         let cols_data: Vec<(String, Vec<String>)> = col_names
             .iter()
             .map(|name| {
-                use greeners::Column;
+                use hay_data::Column;
                 let vals: Vec<String> = match df.get_column(name) {
                     Ok(Column::Float(arr)) => arr
                         .iter()
@@ -2052,7 +2052,7 @@ impl Interpreter {
         let check: Vec<String> = if args.len() > 1 {
             self.resolve_var_list(&args[1..], &df)?
         } else {
-            use greeners::Column;
+            use hay_data::Column;
             df.column_names()
                 .into_iter()
                 .filter(|n| matches!(df.get_column(n), Ok(Column::Float(_))))
@@ -2063,7 +2063,7 @@ impl Interpreter {
         let mut keep = vec![true; n];
 
         for col_name in &check {
-            use greeners::Column;
+            use hay_data::Column;
             if let Ok(Column::Float(arr)) = df.get_column(col_name) {
                 for (i, &v) in arr.iter().enumerate() {
                     if v.is_nan() {
@@ -2081,7 +2081,7 @@ impl Interpreter {
         let mut builder = DataFrame::builder();
 
         for col_name in &all_names {
-            use greeners::Column;
+            use hay_data::Column;
             match df.get_column(col_name) {
                 Ok(Column::Float(arr)) => {
                     let vals: Vec<f64> = arr
@@ -2188,7 +2188,7 @@ impl Interpreter {
         let all_names = df.column_names();
         let mut builder = DataFrame::builder();
         for col_name in &all_names {
-            use greeners::Column;
+            use hay_data::Column;
             match df.get_column(col_name) {
                 Ok(Column::Float(arr)) => {
                     let vals: Vec<f64> = arr
@@ -2364,7 +2364,7 @@ impl Interpreter {
         Arc::make_mut(&mut df)
             .insert_column(
                 col_name.clone(),
-                greeners::Column::String(ndarray::Array1::from(str_vals)),
+                hay_data::Column::String(ndarray::Array1::from(str_vals)),
             )
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         self.env.set(&df_name, Value::DataFrame(df))?;
@@ -2428,7 +2428,7 @@ impl Interpreter {
         let mut builder = DataFrame::builder();
         for col_name in &all_names {
             let out_name = if col_name == &old { &new } else { col_name };
-            use greeners::Column;
+            use hay_data::Column;
             match df.get_column(col_name) {
                 Ok(Column::Float(arr)) => {
                     builder = builder.add_column(out_name, arr.to_vec());
@@ -2625,14 +2625,14 @@ impl Interpreter {
                     let arr = ndarray::Array1::from(vals);
                     Arc::make_mut(&mut df_val)
                         .insert(o.name.clone(), arr)
-                        .map_err(|e: greeners::GreenersError| self.rt_err(e.to_string()))?;
+                        .map_err(|e: hay_data::DataError| self.rt_err(e.to_string()))?;
                 }
                 ColResult::String(strs) => {
-                    use greeners::Column;
+                    use hay_data::Column;
                     let col = Column::String(ndarray::Array1::from(strs));
                     Arc::make_mut(&mut df_val)
                         .insert_column(o.name.clone(), col)
-                        .map_err(|e: greeners::GreenersError| self.rt_err(e.to_string()))?;
+                        .map_err(|e: hay_data::DataError| self.rt_err(e.to_string()))?;
                 }
             }
             generated.push(o.name.clone());

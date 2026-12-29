@@ -137,16 +137,16 @@ pub fn mixed_children(r: &greeners::mixed::MixedResult) -> Vec<(String, Value)> 
     );
     vars.push(("fixed_effects".into(), fixed));
 
-    let mut re_cols: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut re_cols: IndexMap<String, hay_data::Column> = IndexMap::new();
     for (group, vals) in r.random_effects.iter() {
         re_cols.insert(
             format!("group_{group}"),
-            greeners::Column::Float(Array1::from(vals.iter().copied().collect::<Vec<_>>())),
+            hay_data::Column::Float(Array1::from(vals.iter().copied().collect::<Vec<_>>())),
         );
     }
     let re_df = Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(re_cols)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(re_cols)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ));
     vars.push(("random_effects".into(), re_df));
 

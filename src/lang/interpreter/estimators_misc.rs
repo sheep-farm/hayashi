@@ -1652,10 +1652,10 @@ impl Interpreter {
         let cycle_series = model_expansion::array1_to_series("cycle", &cycle);
         Arc::make_mut(&mut df)
             .insert(trend_name.clone(), trend)
-            .map_err(|e: greeners::GreenersError| HayashiError::Runtime(e.to_string()))?;
+            .map_err(|e: hay_data::DataError| HayashiError::Runtime(e.to_string()))?;
         Arc::make_mut(&mut df)
             .insert(cycle_name.clone(), cycle)
-            .map_err(|e: greeners::GreenersError| HayashiError::Runtime(e.to_string()))?;
+            .map_err(|e: hay_data::DataError| HayashiError::Runtime(e.to_string()))?;
         let mut display = String::new();
         display.push_str(&format!(
             "hpfilter: λ={lambda}  →  {trend_name} and {cycle_name} added to {df_name}\n"
@@ -1738,7 +1738,7 @@ impl Interpreter {
         let cycle_series = model_expansion::array1_to_series("cycle", &cycle);
         Arc::make_mut(&mut df)
             .insert(cycle_name.clone(), cycle)
-            .map_err(|e: greeners::GreenersError| HayashiError::Runtime(e.to_string()))?;
+            .map_err(|e: hay_data::DataError| HayashiError::Runtime(e.to_string()))?;
         let mut display = String::new();
         display.push_str(&format!(
             "bkfilter: periods [{low},{high}] k={k}  →  {cycle_name} added to {df_name}\n"
@@ -1816,7 +1816,7 @@ impl Interpreter {
         let cycle_series = model_expansion::array1_to_series("cycle", &cycle);
         Arc::make_mut(&mut df)
             .insert(cycle_name.clone(), cycle)
-            .map_err(|e: greeners::GreenersError| HayashiError::Runtime(e.to_string()))?;
+            .map_err(|e: hay_data::DataError| HayashiError::Runtime(e.to_string()))?;
         let mut display = String::new();
         display.push_str(&format!(
             "cffilter: periods [{low},{high}] drift={drift}  →  {cycle_name} added to {df_name}\n"

@@ -1,8 +1,8 @@
 use crate::lang::error::{HayashiError, Result};
 use crate::lang::predicate::{RowAccess, RowPredicate};
-use greeners::ColumnType;
-use greeners::DataFrame;
-use greeners::TypeInferenceConfig;
+use hay_data::ColumnType;
+use hay_data::DataFrame;
+use hay_data::TypeInferenceConfig;
 
 /// Linha de um CSV/TSV para avaliação do `where`.
 struct DsvRow<'a> {
@@ -185,16 +185,16 @@ pub fn load_dsv(
         // Check for explicit type override
         if let Some(override_type) = config.column_types.get(name) {
             // Use Greeners' type override logic
-            let col = greeners::DataFrame::create_column_with_type(vals, override_type, &config);
+            let col = hay_data::DataFrame::create_column_with_type(vals, override_type, &config);
             builder = match col.as_ref() {
-                greeners::Column::Int(arr) => builder.add_int(name, arr.to_vec()),
-                greeners::Column::Float(arr) => builder.add_column(name, arr.to_vec()),
-                greeners::Column::Bool(arr) => builder.add_bool(name, arr.to_vec()),
-                greeners::Column::String(arr) => builder.add_string(name, arr.to_vec()),
-                greeners::Column::Categorical(cat) => {
+                hay_data::Column::Int(arr) => builder.add_int(name, arr.to_vec()),
+                hay_data::Column::Float(arr) => builder.add_column(name, arr.to_vec()),
+                hay_data::Column::Bool(arr) => builder.add_bool(name, arr.to_vec()),
+                hay_data::Column::String(arr) => builder.add_string(name, arr.to_vec()),
+                hay_data::Column::Categorical(cat) => {
                     builder.add_categorical(name, cat.to_strings())
                 }
-                greeners::Column::DateTime(arr) => builder.add_datetime(name, arr.to_vec()),
+                hay_data::Column::DateTime(arr) => builder.add_datetime(name, arr.to_vec()),
             };
         } else {
             // Use config-based inference
@@ -288,7 +288,7 @@ pub fn write_dsv_with_append(
 }
 
 pub(crate) fn col_value_at(df: &DataFrame, col: &str, row: usize) -> String {
-    use greeners::Column;
+    use hay_data::Column;
     match df.get_column(col) {
         Ok(Column::Float(arr)) => {
             let v = arr[row];

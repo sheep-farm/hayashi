@@ -136,14 +136,14 @@ impl Interpreter {
                         let arr = ndarray::Array1::from(vals);
                         Arc::make_mut(&mut df_val)
                             .insert(col_name.clone(), arr)
-                            .map_err(|e: greeners::GreenersError| self.rt_err(e.to_string()))?;
+                            .map_err(|e: hay_data::DataError| self.rt_err(e.to_string()))?;
                     }
                     ColResult::String(strs) => {
-                        use greeners::Column;
+                        use hay_data::Column;
                         let col = Column::String(ndarray::Array1::from(strs));
                         Arc::make_mut(&mut df_val)
                             .insert_column(col_name.clone(), col)
-                            .map_err(|e: greeners::GreenersError| self.rt_err(e.to_string()))?;
+                            .map_err(|e: hay_data::DataError| self.rt_err(e.to_string()))?;
                     }
                 }
                 emitln!(self, "({} obs)  {df}.{col_name} generated", df_val.n_rows());
@@ -397,7 +397,7 @@ impl Interpreter {
                 ndarray::Array1::from(rows.iter().map(|r| r[j]).collect::<Vec<_>>());
             col_map.insert(name.clone(), col);
         }
-        let df = greeners::DataFrame::new(col_map).map_err(|e| self.rt_err(e.to_string()))?;
+        let df = hay_data::DataFrame::new(col_map).map_err(|e| self.rt_err(e.to_string()))?;
         emitln!(
             self,
             "input → {alias} ({n} obs, {} vars: {})",
@@ -1272,7 +1272,7 @@ impl Interpreter {
         let arr = ndarray::Array1::from(vals);
         Arc::make_mut(&mut df_val)
             .insert(varname.to_string(), arr)
-            .map_err(|e: greeners::GreenersError| self.rt_err(e.to_string()))?;
+            .map_err(|e: hay_data::DataError| self.rt_err(e.to_string()))?;
         println!(
             "({} obs)  {df}.{varname} ({kind_str}) predicted",
             df_val.n_rows()
@@ -1298,7 +1298,7 @@ impl Interpreter {
 
         let final_vals: Vec<f64> = if let Some(cond_expr) = cond {
             let mask = self.eval_col_expr(cond_expr, &df_val)?;
-            use greeners::Column;
+            use hay_data::Column;
             let old_vals: Vec<f64> = match df_val.get_column(varname) {
                 Ok(Column::Float(arr)) => arr.to_vec(),
                 Ok(Column::Int(arr)) => arr.iter().map(|&v| v as f64).collect(),
@@ -1320,7 +1320,7 @@ impl Interpreter {
         let arr = ndarray::Array1::from(final_vals);
         Arc::make_mut(&mut df_val)
             .insert(varname.to_string(), arr)
-            .map_err(|e: greeners::GreenersError| self.rt_err(e.to_string()))?;
+            .map_err(|e: hay_data::DataError| self.rt_err(e.to_string()))?;
         self.env.set(df, Value::DataFrame(df_val))?;
         Ok(())
     }

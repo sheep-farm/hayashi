@@ -70,7 +70,7 @@ impl Interpreter {
         let agg_vars: Vec<String> = if args.len() > 2 {
             self.resolve_var_list(&args[2..], &df)?
         } else {
-            use greeners::Column;
+            use hay_data::Column;
             df.column_names()
                 .into_iter()
                 .filter(|n| {
@@ -84,7 +84,7 @@ impl Interpreter {
         let col_data: Vec<Vec<f64>> = agg_vars
             .iter()
             .map(|col| {
-                use greeners::Column;
+                use hay_data::Column;
                 match df.get_column(col) {
                     Ok(Column::Float(a)) => Ok(a.to_vec()),
                     Ok(Column::Int(a)) => Ok(a.iter().map(|&x| x as f64).collect()),
@@ -144,7 +144,7 @@ impl Interpreter {
         let mut builder = DataFrame::builder();
 
         // by column (numeric or string)
-        use greeners::Column;
+        use hay_data::Column;
         if matches!(
             df.get_column(&by_col),
             Ok(Column::Float(_)) | Ok(Column::Int(_))
@@ -219,7 +219,7 @@ impl Interpreter {
         let agg_vars: Vec<String> = if args.len() > 3 {
             self.resolve_var_list(&args[3..], &df)?
         } else {
-            use greeners::Column;
+            use hay_data::Column;
             df.column_names()
                 .into_iter()
                 .filter(|n| {
@@ -232,7 +232,7 @@ impl Interpreter {
         let col_data: Vec<Vec<f64>> = agg_vars
             .iter()
             .map(|col| {
-                use greeners::Column;
+                use hay_data::Column;
                 match df.get_column(col) {
                     Ok(Column::Float(a)) => Ok(a.to_vec()),
                     Ok(Column::Int(a)) => Ok(a.iter().map(|&x| x as f64).collect()),
@@ -285,7 +285,7 @@ impl Interpreter {
         };
 
         let mut builder = DataFrame::builder();
-        use greeners::Column;
+        use hay_data::Column;
         if matches!(
             df.get_column(&by_col),
             Ok(Column::Float(_)) | Ok(Column::Int(_))

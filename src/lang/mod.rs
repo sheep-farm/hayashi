@@ -5,6 +5,7 @@ pub mod ast;
 pub mod commands;
 pub mod dap;
 pub mod error;
+pub mod greeners_bridge;
 pub mod help;
 pub mod host_api;
 pub mod interpreter;

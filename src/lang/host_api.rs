@@ -11,7 +11,7 @@
 use crate::lang::interpreter::model_view::ModelView;
 use crate::lang::interpreter::value::{Series, Value};
 use crate::lang::Interpreter;
-use greeners::{Column, DataFrame};
+use hay_data::{Column, DataFrame};
 use indexmap::IndexMap;
 use ndarray::Array1;
 use serde_json::{json, Value as Json};
@@ -549,6 +549,9 @@ mod tests {
     #[test]
     fn ols_model_is_exported_typed() {
         let mut session = Session::new();
+        session
+            .register_plugin("greeners", Box::new(hay_greeners::GreenersPlugin::new()))
+            .expect("register greeners plugin");
         let json = serde_json::json!({
             "kind": "dataframe",
             "n": 5,

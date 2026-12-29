@@ -19,16 +19,16 @@ use greeners::specification_tests::SpecificationTests;
 #[cfg(feature = "greeners-diagnostics")]
 use greeners::BinaryDiagnostics;
 use greeners::CovarianceType;
-use greeners::DataFrame;
 #[cfg(feature = "greeners-panel")]
 use greeners::FixedEffects;
-use greeners::Formula as GFormula;
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-panel")]
 #[cfg(feature = "greeners-ols")]
 use greeners::IV;
 use greeners::OLS;
+use hay_data::DataFrame;
+use hay_data::Formula as GFormula;
 use ndarray::{Array1, Array2, Axis};
 use serde_json::{json, Value as JsonValue};
 use statrs::distribution::{ContinuousCDF, Normal};
@@ -872,7 +872,7 @@ impl Interpreter {
     pub(super) fn resolve_var_list(
         &mut self,
         args: &[Expr],
-        df: &greeners::DataFrame,
+        df: &hay_data::DataFrame,
     ) -> Result<Vec<String>> {
         let col_names = df.column_names();
         let mut names = Vec::new();
@@ -961,8 +961,8 @@ impl Interpreter {
         Ok(ret)
     }
 
-    fn dict_to_dataframe(&self, map: &HashMap<String, Value>) -> Result<greeners::DataFrame> {
-        let mut columns: indexmap::IndexMap<String, greeners::Column> = indexmap::IndexMap::new();
+    fn dict_to_dataframe(&self, map: &HashMap<String, Value>) -> Result<hay_data::DataFrame> {
+        let mut columns: indexmap::IndexMap<String, hay_data::Column> = indexmap::IndexMap::new();
         let mut expected_len: Option<usize> = None;
 
         for (col_name, val) in map {
@@ -990,7 +990,7 @@ impl Interpreter {
             }
 
             let col = if len == 0 {
-                greeners::Column::Float(ndarray::Array1::from(vec![]))
+                hay_data::Column::Float(ndarray::Array1::from(vec![]))
             } else {
                 self.values_to_column(col_name, &list, len)?
             };
@@ -1002,7 +1002,7 @@ impl Interpreter {
             return Err(self.rt_err("cannot create empty dataframe (no columns)"));
         }
 
-        greeners::DataFrame::from_columns(columns)
+        hay_data::DataFrame::from_columns(columns)
             .map_err(|e| self.rt_err(format!("failed to create dataframe: {e}")))
     }
 
@@ -1011,7 +1011,7 @@ impl Interpreter {
         col_name: &str,
         values: &[Value],
         len: usize,
-    ) -> Result<greeners::Column> {
+    ) -> Result<hay_data::Column> {
         let first = &values[0];
         let col = match first {
             Value::Float(_) => {
@@ -1028,7 +1028,7 @@ impl Interpreter {
                         }
                     }
                 }
-                greeners::Column::Float(ndarray::Array1::from(data))
+                hay_data::Column::Float(ndarray::Array1::from(data))
             }
             Value::Int(_) => {
                 let mut data = Vec::with_capacity(len);
@@ -1044,7 +1044,7 @@ impl Interpreter {
                         }
                     }
                 }
-                greeners::Column::Int(ndarray::Array1::from(data))
+                hay_data::Column::Int(ndarray::Array1::from(data))
             }
             Value::Bool(_) => {
                 let mut data = Vec::with_capacity(len);
@@ -1059,7 +1059,7 @@ impl Interpreter {
                         }
                     }
                 }
-                greeners::Column::Bool(ndarray::Array1::from(data))
+                hay_data::Column::Bool(ndarray::Array1::from(data))
             }
             Value::Str(_) => {
                 let mut data = Vec::with_capacity(len);
@@ -1074,7 +1074,7 @@ impl Interpreter {
                         }
                     }
                 }
-                greeners::Column::from_strings(data)
+                hay_data::Column::from_strings(data)
             }
             other => {
                 return Err(self.type_err(format!(
@@ -1447,7 +1447,7 @@ impl Interpreter {
         args: &[Expr],
         opts: &[Opt],
         opt_map: &HashMap<String, Value>,
-    ) -> Result<(Formula, Arc<greeners::DataFrame>, Arc<greeners::DataFrame>)> {
+    ) -> Result<(Formula, Arc<hay_data::DataFrame>, Arc<hay_data::DataFrame>)> {
         if args.is_empty() {
             return Err(HayashiError::Runtime(
                 "midas: missing formula argument".into(),
@@ -1508,8 +1508,8 @@ impl Interpreter {
     pub(super) fn prepare_formula(
         &mut self,
         formula: &Formula,
-        df: &Arc<greeners::DataFrame>,
-    ) -> Result<(Arc<greeners::DataFrame>, GFormula, Vec<String>)> {
+        df: &Arc<hay_data::DataFrame>,
+    ) -> Result<(Arc<hay_data::DataFrame>, GFormula, Vec<String>)> {
         if !formula.intercept {
             return Err(HayashiError::Runtime(
                 "no-intercept formulas are not supported by this estimator".into(),
@@ -1523,8 +1523,8 @@ impl Interpreter {
     pub(super) fn prepare_formula_allow_no_intercept(
         &mut self,
         formula: &Formula,
-        df: &Arc<greeners::DataFrame>,
-    ) -> Result<(Arc<greeners::DataFrame>, GFormula, Vec<String>)> {
+        df: &Arc<hay_data::DataFrame>,
+    ) -> Result<(Arc<hay_data::DataFrame>, GFormula, Vec<String>)> {
         self.materialize_formula(formula, df)
     }
 
@@ -1541,9 +1541,9 @@ impl Interpreter {
     pub(super) fn materialize_formula(
         &mut self,
         formula: &Formula,
-        df: &Arc<greeners::DataFrame>,
-    ) -> Result<(Arc<greeners::DataFrame>, GFormula, Vec<String>)> {
-        let mut augmented: greeners::DataFrame = df.as_ref().clone();
+        df: &Arc<hay_data::DataFrame>,
+    ) -> Result<(Arc<hay_data::DataFrame>, GFormula, Vec<String>)> {
+        let mut augmented: hay_data::DataFrame = df.as_ref().clone();
         let mut col_names: Vec<String> = Vec::new();
         let mut display_names: Vec<String> = Vec::new();
         let mut counter: usize = 0;
@@ -1568,8 +1568,8 @@ impl Interpreter {
     fn materialize_term(
         &mut self,
         term: &RhsTerm,
-        original_df: &Arc<greeners::DataFrame>,
-        augmented: &mut greeners::DataFrame,
+        original_df: &Arc<hay_data::DataFrame>,
+        augmented: &mut hay_data::DataFrame,
         counter: &mut usize,
     ) -> Result<(String, String)> {
         match term {
@@ -1586,8 +1586,8 @@ impl Interpreter {
     fn materialize_expr_term(
         &mut self,
         e: &Expr,
-        original_df: &Arc<greeners::DataFrame>,
-        augmented: &mut greeners::DataFrame,
+        original_df: &Arc<hay_data::DataFrame>,
+        augmented: &mut hay_data::DataFrame,
         counter: &mut usize,
     ) -> Result<(String, String)> {
         // Variável simples que já existe no df — sem cópia
@@ -1609,8 +1609,8 @@ impl Interpreter {
     fn materialize_categorical_term(
         &mut self,
         e: &Expr,
-        original_df: &Arc<greeners::DataFrame>,
-        augmented: &mut greeners::DataFrame,
+        original_df: &Arc<hay_data::DataFrame>,
+        augmented: &mut hay_data::DataFrame,
         counter: &mut usize,
     ) -> Result<(String, String)> {
         // C(Var(v)) simples — delega para o Greeners (ele já expande dummies)
@@ -1636,8 +1636,8 @@ impl Interpreter {
         &mut self,
         lhs: &RhsTerm,
         rhs: &RhsTerm,
-        original_df: &Arc<greeners::DataFrame>,
-        augmented: &mut greeners::DataFrame,
+        original_df: &Arc<hay_data::DataFrame>,
+        augmented: &mut hay_data::DataFrame,
         counter: &mut usize,
     ) -> Result<(String, String)> {
         let (lcol, ldisp) = self.materialize_term(lhs, original_df, augmented, counter)?;

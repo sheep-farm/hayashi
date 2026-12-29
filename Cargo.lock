@@ -1819,6 +1819,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hay-data"
+version = "0.3.0-dev"
+dependencies = [
+ "chrono",
+ "csv",
+ "indexmap",
+ "ndarray",
+ "rand 0.8.7",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "hay-frenchrs"
 version = "0.3.0-dev"
 dependencies = [
@@ -1860,6 +1873,7 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "greeners 2.0.2-dev",
+ "hay-data",
  "hay-frenchrs",
  "hay-greeners",
  "hay-plugin-api",

@@ -7,14 +7,14 @@ pub fn mice_children(r: &greeners::imputation::MICEResult) -> Vec<(String, Value
     let mut vars = Vec::new();
     let mut imputations = Vec::new();
     for (i, ds) in r.datasets.iter().enumerate() {
-        let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+        let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
         for (name, arr) in ds {
             let col: Vec<f64> = arr.iter().copied().collect();
-            columns.insert(name.clone(), greeners::Column::Float(Array1::from(col)));
+            columns.insert(name.clone(), hay_data::Column::Float(Array1::from(col)));
         }
         let df = Value::DataFrame(Arc::new(
-            greeners::DataFrame::from_columns(columns)
-                .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+            hay_data::DataFrame::from_columns(columns)
+                .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
         ));
         imputations.push((format!("imputation_{i}"), df));
     }
@@ -195,23 +195,23 @@ pub fn bart_children(r: &greeners::bart::BartResult) -> Vec<(String, Value)> {
     let mut vars = Vec::new();
     vars.push(("fitted".into(), array1_to_series("fitted", &r.fitted)));
 
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     let names = r.variable_names.clone();
     let var_col: Vec<String> = (0..r.variable_inclusion.len())
         .map(|i| names.get(i).cloned().unwrap_or_else(|| format!("x{i}")))
         .collect();
     columns.insert(
         "variable".into(),
-        greeners::Column::String(ndarray::Array1::from(var_col)),
+        hay_data::Column::String(ndarray::Array1::from(var_col)),
     );
     let incl_col: Vec<f64> = r.variable_inclusion.iter().copied().collect();
     columns.insert(
         "inclusion".into(),
-        greeners::Column::Float(ndarray::Array1::from(incl_col)),
+        hay_data::Column::Float(ndarray::Array1::from(incl_col)),
     );
     let var_df = Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ));
     vars.push(("variable_inclusion".into(), var_df));
 
@@ -302,30 +302,30 @@ pub fn gmm_clustering_fit_dict(r: &greeners::gmm_clustering::GmmResult) -> Value
 pub fn hierarchical_children(
     r: &greeners::hierarchical::HierarchicalResult,
 ) -> Vec<(String, Value)> {
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     let cluster_a: Vec<i64> = r.merges.iter().map(|m| m.cluster_a as i64).collect();
     let cluster_b: Vec<i64> = r.merges.iter().map(|m| m.cluster_b as i64).collect();
     let distance: Vec<f64> = r.merges.iter().map(|m| m.distance).collect();
     let size: Vec<i64> = r.merges.iter().map(|m| m.size as i64).collect();
     columns.insert(
         "cluster_a".into(),
-        greeners::Column::Int(ndarray::Array1::from(cluster_a)),
+        hay_data::Column::Int(ndarray::Array1::from(cluster_a)),
     );
     columns.insert(
         "cluster_b".into(),
-        greeners::Column::Int(ndarray::Array1::from(cluster_b)),
+        hay_data::Column::Int(ndarray::Array1::from(cluster_b)),
     );
     columns.insert(
         "distance".into(),
-        greeners::Column::Float(ndarray::Array1::from(distance)),
+        hay_data::Column::Float(ndarray::Array1::from(distance)),
     );
     columns.insert(
         "size".into(),
-        greeners::Column::Int(ndarray::Array1::from(size)),
+        hay_data::Column::Int(ndarray::Array1::from(size)),
     );
     let merges_df = Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ));
 
     let mut vars = Vec::new();

@@ -1,5 +1,5 @@
 use crate::lang::error::{HayashiError, Result};
-use greeners::DataFrame;
+use hay_data::DataFrame;
 use odbc_api::{buffers::TextRowSet, ConnectionOptions, Cursor, Environment, ResultSetMetadata};
 
 pub fn load_odbc(conn_str: &str, query: &str) -> Result<(DataFrame, usize)> {

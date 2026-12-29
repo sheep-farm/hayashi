@@ -278,6 +278,16 @@ function while still owning language-level formula materialization. The host
 passes a neutral table plus column names; the plugin performs estimation.
 Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
+## Core data boundary
+
+Core runtime tables and formulas use the neutral `hay-data` crate
+(`hay_data::DataFrame`, `hay_data::Column`, `hay_data::Formula`) instead of
+Greeners types. Plugin adapters convert between `hay_data` tables and
+`PluginTable` directly. Remaining legacy estimators that still call Greeners
+in-process go through the temporary `src/lang/greeners_bridge.rs` adapter;
+`scripts/check_core_neutrality.sh` rejects new direct Greeners data/formula
+references in core code.
+
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,

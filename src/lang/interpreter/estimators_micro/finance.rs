@@ -69,7 +69,10 @@ impl Interpreter {
             return Ok(value);
         }
 
-        let result = greeners::fama_macbeth::FamaMacBeth::fit(&g_formula, &df, &time_col, nw_lags)
+        let g_formula = crate::lang::greeners_bridge::to_greeners_formula(&g_formula);
+        let gdf =
+            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
+        let result = greeners::fama_macbeth::FamaMacBeth::fit(&g_formula, &gdf, &time_col, nw_lags)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
 
         let summary = format!(

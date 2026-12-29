@@ -130,18 +130,18 @@ fn value_as_f64_list(value: &Value) -> Option<Vec<f64>> {
     }
 }
 
-fn column_string_values(column: &greeners::Column) -> Option<Vec<String>> {
+fn column_string_values(column: &hay_data::Column) -> Option<Vec<String>> {
     match column {
-        greeners::Column::String(values) => Some(values.iter().cloned().collect()),
-        greeners::Column::Categorical(categorical) => Some(categorical.to_strings()),
+        hay_data::Column::String(values) => Some(values.iter().cloned().collect()),
+        hay_data::Column::Categorical(categorical) => Some(categorical.to_strings()),
         _ => None,
     }
 }
 
-fn column_f64_values(column: &greeners::Column) -> Option<Vec<f64>> {
+fn column_f64_values(column: &hay_data::Column) -> Option<Vec<f64>> {
     match column {
-        greeners::Column::Float(values) => Some(values.iter().copied().collect()),
-        greeners::Column::Int(values) => Some(values.iter().map(|&v| v as f64).collect()),
+        hay_data::Column::Float(values) => Some(values.iter().copied().collect()),
+        hay_data::Column::Int(values) => Some(values.iter().map(|&v| v as f64).collect()),
         _ => None,
     }
 }

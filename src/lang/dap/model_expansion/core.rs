@@ -756,12 +756,12 @@ pub fn coef_dataframe(
     conf_upper: Option<&Array1<f64>>,
 ) -> Value {
     let n = params.len();
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
 
     let name_col: Vec<String> = (0..n)
         .map(|i| names.get(i).cloned().unwrap_or_else(|| format!("x{i}")))
         .collect();
-    columns.insert("variable".into(), greeners::Column::from_strings(name_col));
+    columns.insert("variable".into(), hay_data::Column::from_strings(name_col));
     columns.insert("coef".into(), f64_array_column(params));
     columns.insert("std_err".into(), f64_array_column(std_errors));
     columns.insert("t".into(), f64_array_column(test_values));
@@ -774,8 +774,8 @@ pub fn coef_dataframe(
     }
 
     Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ))
 }
 
@@ -790,22 +790,22 @@ pub fn series_from_vec(name: &str, v: &[f64]) -> Value {
 }
 
 pub fn array2_to_dataframe(_name: &str, arr: &Array2<f64>) -> Value {
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     for j in 0..arr.ncols() {
         let col: Vec<f64> = arr.column(j).iter().copied().collect();
         columns.insert(
             format!("col{j}"),
-            greeners::Column::Float(Array1::from(col)),
+            hay_data::Column::Float(Array1::from(col)),
         );
     }
     Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ))
 }
 
-pub fn f64_array_column(arr: &Array1<f64>) -> greeners::Column {
-    greeners::Column::Float(Array1::from(arr.iter().copied().collect::<Vec<_>>()))
+pub fn f64_array_column(arr: &Array1<f64>) -> hay_data::Column {
+    hay_data::Column::Float(Array1::from(arr.iter().copied().collect::<Vec<_>>()))
 }
 
 pub fn fit_dict(entries: &[(&str, Value)]) -> Value {
@@ -817,18 +817,18 @@ pub fn fit_dict(entries: &[(&str, Value)]) -> Value {
 }
 
 pub fn array2_to_dataframe_named(arr: &Array2<f64>, col_names: &[String]) -> Value {
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     for j in 0..arr.ncols() {
         let name = col_names
             .get(j)
             .cloned()
             .unwrap_or_else(|| format!("col{j}"));
         let col: Vec<f64> = arr.column(j).iter().copied().collect();
-        columns.insert(name, greeners::Column::Float(Array1::from(col)));
+        columns.insert(name, hay_data::Column::Float(Array1::from(col)));
     }
     Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ))
 }
 
@@ -909,18 +909,18 @@ pub fn array3_to_list_of_dataframes(arr: &Array3<f64>, col_names: &[String]) -> 
     let cols = arr.shape()[2];
     let mut list = Vec::with_capacity(n);
     for i in 0..n {
-        let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+        let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
         for j in 0..cols {
             let name = col_names
                 .get(j)
                 .cloned()
                 .unwrap_or_else(|| format!("col{j}"));
             let data: Vec<f64> = (0..rows).map(|r| arr[[i, r, j]]).collect();
-            columns.insert(name, greeners::Column::Float(Array1::from(data)));
+            columns.insert(name, hay_data::Column::Float(Array1::from(data)));
         }
         let df = Value::DataFrame(Arc::new(
-            greeners::DataFrame::from_columns(columns)
-                .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+            hay_data::DataFrame::from_columns(columns)
+                .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
         ));
         list.push(df);
     }
@@ -975,44 +975,44 @@ pub fn int_series(name: &str, values: &[usize]) -> Value {
 /// DataFrame with `variable` and `importance` columns from a variable-name list
 /// and an importance vector.
 pub fn feature_importance_df(names: &[String], importance: &Array1<f64>) -> Value {
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     let var_col: Vec<String> = (0..importance.len())
         .map(|i| names.get(i).cloned().unwrap_or_else(|| format!("x{i}")))
         .collect();
     columns.insert(
         "variable".into(),
-        greeners::Column::String(ndarray::Array1::from(var_col)),
+        hay_data::Column::String(ndarray::Array1::from(var_col)),
     );
     let imp_col: Vec<f64> = importance.iter().copied().collect();
     columns.insert(
         "importance".into(),
-        greeners::Column::Float(ndarray::Array1::from(imp_col)),
+        hay_data::Column::Float(ndarray::Array1::from(imp_col)),
     );
     Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ))
 }
 
 /// DataFrame with `variable` and `coefficient` columns for named coefficient
 /// vectors (e.g. OLS, conformal base predictor, DR-learner CATE).
 pub fn coefficients_df(names: &[String], params: &Array1<f64>) -> Value {
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     let var_col: Vec<String> = (0..params.len())
         .map(|i| names.get(i).cloned().unwrap_or_else(|| format!("x{i}")))
         .collect();
     columns.insert(
         "variable".into(),
-        greeners::Column::String(ndarray::Array1::from(var_col)),
+        hay_data::Column::String(ndarray::Array1::from(var_col)),
     );
     let coef_col: Vec<f64> = params.iter().copied().collect();
     columns.insert(
         "coefficient".into(),
-        greeners::Column::Float(ndarray::Array1::from(coef_col)),
+        hay_data::Column::Float(ndarray::Array1::from(coef_col)),
     );
     Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ))
 }
 
@@ -1027,19 +1027,19 @@ pub fn posterior_coef_df(
     p_positive: &Array1<f64>,
 ) -> Value {
     let n = mean.len();
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     let name_col: Vec<String> = (0..n)
         .map(|i| names.get(i).cloned().unwrap_or_else(|| format!("x{i}")))
         .collect();
-    columns.insert("variable".into(), greeners::Column::from_strings(name_col));
+    columns.insert("variable".into(), hay_data::Column::from_strings(name_col));
     columns.insert("mean".into(), f64_array_column(mean));
     columns.insert("sd".into(), f64_array_column(sd));
     columns.insert("ci_low".into(), f64_array_column(ci_low));
     columns.insert("ci_high".into(), f64_array_column(ci_high));
     columns.insert("p_positive".into(), f64_array_column(p_positive));
     Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ))
 }
 
@@ -1072,14 +1072,14 @@ pub fn capitalize(s: &str) -> String {
     }
 }
 
-pub fn column_to_value(name: &str, column: &greeners::Column) -> Value {
+pub fn column_to_value(name: &str, column: &hay_data::Column) -> Value {
     use chrono::Timelike;
     let values: Vec<Value> = match column {
-        greeners::Column::Float(arr) => arr.iter().map(|&v| Value::Float(v)).collect(),
-        greeners::Column::Int(arr) => arr.iter().map(|&v| Value::Int(v)).collect(),
-        greeners::Column::Bool(arr) => arr.iter().map(|&v| Value::Bool(v)).collect(),
-        greeners::Column::String(arr) => arr.iter().cloned().map(Value::Str).collect(),
-        greeners::Column::DateTime(arr) => arr
+        hay_data::Column::Float(arr) => arr.iter().map(|&v| Value::Float(v)).collect(),
+        hay_data::Column::Int(arr) => arr.iter().map(|&v| Value::Int(v)).collect(),
+        hay_data::Column::Bool(arr) => arr.iter().map(|&v| Value::Bool(v)).collect(),
+        hay_data::Column::String(arr) => arr.iter().cloned().map(Value::Str).collect(),
+        hay_data::Column::DateTime(arr) => arr
             .iter()
             .map(|dt| {
                 Value::Str(format!(
@@ -1091,7 +1091,7 @@ pub fn column_to_value(name: &str, column: &greeners::Column) -> Value {
                 ))
             })
             .collect(),
-        greeners::Column::Categorical(cat) => (0..cat.len())
+        hay_data::Column::Categorical(cat) => (0..cat.len())
             .map(|i| {
                 cat.get_string(i)
                     .map(|s| Value::Str(s.to_string()))

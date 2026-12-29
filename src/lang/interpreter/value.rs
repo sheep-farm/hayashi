@@ -212,7 +212,7 @@ pub enum Value {
     Int(i64),
     Bool(bool),
     Str(String),
-    DataFrame(Arc<greeners::DataFrame>),
+    DataFrame(Arc<hay_data::DataFrame>),
 
     #[cfg(feature = "greeners-panel")]
     BetweenResult(Arc<greeners::panel::BetweenResult>),

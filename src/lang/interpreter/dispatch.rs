@@ -276,13 +276,13 @@ impl Interpreter {
     pub(super) fn col_as_i64(
         df: &DataFrame,
         col: &str,
-    ) -> std::result::Result<Vec<i64>, greeners::GreenersError> {
+    ) -> std::result::Result<Vec<i64>, hay_data::DataError> {
         if let Ok(ids) = df.get_int(col) {
             Ok(ids.to_vec())
         } else if let Ok(floats) = df.get(col) {
             Ok(floats.iter().map(|&v| v as i64).collect())
         } else {
-            Err(greeners::GreenersError::VariableNotFound(col.to_string()))
+            Err(hay_data::DataError::VariableNotFound(col.to_string()))
         }
     }
 

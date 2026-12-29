@@ -42,7 +42,7 @@ pub trait Model: std::fmt::Display + Any + Send + Sync {
     /// `kind` is one of the supported predict keys (e.g. "xb", "fitted",
     /// "residuals"). `newdata` is `None` for in-sample; some adapters may
     /// support out-of-sample prediction when a DataFrame is supplied.
-    fn predict(&self, kind: &str, _newdata: Option<&greeners::DataFrame>) -> Result<Vec<f64>> {
+    fn predict(&self, kind: &str, _newdata: Option<&hay_data::DataFrame>) -> Result<Vec<f64>> {
         Err(HayashiError::Runtime(format!(
             "predict: kind '{kind}' not supported for {}",
             self.type_name()
@@ -143,7 +143,7 @@ impl Model for GenericModel {
         self.view.fitted_values.clone()
     }
 
-    fn predict(&self, kind: &str, _newdata: Option<&greeners::DataFrame>) -> Result<Vec<f64>> {
+    fn predict(&self, kind: &str, _newdata: Option<&hay_data::DataFrame>) -> Result<Vec<f64>> {
         match kind {
             "count" | "mu"
                 if matches!(

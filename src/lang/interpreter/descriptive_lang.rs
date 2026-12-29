@@ -950,7 +950,7 @@ impl Interpreter {
 
         let mut rows: Vec<CodebookEntry> = Vec::new();
         for name in &requested {
-            use greeners::Column;
+            use hay_data::Column;
             let col = df
                 .get_column(name)
                 .map_err(|e| HayashiError::Runtime(e.to_string()))?;
@@ -1498,7 +1498,7 @@ impl Interpreter {
         let names: Vec<String> = if args.len() > 1 {
             self.resolve_var_list(&args[1..], &df)?
         } else {
-            use greeners::Column;
+            use hay_data::Column;
             let mut ns: Vec<String> = df
                 .column_names()
                 .into_iter()
@@ -1673,11 +1673,11 @@ impl Interpreter {
     fn summarize_variable(
         &self,
         name: &str,
-        df: &greeners::DataFrame,
+        df: &hay_data::DataFrame,
         detail: bool,
         quiet: bool,
     ) -> Result<Option<HashMap<String, Value>>> {
-        use greeners::Column;
+        use hay_data::Column;
         let col = df
             .get_column(name)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;

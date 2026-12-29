@@ -1,7 +1,7 @@
 use crate::lang::error::{HayashiError, Result};
 use crate::lang::predicate::{RowAccess, RowPredicate};
 use calamine::{open_workbook_auto, Data, Reader};
-use greeners::DataFrame;
+use hay_data::DataFrame;
 
 pub fn load_excel(
     path: &str,

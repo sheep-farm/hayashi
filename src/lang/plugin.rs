@@ -4,7 +4,7 @@ use arrow::array::{
     make_array, Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray,
 };
 use arrow::ffi::{FFI_ArrowArray, FFI_ArrowSchema};
-use greeners::Column;
+use hay_data::Column;
 use ndarray::Array1;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -90,7 +90,7 @@ pub fn column_to_arrow(col: &Column) -> ArrayRef {
 }
 
 /// Converte um DataFrame do Greeners em um StructArray do Arrow (retornado como ArrayRef).
-pub fn dataframe_to_arrow(df: &greeners::DataFrame) -> ArrayRef {
+pub fn dataframe_to_arrow(df: &hay_data::DataFrame) -> ArrayRef {
     use arrow::array::StructArray;
     use arrow::datatypes::{Field, Fields};
 
@@ -110,7 +110,7 @@ pub fn dataframe_to_arrow(df: &greeners::DataFrame) -> ArrayRef {
 }
 
 /// Converte um StructArray do Arrow em um DataFrame do Greeners.
-pub fn arrow_to_dataframe(array: &ArrayRef) -> Result<greeners::DataFrame, String> {
+pub fn arrow_to_dataframe(array: &ArrayRef) -> Result<hay_data::DataFrame, String> {
     use arrow::array::StructArray;
     use arrow::datatypes::DataType;
 
@@ -121,7 +121,7 @@ pub fn arrow_to_dataframe(array: &ArrayRef) -> Result<greeners::DataFrame, Strin
                 .downcast_ref::<StructArray>()
                 .ok_or_else(|| "failed to downcast StructArray".to_string())?;
 
-            let mut columns: indexmap::IndexMap<String, greeners::Column> =
+            let mut columns: indexmap::IndexMap<String, hay_data::Column> =
                 indexmap::IndexMap::new();
             for (i, field) in fields.iter().enumerate() {
                 let col_name = field.name().clone();
@@ -130,7 +130,7 @@ pub fn arrow_to_dataframe(array: &ArrayRef) -> Result<greeners::DataFrame, Strin
                 columns.insert(col_name, col);
             }
 
-            greeners::DataFrame::from_columns(columns)
+            hay_data::DataFrame::from_columns(columns)
                 .map_err(|e| format!("failed to build DataFrame: {e}"))
         }
         other => Err(format!("expected DataType::Struct, got {:?}", other)),
@@ -343,22 +343,22 @@ pub fn value_to_json(
             for col in df.column_names() {
                 if let Ok(c) = df.get_column(&col) {
                     match c {
-                        greeners::Column::Float(arr) => {
+                        hay_data::Column::Float(arr) => {
                             let vals: Vec<serde_json::Value> =
                                 arr.iter().map(|&x| serde_json::json!(x)).collect();
                             map.insert(col.to_string(), serde_json::Value::Array(vals));
                         }
-                        greeners::Column::Int(arr) => {
+                        hay_data::Column::Int(arr) => {
                             let vals: Vec<serde_json::Value> =
                                 arr.iter().map(|&x| serde_json::json!(x)).collect();
                             map.insert(col.to_string(), serde_json::Value::Array(vals));
                         }
-                        greeners::Column::Bool(arr) => {
+                        hay_data::Column::Bool(arr) => {
                             let vals: Vec<serde_json::Value> =
                                 arr.iter().map(|&x| serde_json::json!(x)).collect();
                             map.insert(col.to_string(), serde_json::Value::Array(vals));
                         }
-                        greeners::Column::String(arr) => {
+                        hay_data::Column::String(arr) => {
                             let vals: Vec<serde_json::Value> =
                                 arr.iter().map(|s| serde_json::json!(s)).collect();
                             map.insert(col.to_string(), serde_json::Value::Array(vals));

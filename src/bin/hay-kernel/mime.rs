@@ -1,5 +1,5 @@
-use greeners::Column;
-use greeners::DataFrame;
+use hay_data::Column;
+use hay_data::DataFrame;
 use hayashi_lang::lang::interpreter::value::Value;
 use jupyter_protocol::{Media, MediaType};
 

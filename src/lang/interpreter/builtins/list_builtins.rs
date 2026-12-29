@@ -136,10 +136,10 @@ impl Interpreter {
                         Ok(Value::DataFrame(Arc::new(df)))
                     }
                     Value::Int(n) if n >= 0 => Ok(Value::DataFrame(Arc::new(
-                        greeners::DataFrame::empty(n as usize),
+                        hay_data::DataFrame::empty(n as usize),
                     ))),
                     Value::Float(n) if n >= 0.0 && n.fract() == 0.0 => Ok(Value::DataFrame(
-                        Arc::new(greeners::DataFrame::empty(n as usize)),
+                        Arc::new(hay_data::DataFrame::empty(n as usize)),
                     )),
                     _ => Err(HayashiError::Type(
                         "dataframe() requires a dict or a non-negative integer row count".into(),

@@ -289,45 +289,45 @@ impl Interpreter {
         let mut coef_columns = IndexMap::new();
         coef_columns.insert(
             "variable".into(),
-            greeners::Column::String(ndarray::Array1::from(variable_col)),
+            hay_data::Column::String(ndarray::Array1::from(variable_col)),
         );
         coef_columns.insert(
             "beta".into(),
-            greeners::Column::Float(ndarray::Array1::from(beta_col)),
+            hay_data::Column::Float(ndarray::Array1::from(beta_col)),
         );
         coef_columns.insert(
             "orig_se".into(),
-            greeners::Column::Float(ndarray::Array1::from(orig_se_col)),
+            hay_data::Column::Float(ndarray::Array1::from(orig_se_col)),
         );
         coef_columns.insert(
             "boot_se".into(),
-            greeners::Column::Float(ndarray::Array1::from(boot_se_col)),
+            hay_data::Column::Float(ndarray::Array1::from(boot_se_col)),
         );
         coef_columns.insert(
             "ci_low".into(),
-            greeners::Column::Float(ndarray::Array1::from(ci_low_col)),
+            hay_data::Column::Float(ndarray::Array1::from(ci_low_col)),
         );
         coef_columns.insert(
             "ci_high".into(),
-            greeners::Column::Float(ndarray::Array1::from(ci_high_col)),
+            hay_data::Column::Float(ndarray::Array1::from(ci_high_col)),
         );
         let coef_table = Value::DataFrame(Arc::new(
-            greeners::DataFrame::from_columns(coef_columns)
-                .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+            hay_data::DataFrame::from_columns(coef_columns)
+                .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
         ));
 
-        let mut rep_columns: IndexMap<String, greeners::Column> = IndexMap::new();
+        let mut rep_columns: IndexMap<String, hay_data::Column> = IndexMap::new();
         for j in 0..k {
             let col_name = var_names.get(j).cloned().unwrap_or_else(|| format!("x{j}"));
             let col: Vec<f64> = (0..n_boot).map(|i| boot_coefs[[i, j]]).collect();
             rep_columns.insert(
                 col_name,
-                greeners::Column::Float(ndarray::Array1::from(col)),
+                hay_data::Column::Float(ndarray::Array1::from(col)),
             );
         }
         let replicates = Value::DataFrame(Arc::new(
-            greeners::DataFrame::from_columns(rep_columns)
-                .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+            hay_data::DataFrame::from_columns(rep_columns)
+                .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
         ));
 
         let summary = format!("Bootstrap SE for {estimator_name} (n_ok={n_ok}/{n_boot})");
@@ -407,35 +407,35 @@ impl Interpreter {
             let mut coef_columns = IndexMap::new();
             coef_columns.insert(
                 "variable".into(),
-                greeners::Column::String(ndarray::Array1::from(variable_col)),
+                hay_data::Column::String(ndarray::Array1::from(variable_col)),
             );
             coef_columns.insert(
                 "beta".into(),
-                greeners::Column::Float(ndarray::Array1::from(beta_col)),
+                hay_data::Column::Float(ndarray::Array1::from(beta_col)),
             );
             coef_columns.insert(
                 "orig_se".into(),
-                greeners::Column::Float(ndarray::Array1::from(orig_se_col)),
+                hay_data::Column::Float(ndarray::Array1::from(orig_se_col)),
             );
             coef_columns.insert(
                 "boot_se".into(),
-                greeners::Column::Float(ndarray::Array1::from(boot_se_col)),
+                hay_data::Column::Float(ndarray::Array1::from(boot_se_col)),
             );
             coef_columns.insert(
                 "ci_low".into(),
-                greeners::Column::Float(ndarray::Array1::from(ci_low_col)),
+                hay_data::Column::Float(ndarray::Array1::from(ci_low_col)),
             );
             coef_columns.insert(
                 "ci_high".into(),
-                greeners::Column::Float(ndarray::Array1::from(ci_high_col)),
+                hay_data::Column::Float(ndarray::Array1::from(ci_high_col)),
             );
             let coef_table = Value::DataFrame(Arc::new(
-                greeners::DataFrame::from_columns(coef_columns).unwrap_or_else(|_| {
-                    greeners::DataFrame::from_columns(IndexMap::new()).unwrap()
+                hay_data::DataFrame::from_columns(coef_columns).unwrap_or_else(|_| {
+                    hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()
                 }),
             ));
 
-            let mut rep_columns: IndexMap<String, greeners::Column> = IndexMap::new();
+            let mut rep_columns: IndexMap<String, hay_data::Column> = IndexMap::new();
             for j in 0..k {
                 let col_name = vnames_owned
                     .get(j)
@@ -444,12 +444,12 @@ impl Interpreter {
                 let col: Vec<f64> = (0..n_boot).map(|i| boot_coefs[[i, j]]).collect();
                 rep_columns.insert(
                     col_name,
-                    greeners::Column::Float(ndarray::Array1::from(col)),
+                    hay_data::Column::Float(ndarray::Array1::from(col)),
                 );
             }
             let replicates = Value::DataFrame(Arc::new(
-                greeners::DataFrame::from_columns(rep_columns).unwrap_or_else(|_| {
-                    greeners::DataFrame::from_columns(IndexMap::new()).unwrap()
+                hay_data::DataFrame::from_columns(rep_columns).unwrap_or_else(|_| {
+                    hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()
                 }),
             ));
 
@@ -852,7 +852,10 @@ impl Interpreter {
             .to_design_matrix(&g_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         // OLS pooled to obtain residuals
-        let ols_pooled = OLS::from_formula(&g_formula, &df, CovarianceType::NonRobust)
+        let g_formula = crate::lang::greeners_bridge::to_greeners_formula(&g_formula);
+        let gdf =
+            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
+        let ols_pooled = OLS::from_formula(&g_formula, &gdf, CovarianceType::NonRobust)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         let resids = &y_vec - &x_mat.dot(&ols_pooled.params);
         // Convert id to usize
@@ -1140,39 +1143,39 @@ impl Interpreter {
         let mut columns = IndexMap::new();
         columns.insert(
             "model".into(),
-            greeners::Column::String(ndarray::Array1::from(model_col)),
+            hay_data::Column::String(ndarray::Array1::from(model_col)),
         );
         columns.insert(
             "n".into(),
-            greeners::Column::Int(ndarray::Array1::from(n_col)),
+            hay_data::Column::Int(ndarray::Array1::from(n_col)),
         );
         columns.insert(
             "k".into(),
-            greeners::Column::Int(ndarray::Array1::from(k_col)),
+            hay_data::Column::Int(ndarray::Array1::from(k_col)),
         );
         columns.insert(
             "log_likelihood".into(),
-            greeners::Column::Float(ndarray::Array1::from(ll_col)),
+            hay_data::Column::Float(ndarray::Array1::from(ll_col)),
         );
         columns.insert(
             "aic".into(),
-            greeners::Column::Float(ndarray::Array1::from(aic_col)),
+            hay_data::Column::Float(ndarray::Array1::from(aic_col)),
         );
         columns.insert(
             "delta_aic".into(),
-            greeners::Column::Float(ndarray::Array1::from(delta_col)),
+            hay_data::Column::Float(ndarray::Array1::from(delta_col)),
         );
         columns.insert(
             "bic".into(),
-            greeners::Column::Float(ndarray::Array1::from(bic_col)),
+            hay_data::Column::Float(ndarray::Array1::from(bic_col)),
         );
         columns.insert(
             "akaike_weight".into(),
-            greeners::Column::Float(ndarray::Array1::from(weights)),
+            hay_data::Column::Float(ndarray::Array1::from(weights)),
         );
         let comparison = Value::DataFrame(Arc::new(
-            greeners::DataFrame::from_columns(columns)
-                .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+            hay_data::DataFrame::from_columns(columns)
+                .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
         ));
 
         let summary = format!(
@@ -1460,7 +1463,10 @@ Value::ArimaResult(r) => {
             }
         };
 
-        let result = greeners::BetweenEstimator::from_formula(&g_formula, &df, ids)
+        let g_formula = crate::lang::greeners_bridge::to_greeners_formula(&g_formula);
+        let gdf =
+            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
+        let result = greeners::BetweenEstimator::from_formula(&g_formula, &gdf, ids)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
 
         Ok(Value::BetweenResult(Arc::new(result)))
@@ -1499,7 +1505,10 @@ Value::ArimaResult(r) => {
             )));
         };
 
-        let fe = FixedEffects::from_formula(&g_formula_fe, &df, &entity_ids_fe)
+        let g_formula_fe = crate::lang::greeners_bridge::to_greeners_formula(&g_formula_fe);
+        let gdf =
+            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
+        let fe = FixedEffects::from_formula(&g_formula_fe, &gdf, &entity_ids_fe)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
 
         // Pooled OLS (com intercept)

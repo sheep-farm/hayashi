@@ -163,6 +163,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::RlmResult`, `Value::BetaResult` and `Value::GlsarResult`; model
   views, tidy/glance, DAP, esttab labels and prediction use generic models,
   with beta link metadata and GLSAR residuals carried through the model view.
+- **Neutral core data types:** added the `hay-data` crate with Hayashi-owned
+  `DataFrame`, `Column`, `Formula`, `DataFrameBuilder` and inference types.
+  `Value::DataFrame`, I/O, DAP helpers, host API, plugin adapters and formula
+  materialization no longer use `greeners::DataFrame`/`Formula`; a temporary
+  `greeners_bridge` converts only at the remaining legacy estimator boundaries.
+  Added `scripts/check_core_neutrality.sh` to keep new core code off Greeners
+  data types.
 
 ### Changed
 

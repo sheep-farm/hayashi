@@ -365,11 +365,13 @@ impl Interpreter {
             _ => return Err(HayashiError::Runtime("synth(): covs must be a list".into())),
         };
 
+        let gdf =
+            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
         let result = greeners::synth::SyntheticControl::fit(
             &outcome_col,
             &treated_unit,
             t0,
-            &df,
+            &gdf,
             &id_col,
             &time_col,
             cov_cols.as_deref(),
@@ -1620,9 +1622,11 @@ impl Interpreter {
             estimator = estimator.with_seed(*i as u64);
         }
 
+        let gdf =
+            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
         let result = estimator
             .fit(
-                &df,
+                &gdf,
                 outcome,
                 unit,
                 time,

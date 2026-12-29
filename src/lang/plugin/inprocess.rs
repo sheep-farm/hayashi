@@ -93,15 +93,15 @@ impl HayashiPlugin for InProcessPlugin {
     }
 }
 
-fn plugin_table_to_dataframe(table: &PluginTable) -> Result<greeners::DataFrame, String> {
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+fn plugin_table_to_dataframe(table: &PluginTable) -> Result<hay_data::DataFrame, String> {
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     for (name, array) in &table.columns {
         columns.insert(name.clone(), arrow_to_column(array)?);
     }
-    greeners::DataFrame::from_columns(columns).map_err(|error| error.to_string())
+    hay_data::DataFrame::from_columns(columns).map_err(|error| error.to_string())
 }
 
-fn dataframe_to_plugin_table(df: &greeners::DataFrame) -> Result<PluginTable, String> {
+fn dataframe_to_plugin_table(df: &hay_data::DataFrame) -> Result<PluginTable, String> {
     let mut columns = Vec::new();
     for name in df.column_names() {
         if let Ok(column) = df.get_column(&name) {

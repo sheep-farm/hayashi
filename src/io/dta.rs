@@ -3,7 +3,7 @@ use crate::lang::predicate::{RowAccess, RowPredicate};
 use dta::stata::dta::dta_reader::DtaReader;
 use dta::stata::dta::value::Value as DtaValue;
 use dta::stata::dta::variable_type::VariableType;
-use greeners::DataFrame;
+use hay_data::DataFrame;
 use std::collections::HashMap;
 
 /// Reads a .dta file and converts it to a Greeners DataFrame.

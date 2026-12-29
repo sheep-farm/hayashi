@@ -113,7 +113,7 @@ pub(in crate::lang::interpreter) fn filter_df_by_mask(
 
 /// Sorts a DataFrame by a single column (ascending).
 pub(in crate::lang::interpreter) fn sort_df_by(df: &DataFrame, col: &str) -> Result<DataFrame> {
-    use greeners::Column;
+    use hay_data::Column;
     let n = df.n_rows();
 
     let mut idx: Vec<usize> = (0..n).collect();

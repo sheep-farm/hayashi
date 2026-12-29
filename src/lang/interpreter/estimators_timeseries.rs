@@ -3072,7 +3072,7 @@ impl Interpreter {
 
     fn build_gam_smooth_basis(
         &self,
-        df: &greeners::DataFrame,
+        df: &hay_data::DataFrame,
         smooth_names: &[String],
         n: usize,
         spline_df: usize,

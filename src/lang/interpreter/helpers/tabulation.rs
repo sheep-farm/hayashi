@@ -1,13 +1,13 @@
 // ── Tabulação e tabelas de frequência ────────────────────────────────────────
 use super::super::*;
-use greeners::Column;
+use hay_data::Column;
 
 /// Extracts a column as Vec<String> (for tabulate, categories, etc.).
 pub(in crate::lang::interpreter) fn col_to_strings(
     df: &DataFrame,
     name: &str,
 ) -> Result<Vec<String>> {
-    use greeners::Column;
+    use hay_data::Column;
     match df.get_column(name) {
         Ok(Column::Int(arr)) => Ok(arr.iter().map(|x| x.to_string()).collect()),
         Ok(Column::Float(arr)) => Ok(arr

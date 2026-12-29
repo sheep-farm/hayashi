@@ -1384,8 +1384,8 @@ fn array1_to_series(name: &str, arr: &Array1<f64>) -> Value {
     Value::Series(Arc::new(Series::new(name, values)))
 }
 
-fn f64_array_column(arr: &Array1<f64>) -> greeners::Column {
-    greeners::Column::Float(Array1::from(arr.iter().copied().collect::<Vec<_>>()))
+fn f64_array_column(arr: &Array1<f64>) -> hay_data::Column {
+    hay_data::Column::Float(Array1::from(arr.iter().copied().collect::<Vec<_>>()))
 }
 
 pub fn coef_dataframe(
@@ -1398,12 +1398,12 @@ pub fn coef_dataframe(
     conf_upper: Option<&Array1<f64>>,
 ) -> Value {
     let n = params.len();
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
 
     let name_col: Vec<String> = (0..n)
         .map(|i| names.get(i).cloned().unwrap_or_else(|| format!("x{i}")))
         .collect();
-    columns.insert("variable".into(), greeners::Column::from_strings(name_col));
+    columns.insert("variable".into(), hay_data::Column::from_strings(name_col));
     columns.insert("coef".into(), f64_array_column(params));
     columns.insert("std_err".into(), f64_array_column(std_errors));
     columns.insert("t".into(), f64_array_column(test_values));
@@ -1416,8 +1416,8 @@ pub fn coef_dataframe(
     }
 
     Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ))
 }
 

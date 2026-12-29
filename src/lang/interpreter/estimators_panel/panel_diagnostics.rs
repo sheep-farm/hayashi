@@ -142,7 +142,10 @@ impl Interpreter {
         let (y_vec, x_mat) = df
             .to_design_matrix(&g_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let ols_pooled = OLS::from_formula(&g_formula, &df, CovarianceType::NonRobust)
+        let g_formula = crate::lang::greeners_bridge::to_greeners_formula(&g_formula);
+        let gdf =
+            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
+        let ols_pooled = OLS::from_formula(&g_formula, &gdf, CovarianceType::NonRobust)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         let resids = &y_vec - &x_mat.dot(&ols_pooled.params);
         let id_vals = get_col_f64(&df, &id_col)?;
@@ -290,19 +293,19 @@ impl Interpreter {
         let mut gamma_columns = IndexMap::new();
         gamma_columns.insert(
             "variable".into(),
-            greeners::Column::String(ndarray::Array1::from(variable_col)),
+            hay_data::Column::String(ndarray::Array1::from(variable_col)),
         );
         gamma_columns.insert(
             "gamma".into(),
-            greeners::Column::Float(ndarray::Array1::from(gamma_col)),
+            hay_data::Column::Float(ndarray::Array1::from(gamma_col)),
         );
         gamma_columns.insert(
             "gamma_se".into(),
-            greeners::Column::Float(ndarray::Array1::from(gamma_se_col)),
+            hay_data::Column::Float(ndarray::Array1::from(gamma_se_col)),
         );
         let gamma_df = Value::DataFrame(Arc::new(
-            greeners::DataFrame::from_columns(gamma_columns)
-                .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+            hay_data::DataFrame::from_columns(gamma_columns)
+                .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
         ));
 
         let summary = format!("Mundlak F={:.4}, p={:.4}, k={}", f_stat, p, k);

@@ -7,7 +7,7 @@ use arrow::temporal_conversions::{
     date32_to_datetime, date64_to_datetime, timestamp_ms_to_datetime, timestamp_ns_to_datetime,
     timestamp_s_to_datetime, timestamp_us_to_datetime,
 };
-use greeners::DataFrame;
+use hay_data::DataFrame;
 use parquet::arrow::arrow_reader::{ArrowPredicateFn, ParquetRecordBatchReaderBuilder, RowFilter};
 use parquet::arrow::{ArrowWriter, ProjectionMask};
 use parquet::basic::Compression;
@@ -235,27 +235,27 @@ pub fn write_parquet(df: &DataFrame, path: &str) -> Result<()> {
 
     for name in &col_names {
         match df.get_column(name) {
-            Ok(greeners::Column::Float(arr)) => {
+            Ok(hay_data::Column::Float(arr)) => {
                 fields.push(Field::new(name, ArrowType::Float64, true));
                 let values: Vec<f64> = arr.iter().copied().collect();
                 arrays.push(Arc::new(array::Float64Array::from(values)));
             }
-            Ok(greeners::Column::Int(arr)) => {
+            Ok(hay_data::Column::Int(arr)) => {
                 fields.push(Field::new(name, ArrowType::Int64, true));
                 let values: Vec<i64> = arr.iter().copied().collect();
                 arrays.push(Arc::new(array::Int64Array::from(values)));
             }
-            Ok(greeners::Column::Bool(arr)) => {
+            Ok(hay_data::Column::Bool(arr)) => {
                 fields.push(Field::new(name, ArrowType::Boolean, true));
                 let values: Vec<bool> = arr.iter().copied().collect();
                 arrays.push(Arc::new(array::BooleanArray::from(values)));
             }
-            Ok(greeners::Column::String(arr)) => {
+            Ok(hay_data::Column::String(arr)) => {
                 fields.push(Field::new(name, ArrowType::Utf8, true));
                 let values: Vec<&str> = arr.iter().map(|s| s.as_str()).collect();
                 arrays.push(Arc::new(array::StringArray::from(values)));
             }
-            Ok(greeners::Column::Categorical(cat)) => {
+            Ok(hay_data::Column::Categorical(cat)) => {
                 fields.push(Field::new(name, ArrowType::Utf8, true));
                 let values: Vec<String> = (0..n_rows)
                     .map(|i| cat.get_string(i).unwrap_or("").to_string())

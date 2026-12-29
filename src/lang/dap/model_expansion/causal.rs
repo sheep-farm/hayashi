@@ -102,10 +102,10 @@ pub fn psm_children(r: &greeners::psm::PsmResult) -> Vec<(String, Value)> {
         array1_to_series("propensity_scores", &r.propensity_scores),
     ));
 
-    let mut columns: IndexMap<String, greeners::Column> = IndexMap::new();
+    let mut columns: IndexMap<String, hay_data::Column> = IndexMap::new();
     columns.insert(
         "covariate".into(),
-        greeners::Column::from_strings(r.balance.iter().map(|b| b.covariate.clone()).collect()),
+        hay_data::Column::from_strings(r.balance.iter().map(|b| b.covariate.clone()).collect()),
     );
     columns.insert(
         "mean_treated".into(),
@@ -144,8 +144,8 @@ pub fn psm_children(r: &greeners::psm::PsmResult) -> Vec<(String, Value)> {
         )),
     );
     let balance_df = Value::DataFrame(Arc::new(
-        greeners::DataFrame::from_columns(columns)
-            .unwrap_or_else(|_| greeners::DataFrame::from_columns(IndexMap::new()).unwrap()),
+        hay_data::DataFrame::from_columns(columns)
+            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
     ));
     vars.push(("balance".into(), balance_df));
     vars

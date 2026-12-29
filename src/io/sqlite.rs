@@ -1,6 +1,6 @@
 use crate::lang::error::{HayashiError, Result};
 use crate::lang::predicate::RowPredicate;
-use greeners::DataFrame;
+use hay_data::DataFrame;
 use rusqlite::Connection;
 use std::collections::HashMap;
 
@@ -202,12 +202,12 @@ fn quote_sqlite_identifier(name: &str) -> Result<String> {
     Ok(format!("\"{}\"", name.replace('"', "\"\"")))
 }
 
-pub fn write_sqlite(df: &greeners::DataFrame, path: &str, table: &str) -> Result<()> {
+pub fn write_sqlite(df: &hay_data::DataFrame, path: &str, table: &str) -> Result<()> {
     write_sqlite_with_append(df, path, table, false)
 }
 
 pub fn write_sqlite_with_append(
-    df: &greeners::DataFrame,
+    df: &hay_data::DataFrame,
     path: &str,
     table: &str,
     append: bool,
@@ -222,9 +222,9 @@ pub fn write_sqlite_with_append(
         .iter()
         .map(|name| {
             let dtype = match df.get_column(name) {
-                Ok(greeners::Column::Float(_)) => "REAL",
-                Ok(greeners::Column::Int(_)) => "INTEGER",
-                Ok(greeners::Column::Bool(_)) => "INTEGER",
+                Ok(hay_data::Column::Float(_)) => "REAL",
+                Ok(hay_data::Column::Int(_)) => "INTEGER",
+                Ok(hay_data::Column::Bool(_)) => "INTEGER",
                 _ => "TEXT",
             };
             Ok(format!("{} {}", quote_sqlite_identifier(name)?, dtype))
@@ -305,7 +305,7 @@ mod tests {
     fn write_column_name_with_embedded_quote() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_string_lossy().to_string();
-        let df = greeners::DataFrame::builder()
+        let df = hay_data::DataFrame::builder()
             .add_column("quoted\"column", vec![1.0, 2.0])
             .build()
             .unwrap();
@@ -327,7 +327,7 @@ mod tests {
     fn write_table_name_with_embedded_quote() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_string_lossy().to_string();
-        let df = greeners::DataFrame::builder()
+        let df = hay_data::DataFrame::builder()
             .add_column("value", vec![1.0, 2.0])
             .build()
             .unwrap();
@@ -354,7 +354,7 @@ mod tests {
     fn write_rejects_nul_in_table_name() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_string_lossy().to_string();
-        let df = greeners::DataFrame::builder()
+        let df = hay_data::DataFrame::builder()
             .add_column("value", vec![1.0])
             .build()
             .unwrap();

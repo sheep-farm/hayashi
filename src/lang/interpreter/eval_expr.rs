@@ -362,7 +362,7 @@ impl Interpreter {
                 let col = df.get_column(key).map_err(|_| {
                     HayashiError::Runtime(format!("column '{key}' not found in DataFrame"))
                 })?;
-                use greeners::Column;
+                use hay_data::Column;
                 let vals: Vec<Value> = match col {
                     Column::Float(arr) => arr.iter().map(|&x| Value::Float(x)).collect(),
                     Column::Int(arr) => arr.iter().map(|&x| Value::Int(x)).collect(),
@@ -1331,7 +1331,7 @@ impl Interpreter {
             if let Some((col_name, target)) = str_pair {
                 let is_eq = matches!(op, BinOp::Eq);
                 if let Ok(col) = df.get_column(col_name) {
-                    use greeners::Column;
+                    use hay_data::Column;
                     let maybe: Option<Vec<f64>> = match col {
                         Column::String(arr) => Some(
                             arr.iter()
@@ -1453,7 +1453,7 @@ impl Interpreter {
         }
         match df.get_column(name) {
             Ok(col) => {
-                use greeners::Column;
+                use hay_data::Column;
                 match col {
                     Column::String(arr) => Ok(ColResult::String(arr.to_vec())),
                     Column::Categorical(cat) => {
@@ -1528,7 +1528,7 @@ impl Interpreter {
         n: usize,
         df: &DataFrame,
     ) -> Result<ColResult> {
-        use greeners::Column;
+        use hay_data::Column;
         let col = df
             .get_column(var)
             .map_err(|_| HayashiError::Runtime(format!("column '{var}' not found")))?;

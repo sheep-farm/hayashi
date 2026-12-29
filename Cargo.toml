@@ -42,6 +42,7 @@ required-features = ["native"]
 # Greeners must reach Hayashi through a deliberate bump, never `cargo update`.
 greeners = { version = "=2.0.2-dev", default-features = false }
 hay-plugin-api = { version = "0.3.0-dev", path = "crates/hay-plugin-api" }
+hay-data = { version = "0.3.0-dev", path = "crates/hay-data" }
 ndarray = "0.17"
 chrono = "0.4"
 statrs = "0.18"
