@@ -273,8 +273,6 @@ impl Value {
             Value::ThreeSLSResult(m) => Some(m.to_model_view()),
             #[cfg(feature = "greeners-ols")]
             Value::PenalizedResult(m) => Some(m.to_model_view()),
-            #[cfg(feature = "greeners-ols")]
-            Value::IvResult(r) => Some(model_view_from_iv(r)),
             #[cfg(feature = "greeners-panel")]
             Value::PanelResult(r) => Some(model_view_from_panel(r)),
             #[cfg(feature = "greeners-panel")]
@@ -435,37 +433,6 @@ impl ModelView {
 }
 
 // ── Arc<GreenersResult> converters ───────────────────────────────────────────
-#[cfg(feature = "greeners-ols")]
-#[cfg(feature = "greeners-ols")]
-fn model_view_from_iv(r: &Arc<greeners::iv::IvResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("df_resid".into(), Value::Int(r.df_resid as i64));
-    fit.insert("r_squared".into(), Value::Float(r.r_squared));
-    fit.insert("sigma".into(), Value::Float(r.sigma));
-
-    ModelView {
-        type_name: "IvResult".into(),
-        summary: format!(
-            "IV/2SLS(k={}, n={}), R2={:.4}",
-            r.params.len(),
-            r.n_obs,
-            r.r_squared
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.params.len()),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras: HashMap::new(),
-    }
-}
 #[cfg(feature = "greeners-panel")]
 #[cfg(feature = "greeners-panel")]
 fn model_view_from_panel(r: &Arc<greeners::panel::PanelResult>) -> ModelView {

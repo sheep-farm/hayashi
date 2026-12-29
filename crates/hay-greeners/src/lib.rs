@@ -5,7 +5,7 @@
 //! `greeners`; the host converts neutral values to Hayashi values.
 
 use arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
-use greeners::{CovarianceType, DataFrame, Formula, OLS};
+use greeners::{CovarianceType, DataFrame, Formula, IV, OLS};
 use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
 use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
@@ -49,6 +49,10 @@ impl Plugin for GreenersPlugin {
                 name: "fmb",
                 function: "fmb",
             },
+            PluginBuiltin {
+                name: "iv",
+                function: "iv",
+            },
         ]
     }
 
@@ -65,6 +69,7 @@ impl Plugin for GreenersPlugin {
         match func_name {
             "ols" => handle_ols(args, options),
             "fmb" | "fama_macbeth" => handle_fmb(args, options),
+            "iv" => handle_iv(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -675,6 +680,134 @@ fn plugin_table_to_dataframe(table: &PluginTable) -> Result<DataFrame, PluginErr
     }
     DataFrame::from_columns(columns)
         .map_err(|error| PluginError::new(format!("DataFrame error: {error}")))
+}
+
+fn handle_iv(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "cov",
+            "cov_type",
+            "intercept",
+            "instr_intercept",
+            "cluster",
+            "cluster2",
+            "nw",
+            "nw_lags",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let instr_intercept = parse_bool_option(options, "instr_intercept", true)?;
+    let cov_option = options.get("cov").or_else(|| options.get("cov_type"));
+    let cluster_option = option_string(options, "cluster")?;
+    let cluster2_option = option_string(options, "cluster2")?;
+    if cluster2_option.is_some() && cluster_option.is_none() {
+        return Err(PluginError::new("iv: cluster2 requires cluster"));
+    }
+    let nw_option = options.get("nw").or_else(|| options.get("nw_lags"));
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "iv: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("iv: y column must be a string"))?
+        .to_string();
+    if table.column(&y_name).is_none() {
+        return Err(PluginError::new(format!(
+            "iv: DataFrame has no column '{y_name}'"
+        )));
+    }
+    let x_names = string_list(args.get(2))?.unwrap_or_default();
+    for name in &x_names {
+        if table.column(name).is_none() {
+            return Err(PluginError::new(format!(
+                "iv: DataFrame has no column '{name}'"
+            )));
+        }
+    }
+    let instrument_names = string_list(args.get(3))?.unwrap_or_default();
+    for name in &instrument_names {
+        if table.column(name).is_none() {
+            return Err(PluginError::new(format!(
+                "iv: DataFrame has no instrument column '{name}'"
+            )));
+        }
+    }
+    let cov_type = if let Some(cluster) = cluster_option {
+        let ids = cluster_ids(table, &cluster)?;
+        if let Some(cluster2) = cluster2_option {
+            let ids2 = cluster_ids(table, &cluster2)?;
+            CovarianceType::ClusteredTwoWay(ids, ids2)
+        } else {
+            CovarianceType::Clustered(ids)
+        }
+    } else if let Some(nw_value) = nw_option {
+        CovarianceType::NeweyWest(parse_nw_lags(nw_value, table.num_rows())?)
+    } else {
+        parse_cov_type(cov_option.or(args.get(4)))?
+    };
+    let df = plugin_table_to_dataframe(table)?;
+    let endog_formula = Formula {
+        dependent: y_name,
+        independents: x_names,
+        intercept,
+    };
+    let instrument_formula = Formula {
+        dependent: String::new(),
+        independents: instrument_names,
+        intercept: instr_intercept,
+    };
+    let result = IV::from_formula(&endog_formula, &instrument_formula, &df, cov_type)
+        .map_err(|error| PluginError::new(format!("IV failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "IV/2SLS(k={}, n={}), R2={:.4}",
+        result.params.len(),
+        result.n_obs,
+        result.r_squared
+    );
+    let terms = result.variable_names.clone().unwrap_or_else(|| {
+        (0..result.params.len())
+            .map(|index| format!("x{index}"))
+            .collect()
+    });
+    let cov_label = cov_type_label(&result.cov_type);
+    let mut model = PluginModel::new("IvResult", summary)
+        .with_coefficients(
+            terms,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("r2".into(), result.r_squared);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("df_resid".into(), result.df_resid as f64);
+    model.fit.insert("sigma".into(), result.sigma);
+    model
+        .extras
+        .insert("cov_type".into(), PluginValue::Text(cov_label.into()));
+    model.extras.insert(
+        "inference_type".into(),
+        PluginValue::Text(format!("{:?}", result.inference_type)),
+    );
+    if let CovarianceType::NeweyWest(lags) = &result.cov_type {
+        model
+            .extras
+            .insert("nw_lags".into(), PluginValue::Int(*lags as i64));
+    }
+    Ok(PluginValue::Model(model))
 }
 
 fn handle_fmb(

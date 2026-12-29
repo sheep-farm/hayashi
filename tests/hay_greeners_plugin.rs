@@ -139,3 +139,26 @@ assert(mc["cov_type"] != "", "global clustered cov_type")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_iv_in_process_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [3.0, 5.0, 4.0, 7.0, 6.0, 9.0, 8.0, 11.0, 10.0, 13.0],
+  "x": [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0],
+  "z1": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+  "z2": [3.0, 1.0, 4.0, 2.0, 5.0, 3.0, 6.0, 4.0, 7.0, 5.0]
+})
+let m = iv(y ~ x, ~ z1 + z2, df)
+assert(abs(coef(m, "x") - 1.01) < 0.01, "global iv coefficient")
+assert(nrow(tidy(m)) == 2, "global iv tidy rows")
+assert(glance(m)["r2"][0] > 0.8, "global iv r2")
+let direct = greeners::iv(df, "y", ["x"], ["z1", "z2"], "HC1")
+assert(abs(coef(direct, "x") - coef(m, "x")) < 1e-8, "direct plugin iv matches global")
+assert(abs(coef(direct, "const") - coef(m, "const")) < 1e-8, "direct plugin iv intercept")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

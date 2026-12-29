@@ -124,6 +124,17 @@ Arguments are `(table, y_col, x_cols, time_col [, nw_lags])`; the result is a
 generic `FamaMacBethResult` model with periods/observations/Newey-West lag fit
 metadata.
 
+`greeners::iv` exposes 2SLS/IV (`IvResult`):
+
+```hayashi
+let m = greeners::iv(df, "y", ["x"], ["z1", "z2"], cov="HC1")
+coef(m, "x")
+```
+
+Arguments are `(table, y_col, x_cols, instrument_cols [, cov_type])`; named
+options accept `cov`/`cov_type`, `intercept`, `instr_intercept`, `cluster`,
+`cluster2` and `nw`/`nw_lags`.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -173,13 +184,13 @@ function while still owning language-level formula materialization. The host
 passes a neutral table plus column names; the plugin performs estimation.
 Conflicting bindings from two different namespaces are rejected at
 registration, and unregistering the plugin restores the legacy fallback.
-`GreenersPlugin` binds both `fmb` and `ols` in this way, so registering it
-makes `greeners::fmb(...)`, `fmb(...)`, `greeners::ols(...)` and `ols(...)`
-use the in-process plugin. Top-level `ols` returns the generic plugin model
-directly; there is no core OLS fallback, so embedding hosts that use
-`Session::new()`/`Interpreter::new()` must register `GreenersPlugin` to make
-`ols(...)` available. Post-estimation and diagnostics consume the model
-through `ModelView`/`OlsView`.
+`GreenersPlugin` binds `fmb`, `ols` and `iv` in this way, so registering it
+makes `greeners::fmb(...)`, `fmb(...)`, `greeners::ols(...)`, `ols(...)`,
+`greeners::iv(...)` and `iv(...)` use the in-process plugin. Top-level `ols`
+and `iv` return generic plugin models directly; there are no core fallbacks,
+so embedding hosts that use `Session::new()`/`Interpreter::new()` must
+register `GreenersPlugin` to make those builtins available. Post-estimation
+and diagnostics consume the models through `ModelView`/`OlsView`.
 
 `PluginModel.design_matrix` carries X in term order for diagnostics and
 post-estimation (and is exposed as `ModelView.x` on the host). `OlsView`

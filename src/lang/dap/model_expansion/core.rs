@@ -63,20 +63,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             .enumerate()
             .map(|(i, item): (usize, &Value)| (format!("[{i}]"), item.clone()))
             .collect(),
-        #[cfg(feature = "greeners-ols")]
-        Value::IvResult(r) => regression_children(RegressionCtx {
-            names: r.variable_names.clone().unwrap_or_default(),
-            params: &r.params,
-            std_errors: &r.std_errors,
-            test_values: &r.t_values,
-            p_values: &r.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: iv_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
         #[cfg(feature = "greeners-panel")]
         Value::PanelResult(r) => regression_children(RegressionCtx {
             names: r.variable_names.clone().unwrap_or_default(),
@@ -470,16 +456,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::List(lst) => (format!("List({} items)", lst.len()), "List"),
         Value::Dict(d) => (format!("Dict({} entries)", d.len()), "Dict"),
         Value::Series(s) => (format!("Series({}: {} values)", s.name, s.len()), "Series"),
-        #[cfg(feature = "greeners-ols")]
-        Value::IvResult(r) => (
-            format!(
-                "IV(k={}, n={}), R2={:.4}",
-                r.params.len(),
-                r.n_obs,
-                r.r_squared
-            ),
-            "IvResult",
-        ),
         #[cfg(feature = "greeners-panel")]
         Value::PanelResult(r) => (
             format!(

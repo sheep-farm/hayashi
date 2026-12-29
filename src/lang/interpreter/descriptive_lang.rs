@@ -1925,17 +1925,6 @@ impl Interpreter {
                         ));
                     }
                 }
-                #[cfg(feature = "greeners-ols")]
-                Value::IvResult(r) => {
-                    models.push(esttab_extract_std(
-                        "IV/2SLS",
-                        &r.variable_names,
-                        &r.params,
-                        &r.std_errors,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
-                }
                 #[cfg(feature = "greeners-glm")]
                 Value::PoissonResult(r) => {
                     models.push(esttab_extract_std(

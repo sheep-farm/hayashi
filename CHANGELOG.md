@@ -97,6 +97,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   exposes `clone_box`. `parallel for` clones cloneable plugins and copies the
   builtin routing table into worker interpreters, so plugin-backed builtins
   (`ols`, `fmb`) work inside parallel loops.
+- **IV/2SLS plugin and generic IV model:** `greeners::iv` and the global
+  `iv(...)` builtin now run through `GreenersPlugin` (named options
+  `cov`, `intercept`, `instr_intercept`, `cluster`, `cluster2`, `nw`), with no
+  core fallback. Removed the `Value::IvResult` variant; `diagnostics()` and
+  post-estimation consume `IvResult` through `ModelView`. Weak-IV, Sargan and
+  endogeneity formula-based tests continue to use Greeners directly.
 
 ### Changed
 

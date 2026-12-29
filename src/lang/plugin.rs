@@ -371,23 +371,6 @@ pub fn value_to_json(
         }
         // ── Model serialization: expose coefficients and fit stats as JSON dict ──
         Value::Model(m) => m.to_json(),
-        #[cfg(feature = "greeners-ols")]
-        Value::IvResult(r) => {
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("iv"));
-            map.insert(
-                "variable".into(),
-                serde_json::json!(r.variable_names.clone().unwrap_or_default()),
-            );
-            map.insert("coef".into(), serde_json::json!(r.params.to_vec()));
-            map.insert("std_err".into(), serde_json::json!(r.std_errors.to_vec()));
-            map.insert("t".into(), serde_json::json!(r.t_values.to_vec()));
-            map.insert("p_value".into(), serde_json::json!(r.p_values.to_vec()));
-            map.insert("r2".into(), serde_json::json!(r.r_squared));
-            map.insert("n".into(), serde_json::json!(r.n_obs));
-            map.insert("sigma".into(), serde_json::json!(r.sigma));
-            serde_json::Value::Object(map)
-        }
         #[cfg(feature = "greeners-glm")]
         #[cfg(feature = "greeners-panel")]
         Value::PanelResult(r) => {

@@ -102,7 +102,6 @@ impl Interpreter {
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
         let (df_endog, g_endog, _) = self.prepare_formula_allow_no_intercept(&endog_ast, &df)?;
-        let cov = resolve_cov_full(opt_map, &df_endog)?;
 
         // Instrumento pode ter LHS vazio (~ z1 + z2)
         let g_instr = if instr_ast.lhs.is_empty() {
@@ -118,10 +117,41 @@ impl Interpreter {
             g_i
         };
 
-        let result = IV::from_formula(&g_endog, &g_instr, &df_endog, cov)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::IvResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        for key in ["cov", "cluster", "cluster2", "nw"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        plugin_options.insert("intercept".into(), Value::Bool(g_endog.intercept));
+        plugin_options.insert("instr_intercept".into(), Value::Bool(g_instr.intercept));
+        let plugin_args = vec![
+            Value::DataFrame(df_endog),
+            Value::Str(g_endog.dependent.clone()),
+            Value::List(Arc::new(
+                g_endog
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+            Value::List(Arc::new(
+                g_instr
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("iv", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "iv: no plugin registered for builtin 'iv' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-ols")]

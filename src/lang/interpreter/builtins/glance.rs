@@ -44,16 +44,6 @@ impl Interpreter {
                     map = mv.to_glance_map();
                 } else {
                     match val {
-                        #[cfg(feature = "greeners-ols")]
-                        Value::IvResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert("sigma".into(), scalar(r.sigma));
-                        }
                         #[cfg(feature = "greeners-panel")]
                         Value::PanelResult(r) => {
                             let scalar = |v: f64| self.gf(v);

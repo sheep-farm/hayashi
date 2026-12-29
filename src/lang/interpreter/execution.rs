@@ -669,8 +669,6 @@ impl Interpreter {
             (Value::NegBinResult(r), k) => self.predict_negbin_vals(r, k),
             #[cfg(feature = "greeners-glm")]
             (Value::OrderedResult(r), k) => self.predict_ordered_vals(r, k, df),
-            #[cfg(feature = "greeners-ols")]
-            (Value::IvResult(r), k) => self.predict_iv_vals(r, k, df),
             #[cfg(feature = "greeners-panel")]
             (Value::PanelResult(r), k) => self.predict_panel_vals(r, k, df),
             #[cfg(feature = "greeners-panel")]
@@ -834,21 +832,6 @@ impl Interpreter {
             }
             k => Err(HayashiError::Runtime(format!(
                 "predict Ordered: kind '{k}' unknown — use: pr, prN, yhat, xb"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-ols")]
-    fn predict_iv_vals(
-        &self,
-        r: &greeners::iv::IvResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.params),
-            k => Err(HayashiError::Runtime(format!(
-                "predict IV: kind '{k}' unknown — use: xb"
             ))),
         }
     }

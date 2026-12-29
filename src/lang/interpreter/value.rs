@@ -214,8 +214,6 @@ pub enum Value {
     Str(String),
     DataFrame(Arc<greeners::DataFrame>),
 
-    #[cfg(feature = "greeners-ols")]
-    IvResult(Arc<greeners::iv::IvResult>),
     PanelResult(Arc<greeners::panel::PanelResult>),
     #[cfg(feature = "greeners-panel")]
     BetweenResult(Arc<greeners::panel::BetweenResult>),
@@ -640,8 +638,6 @@ impl std::fmt::Display for Value {
             Value::Bool(v) => write!(f, "{v}"),
             Value::Str(v) => write!(f, "{v}"),
             Value::DataFrame(df) => write!(f, "{df}"),
-            #[cfg(feature = "greeners-ols")]
-            Value::IvResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-panel")]
             Value::PanelResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-panel")]

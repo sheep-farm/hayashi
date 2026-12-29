@@ -562,8 +562,6 @@ impl Interpreter {
                     .ok_or_else(|| self.rt_err(format!("unknown method or field '{field}'"))),
             },
 
-            #[cfg(feature = "greeners-ols")]
-            (Value::IvResult(r), "summary") => Ok(Value::Str(format!("{r}"))),
             #[cfg(feature = "greeners-panel")]
             (Value::PanelResult(r), "summary") => Ok(Value::Str(format!("{r}"))),
             #[cfg(feature = "greeners-panel")]

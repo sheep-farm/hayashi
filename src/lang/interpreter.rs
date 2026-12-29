@@ -808,8 +808,6 @@ impl Interpreter {
             Value::UserFn(_) => "Function",
             Value::Error(_) => "Error",
             Value::Model(_) => "Model",
-            #[cfg(feature = "greeners-ols")]
-            Value::IvResult(_) => "IvResult",
             _ => "Object",
         }
     }

@@ -1287,9 +1287,19 @@ impl Interpreter {
 
         let diagnostics = match self.eval_expr(&args[0])? {
             #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-            ref value @ Value::Model(_) => {
-                let ols = OlsView::require(value, "diagnostics")?;
-                self.diagnostics_ols(&ols, &thick, &thin)?
+            Value::Model(m) => {
+                let view = m.to_model_view();
+                if view.type_name == "IvResult" {
+                    self.diagnostics_iv(&view, &thick, &thin)?
+                } else {
+                    let ols = OlsView::from_model_view(view).ok_or_else(|| {
+                        HayashiError::Type(
+                            "diagnostics(): model must be a regression model with design matrix"
+                                .into(),
+                        )
+                    })?;
+                    self.diagnostics_ols(&ols, &thick, &thin)?
+                }
             }
             #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-timeseries"))]
             Value::GarchResult(ref m) => self.diagnostics_garch(m, &thick, &thin)?,
@@ -1299,8 +1309,6 @@ impl Interpreter {
             Value::VarResult(ref m) => self.diagnostics_var(m, &thick, &thin)?,
             #[cfg(feature = "greeners-timeseries")]
             Value::VecmResult(ref m) => self.diagnostics_vecm(m, &thick, &thin)?,
-            #[cfg(feature = "greeners-ols")]
-            Value::IvResult(ref iv) => self.diagnostics_iv(iv, &thick, &thin)?,
             #[cfg(feature = "greeners-panel")]
             Value::PanelResult(ref fe) => self.diagnostics_panel(fe, &thick, &thin)?,
             #[cfg(feature = "greeners-panel")]
@@ -1962,15 +1970,26 @@ impl Interpreter {
     #[cfg(feature = "greeners-ols")]
     pub(super) fn diagnostics_iv(
         &mut self,
-        iv: &greeners::iv::IvResult,
+        iv: &crate::lang::interpreter::model_view::ModelView,
         thick: &str,
         thin: &str,
     ) -> Result<HashMap<String, Value>> {
         let mut diagnostics: HashMap<String, Value> = HashMap::new();
         let k = iv.params.len();
-        let n = iv.n_obs;
-        let df = iv.df_resid;
-        let mse = iv.sigma * iv.sigma;
+        let n = iv.n_obs().unwrap_or(0);
+        let fit_f64 = |key: &str| match iv.fit.get(key) {
+            Some(Value::Float(value)) => Some(*value),
+            Some(Value::Int(value)) => Some(*value as f64),
+            _ => None,
+        };
+        let df = fit_f64("df_resid")
+            .map(|value| value as usize)
+            .unwrap_or_else(|| n.saturating_sub(k));
+        let sigma = fit_f64("sigma").unwrap_or(f64::NAN);
+        let r2 = fit_f64("r2")
+            .or_else(|| fit_f64("r_squared"))
+            .unwrap_or(f64::NAN);
+        let mse = sigma * sigma;
 
         println!("\n{thick}");
         println!(" DIAGNOSTICS — IV/2SLS  (n={}  k={}  df={})", n, k, df);
@@ -1980,22 +1999,19 @@ impl Interpreter {
         diagnostics.insert("n".into(), Value::Int(n as i64));
         diagnostics.insert("k".into(), Value::Int(k as i64));
         diagnostics.insert("df".into(), Value::Int(df as i64));
-        diagnostics.insert("r2".into(), Value::Float(iv.r_squared));
-        diagnostics.insert("sigma".into(), Value::Float(iv.sigma));
+        diagnostics.insert("r2".into(), Value::Float(r2));
+        diagnostics.insert("sigma".into(), Value::Float(sigma));
         diagnostics.insert("mse".into(), Value::Float(mse));
 
         println!("\n── Fit");
-        println!(
-            "   R²  = {:.4}   σ = {:.6}   MSE = {:.6}",
-            iv.r_squared, iv.sigma, mse
-        );
+        println!("   R²  = {:.4}   σ = {:.6}   MSE = {:.6}", r2, sigma, mse);
 
         if let Some(coeffs) = self.iv_coefficients(iv)? {
             diagnostics.insert("coefficients".into(), coeffs);
         }
 
         println!("\n── Tests Not Available");
-        println!("   Residuals and Z matrix not stored in IvResult.");
+        println!("   Residuals and Z matrix not stored in IV model result.");
         println!("   • Sargan (overidentification): needs Z matrix");
         println!("   • Endogeneity (Wu-Hausman): compare IV vs OLS manually");
         println!("   • Weak instrument: check first-stage F (rule: F > 10)");
@@ -2006,9 +2022,12 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-ols")]
-    fn iv_coefficients(&self, iv: &greeners::iv::IvResult) -> Result<Option<Value>> {
+    fn iv_coefficients(
+        &self,
+        iv: &crate::lang::interpreter::model_view::ModelView,
+    ) -> Result<Option<Value>> {
         let k = iv.params.len();
-        let names = iv.variable_names.as_deref().unwrap_or(&[]);
+        let names = &iv.variable_names;
         println!("\n── Coefficient Significance");
         println!("   {:<22} {:>8} {:>8}", "Variable", "p-value", "");
         println!("   {}", "─".repeat(40));
@@ -2017,10 +2036,11 @@ impl Interpreter {
         let mut iv_sig = Vec::new();
         for i in 0..k {
             let name = names.get(i).map(|s| s.as_str()).unwrap_or("?");
-            let s = Self::sig_stars(iv.p_values[i]);
-            println!("   {:<22} {:>8.4} {:>4}", name, iv.p_values[i], s);
+            let p_value = iv.p_values.get(i).copied().unwrap_or(f64::NAN);
+            let s = Self::sig_stars(p_value);
+            println!("   {:<22} {:>8.4} {:>4}", name, p_value, s);
             iv_var.push(Value::Str(name.to_string()));
-            iv_p.push(Value::Float(iv.p_values[i]));
+            iv_p.push(Value::Float(p_value));
             iv_sig.push(Value::Str(s.to_string()));
         }
         if iv_var.is_empty() {
