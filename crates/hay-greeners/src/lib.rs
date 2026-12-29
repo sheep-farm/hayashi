@@ -35,6 +35,10 @@ impl Plugin for GreenersPlugin {
         Some("Greeners econometrics models (in-process slice)")
     }
 
+    fn clone_box(&self) -> Option<Box<dyn Plugin>> {
+        Some(Box::new(Self))
+    }
+
     fn builtins(&self) -> &'static [PluginBuiltin] {
         &[
             PluginBuiltin {

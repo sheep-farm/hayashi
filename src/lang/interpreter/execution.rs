@@ -1988,6 +1988,21 @@ impl Interpreter {
         let stdout_lock = Arc::new(std::sync::Mutex::new(()));
 
         // 6. Spawn threads via scoped threads.
+        let plugin_sets: Vec<HashMap<String, Box<dyn crate::lang::plugin::HayashiPlugin>>> = (0
+            ..chunks.len())
+            .map(|_| {
+                self.plugins
+                    .iter()
+                    .filter_map(|(namespace, plugin)| {
+                        plugin
+                            .clone_for_thread()
+                            .map(|clone| (namespace.clone(), clone))
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut plugin_sets = plugin_sets.into_iter();
+        let builtin_bindings = self.builtin_bindings.clone();
         let chunk_results: Vec<Value> = std::thread::scope(|s| {
             let mut handles = Vec::with_capacity(chunks.len());
             for (chunk_idx, chunk) in chunks.into_iter().enumerate() {
@@ -1996,12 +2011,17 @@ impl Interpreter {
                 let var = var.to_string();
                 let var2 = var2.map(|s| s.to_string());
                 let stdout_lock = stdout_lock.clone();
+                let plugins = plugin_sets.next().unwrap_or_default();
+                let bindings = builtin_bindings.clone();
 
                 let handle = s.spawn(move || -> Vec<ThreadResult> {
                     let _guard = stdout_lock.lock().unwrap();
 
-                    // Each thread gets a fresh interpreter.
+                    // Each thread gets a fresh interpreter with cloned
+                    // cloneable plugins and the same builtin routing table.
                     let mut interp = Interpreter::new();
+                    interp.plugins = plugins;
+                    interp.builtin_bindings = bindings;
                     // Suppress auto-display: the body's last expression is
                     // collected as a result, not printed. Only explicit
                     // print() calls should produce output.

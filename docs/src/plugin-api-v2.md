@@ -176,9 +176,10 @@ registration, and unregistering the plugin restores the legacy fallback.
 `GreenersPlugin` binds both `fmb` and `ols` in this way, so registering it
 makes `greeners::fmb(...)`, `fmb(...)`, `greeners::ols(...)` and `ols(...)`
 use the in-process plugin. Top-level `ols` returns the generic plugin model
-directly (no legacy result wrapper); post-estimation and diagnostics consume
-it through `ModelView`/`OlsView`, which also support the legacy `OlsModel`
-path when no plugin is registered.
+directly; there is no core OLS fallback, so embedding hosts that use
+`Session::new()`/`Interpreter::new()` must register `GreenersPlugin` to make
+`ols(...)` available. Post-estimation and diagnostics consume the model
+through `ModelView`/`OlsView`.
 
 `PluginModel.design_matrix` carries X in term order for diagnostics and
 post-estimation (and is exposed as `ModelView.x` on the host). `OlsView`
@@ -209,6 +210,9 @@ accepts `max_positions` and `tracking_error_target`/`te_target`.
 ## Design rules
 
 - Plugin crates depend on `hay-plugin-api`, not on `hayashi-lang`.
+- In-process plugins implement `Send`. `Plugin::clone_box` opts into worker
+  copies used by `parallel for`; uncloneable plugins are not propagated to
+  worker interpreters.
 - The host owns all conversions; plugins never see Hayashi `Value` or Greeners
   `DataFrame`/result structs.
 - Large numeric data uses Arrow arrays/tables (no JSON per element on the

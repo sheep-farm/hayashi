@@ -102,7 +102,7 @@ pub use model::Model;
 pub use models::BinaryModel;
 #[cfg(feature = "greeners-timeseries")]
 pub use models::DFMModel;
-pub use models::{OlsModel, PcaModel};
+pub use models::PcaModel;
 #[cfg(feature = "greeners-ols")]
 pub use models::{PenalizedModel, SurModel, ThreeSLSModel};
 pub use value::{DiagResult, ErrorValue, ParallelItem, SendValue, Series, UserFn, Value};

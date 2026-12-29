@@ -88,6 +88,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   fields (`coef`, `params`, `se`, `std_err`, `t`, `p`, `r_squared`, residuals
   and fitted Series) and in-sample `predict` support for transformed or
   categorical designs.
+- **Removed `OlsModel` and dead Greeners value variants:** `Value::OlsResult`
+  and `Value::BinaryResult` were dead variants and are gone. Legacy WLS now
+  uses the same generic model shape as the plugin; top-level `ols` has no
+  core fallback and requires `GreenersPlugin`. All OLS consumers (including
+  DAP/tidy/glance/host JSON) use `ModelView`.
+- **Plugin worker cloning:** the in-process `Plugin` contract is `Send` and
+  exposes `clone_box`. `parallel for` clones cloneable plugins and copies the
+  builtin routing table into worker interpreters, so plugin-backed builtins
+  (`ols`, `fmb`) work inside parallel loops.
 
 ### Changed
 

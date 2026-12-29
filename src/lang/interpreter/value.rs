@@ -214,11 +214,8 @@ pub enum Value {
     Str(String),
     DataFrame(Arc<greeners::DataFrame>),
 
-    OlsResult(super::models::OlsModel),
     #[cfg(feature = "greeners-ols")]
     IvResult(Arc<greeners::iv::IvResult>),
-    #[cfg(feature = "greeners-glm")]
-    BinaryResult(super::models::BinaryModel),
     PanelResult(Arc<greeners::panel::PanelResult>),
     #[cfg(feature = "greeners-panel")]
     BetweenResult(Arc<greeners::panel::BetweenResult>),
@@ -643,11 +640,8 @@ impl std::fmt::Display for Value {
             Value::Bool(v) => write!(f, "{v}"),
             Value::Str(v) => write!(f, "{v}"),
             Value::DataFrame(df) => write!(f, "{df}"),
-            Value::OlsResult(m) => write!(f, "{m}"),
             #[cfg(feature = "greeners-ols")]
             Value::IvResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-glm")]
-            Value::BinaryResult(m) => write!(f, "{m}"),
             #[cfg(feature = "greeners-panel")]
             Value::PanelResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-panel")]

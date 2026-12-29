@@ -63,19 +63,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             .enumerate()
             .map(|(i, item): (usize, &Value)| (format!("[{i}]"), item.clone()))
             .collect(),
-        Value::OlsResult(m) => regression_children(RegressionCtx {
-            names: m.result.variable_names.clone().unwrap_or_default(),
-            params: &m.result.params,
-            std_errors: &m.result.std_errors,
-            test_values: &m.result.t_values,
-            p_values: &m.result.p_values,
-            conf_lower: Some(&m.result.conf_lower),
-            conf_upper: Some(&m.result.conf_upper),
-            fit: ols_fit_dict(&m.result),
-            residuals: Some(&m.residuals),
-            fitted_values: None,
-            x: Some(&m.x),
-        }),
         #[cfg(feature = "greeners-ols")]
         Value::IvResult(r) => regression_children(RegressionCtx {
             names: r.variable_names.clone().unwrap_or_default(),
@@ -114,20 +101,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             conf_lower: None,
             conf_upper: None,
             fit: re_fit_dict(r),
-            residuals: None,
-            fitted_values: None,
-            x: None,
-        }),
-        #[cfg(feature = "greeners-glm")]
-        Value::BinaryResult(m) => regression_children(RegressionCtx {
-            names: m.coef_names.clone(),
-            params: &m.result.params,
-            std_errors: &m.result.std_errors,
-            test_values: &m.result.z_values,
-            p_values: &m.result.p_values,
-            conf_lower: None,
-            conf_upper: None,
-            fit: binary_fit_dict(&m.result),
             residuals: None,
             fitted_values: None,
             x: None,
@@ -497,18 +470,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::List(lst) => (format!("List({} items)", lst.len()), "List"),
         Value::Dict(d) => (format!("Dict({} entries)", d.len()), "Dict"),
         Value::Series(s) => (format!("Series({}: {} values)", s.name, s.len()), "Series"),
-        Value::OlsResult(m) => {
-            let r = &m.result;
-            (
-                format!(
-                    "OLS(k={}, n={}), R2={:.4}",
-                    r.params.len(),
-                    r.n_obs,
-                    r.r_squared
-                ),
-                "OlsResult",
-            )
-        }
         #[cfg(feature = "greeners-ols")]
         Value::IvResult(r) => (
             format!(
@@ -542,16 +503,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.r_squared_overall
             ),
             "ReResult",
-        ),
-        #[cfg(feature = "greeners-glm")]
-        Value::BinaryResult(m) => (
-            format!(
-                "{}(k={}), pseudoR2={:.4}",
-                m.result.model_name,
-                m.result.params.len(),
-                m.result.pseudo_r2
-            ),
-            "BinaryResult",
         ),
         #[cfg(feature = "greeners-ols")]
         Value::QuantileResult(r) => (

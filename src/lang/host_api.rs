@@ -8,7 +8,6 @@
 //! The representation is intentionally additive: existing `run_hayashi` and
 //! CLI behaviour are untouched.
 
-use crate::lang::interpreter::model::Model;
 use crate::lang::interpreter::model_view::ModelView;
 use crate::lang::interpreter::value::{Series, Value};
 use crate::lang::Interpreter;
@@ -212,14 +211,11 @@ pub fn value_summary(value: &Value) -> String {
 }
 
 fn is_model_value(value: &Value) -> bool {
-    matches!(value, Value::OlsResult(_)) || value.to_model_view().is_some()
+    value.to_model_view().is_some()
 }
 
 fn model_view(value: &Value) -> Option<ModelView> {
-    match value {
-        Value::OlsResult(model) => Some(model.to_model_view()),
-        other => other.to_model_view(),
-    }
+    value.to_model_view()
 }
 
 /// Serialize any Hayashi value into the host JSON envelope.

@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// native/WASM plugins implement it through their respective adapters;
 /// first-party Rust plugins implement [`hay_plugin_api::Plugin`] and are
 /// registered in-process (see [`inprocess`]).
-pub trait HayashiPlugin {
+pub trait HayashiPlugin: Send {
     fn name(&self) -> &str;
     fn call(&mut self, func_name: &str, args: &[Value]) -> Result<Value, String>;
 
@@ -41,6 +41,11 @@ pub trait HayashiPlugin {
     /// unless they opt in).
     fn builtins(&self) -> &'static [hay_plugin_api::PluginBuiltin] {
         &[]
+    }
+
+    /// Independent worker-thread copy, when the plugin supports it.
+    fn clone_for_thread(&self) -> Option<Box<dyn HayashiPlugin>> {
+        None
     }
 
     /// Plugin identity and compatibility metadata.

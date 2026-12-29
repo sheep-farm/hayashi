@@ -61,6 +61,12 @@ impl HayashiPlugin for InProcessPlugin {
         self.inner.builtins()
     }
 
+    fn clone_for_thread(&self) -> Option<Box<dyn HayashiPlugin>> {
+        let inner = self.inner.clone_box()?;
+        let adapter = InProcessPlugin::new(inner).ok()?;
+        Some(Box::new(adapter))
+    }
+
     fn call(&mut self, func_name: &str, args: &[Value]) -> Result<Value, String> {
         self.call_with_options(func_name, args, &HashMap::new())
     }
@@ -178,7 +184,10 @@ fn resize_terms(terms: Vec<String>, len: usize) -> Vec<String> {
     terms
 }
 
-fn array2_to_plugin_table(x: &Array2<f64>, names: &[String]) -> Result<PluginTable, String> {
+pub(crate) fn array2_to_plugin_table(
+    x: &Array2<f64>,
+    names: &[String],
+) -> Result<PluginTable, String> {
     let mut columns = Vec::with_capacity(x.ncols());
     for col in 0..x.ncols() {
         let values: Vec<f64> = x.column(col).iter().copied().collect();
@@ -267,7 +276,7 @@ fn variable_dataframe(terms: &[String], values: &[f64], column: &str) -> Result<
     Ok(Value::DataFrame(Arc::new(df)))
 }
 
-fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
+pub(crate) fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     let len = model.estimates.len();
     let type_name = model.type_name;
     let summary = model.summary;

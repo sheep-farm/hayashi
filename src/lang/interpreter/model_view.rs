@@ -263,9 +263,6 @@ impl std::fmt::Debug for ModelView {
 impl Value {
     pub fn to_model_view(&self) -> Option<ModelView> {
         match self {
-            Value::OlsResult(m) => Some(m.to_model_view()),
-            #[cfg(feature = "greeners-glm")]
-            Value::BinaryResult(m) => Some(m.to_model_view()),
             #[cfg(feature = "greeners-ols")]
             Value::SurResult(m) => Some(m.to_model_view()),
             Value::PcaResult(m) => Some(m.to_model_view()),

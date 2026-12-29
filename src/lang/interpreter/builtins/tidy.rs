@@ -95,18 +95,6 @@ impl Interpreter {
                     map = mv.to_tidy_map();
                 } else {
                     match val {
-                        Value::OlsResult(m) => {
-                            let r = &m.result;
-                            map = self.build_tidy_coef_map(
-                                r.variable_names.clone().unwrap_or_default(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                                &r.conf_lower,
-                                &r.conf_upper,
-                            );
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::IvResult(r) => {
                             map = self.build_tidy_simple(
@@ -114,17 +102,6 @@ impl Interpreter {
                                 &r.params,
                                 &r.std_errors,
                                 &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::BinaryResult(m) => {
-                            let r = &m.result;
-                            map = self.build_tidy_simple(
-                                m.coef_names.clone(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.z_values,
                                 &r.p_values,
                             );
                         }

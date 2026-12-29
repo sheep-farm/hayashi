@@ -1,8 +1,17 @@
+use hay_greeners::GreenersPlugin;
 use hayashi_lang::lang::host_api::Session;
+
+fn session_with_plugins() -> Session {
+    let mut session = Session::new();
+    session
+        .register_plugin("greeners", Box::new(GreenersPlugin::new()))
+        .expect("register greeners plugin");
+    session
+}
 
 #[test]
 fn coef_and_se_on_ols_and_tidy_dict() {
-    let mut session = Session::new();
+    let mut session = session_with_plugins();
     let result = session.run(
         r#"
 let df = dataframe({"x": [1.0, 2.0, 3.0, 4.0, 5.0], "y": [2.1, 3.9, 6.2, 7.8, 10.1]})
@@ -23,7 +32,7 @@ assert(abs(e - e2) < 1e-12, "se tidy dict")
 
 #[test]
 fn coef_and_se_error_on_unknown_term_or_non_model() {
-    let mut session = Session::new();
+    let mut session = session_with_plugins();
     let setup = session
         .run("let df = dataframe({\"x\": [1.0, 2.0, 3.0, 4.0, 5.0], \"y\": [2.1, 3.9, 6.2, 7.8, 10.1]})\nlet m = ols(y ~ x, df)");
     assert!(setup.error.is_none(), "setup error: {:?}", setup.error);

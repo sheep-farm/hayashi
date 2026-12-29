@@ -44,22 +44,6 @@ impl Interpreter {
                     map = mv.to_glance_map();
                 } else {
                     match val {
-                        Value::OlsResult(m) => {
-                            let r = &m.result;
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert("adj_r2".into(), scalar(r.adj_r_squared));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert("f_stat".into(), scalar(r.f_statistic));
-                            map.insert("prob_f".into(), scalar(r.prob_f));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("sigma".into(), scalar(r.sigma));
-                        }
                         #[cfg(feature = "greeners-ols")]
                         Value::IvResult(r) => {
                             let scalar = |v: f64| self.gf(v);
@@ -69,15 +53,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                             map.insert("sigma".into(), scalar(r.sigma));
-                        }
-                        #[cfg(feature = "greeners-glm")]
-                        Value::BinaryResult(m) => {
-                            let r = &m.result;
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("pseudo_r2".into(), scalar(r.pseudo_r2));
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("n".into(), Value::List(Arc::new(vec![Value::Int(0)])));
-                            // n not stored
                         }
                         #[cfg(feature = "greeners-panel")]
                         Value::PanelResult(r) => {

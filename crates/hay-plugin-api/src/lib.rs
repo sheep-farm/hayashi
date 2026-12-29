@@ -439,7 +439,12 @@ pub struct PluginBuiltin {
 }
 
 /// Implemented by Hayashi plugins (first-party in-process or external).
-pub trait Plugin {
+///
+/// In-process plugins are `Send` so hosts can move independent copies into
+/// worker threads (e.g. `parallel for`). Implement [`Plugin::clone_box`] to
+/// opt into worker cloning; plugins that manage shared external state can keep
+/// the default `None`.
+pub trait Plugin: Send {
     fn name(&self) -> &str;
 
     fn version(&self) -> &str {
@@ -469,6 +474,11 @@ pub trait Plugin {
     /// unless it explicitly binds a builtin name.
     fn builtins(&self) -> &'static [PluginBuiltin] {
         &[]
+    }
+
+    /// Returns an independent copy for a worker thread, when supported.
+    fn clone_box(&self) -> Option<Box<dyn Plugin>> {
+        None
     }
 
     fn call(&mut self, func_name: &str, args: &[PluginValue]) -> Result<PluginValue, PluginError>;

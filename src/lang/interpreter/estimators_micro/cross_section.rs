@@ -1,6 +1,5 @@
 use super::super::helpers::*;
 #[allow(unused_imports)]
-use super::super::models::OlsModel;
 use super::super::*;
 use crate::lang::dap::model_expansion;
 
@@ -69,33 +68,10 @@ impl Interpreter {
         if let Some(value) = self.call_builtin_plugin("ols", plugin_args, plugin_options)? {
             return Ok(value);
         }
-
-        let cov = resolve_cov_full(opt_map, &df)?;
-
-        let (y, x) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        // Usa fit_with_names para preservar nomes legíveis (e.g. "log(K):log(L)")
-        let var_names: Vec<String> = if g_formula.intercept {
-            std::iter::once("_cons".to_string())
-                .chain(display_names)
-                .collect()
-        } else {
-            display_names
-        };
-        let result = OLS::fit_with_names(&y, &x, cov, Some(var_names))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let fitted = result.x_clean.as_ref().unwrap_or(&x).dot(&result.params);
-        let residuals = &y - &fitted;
-        let x_used = result.x_clean.clone().unwrap_or(x);
-
-        Ok(Value::Model(Arc::new(OlsModel {
-            result: Arc::new(result),
-            residuals,
-            x: x_used,
-        })))
+        Err(HayashiError::Runtime(
+            "ols: no plugin registered for builtin 'ols' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-ols")]
@@ -213,11 +189,7 @@ impl Interpreter {
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         let fitted = x.dot(&result.params);
         let residuals = &y - &fitted;
-        Ok(Value::Model(Arc::new(OlsModel {
-            result: Arc::new(result),
-            residuals,
-            x,
-        })))
+        crate::lang::interpreter::ols_view::generic_model_from_ols_result(result, x, residuals)
     }
 
     pub(super) fn testparm(
