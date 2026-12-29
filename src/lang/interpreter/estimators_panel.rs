@@ -1047,8 +1047,6 @@ impl Interpreter {
                     (ll, k, n)
                 }
 
-                #[cfg(feature = "greeners-bayesian")]
-                Value::MixedResult(r) => (r.log_likelihood, r.fixed_effects.len(), r.n_obs),
                 #[cfg(feature = "greeners-ols")]
                 Value::RollingResult(_) | Value::RecursiveLSResult(_) => {
                     return Err(HayashiError::Runtime(format!(
@@ -1234,8 +1232,6 @@ impl Interpreter {
                     }
                 }
 
-                #[cfg(feature = "greeners-bayesian")]
-                Value::MixedResult(r) => r.log_likelihood,
                 _ => {
                     return Err(
                         self.rt_err(format!("akaike_weights: '{label}' has no log-likelihood"))
@@ -1245,8 +1241,6 @@ impl Interpreter {
             let k = match &val {
                 Value::Model(m) => m.to_model_view().params.len(),
 
-                #[cfg(feature = "greeners-bayesian")]
-                Value::MixedResult(r) => r.fixed_effects.len(),
                 _ => 0,
             };
             labels.push(label);
@@ -1309,8 +1303,6 @@ impl Interpreter {
                 (ll, mv.params.len())
             }
 
-                        #[cfg(feature = "greeners-bayesian")]
-Value::MixedResult(r) => (r.log_likelihood, r.fixed_effects.len()),
                         #[cfg(feature = "greeners-glm")]
                         #[cfg(feature = "greeners-timeseries")]
 Value::GarchResult(r) => (r.log_likelihood, r.params.len()),

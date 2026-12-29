@@ -153,6 +153,10 @@ impl Plugin for GreenersPlugin {
                 name: "heckman",
                 function: "heckman",
             },
+            PluginBuiltin {
+                name: "mixed",
+                function: "mixed",
+            },
         ]
     }
 
@@ -194,6 +198,7 @@ impl Plugin for GreenersPlugin {
             "glsar" => handle_glsar(args, options),
             "tobit" => handle_tobit(args, options),
             "heckman" => handle_heckman(args, options),
+            "mixed" => handle_mixed(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -1709,6 +1714,136 @@ fn handle_heckman(
         "selection_coefficients".into(),
         PluginValue::Table(selection_table),
     );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_mixed(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &["id", "re", "intercept", "terms", "intercept_only"],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("mixed: id option is required"))?;
+    let re_vars = string_list(options.get("re"))?.unwrap_or_default();
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "mixed: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("mixed: y column must be a string"))?;
+    let (y, x_fixed, display_terms) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "mixed",
+    )?;
+    let id_values = column_f64(table, &id_col)?;
+    if id_values.len() != y.len() {
+        return Err(PluginError::new(
+            "mixed: id column length does not match data",
+        ));
+    }
+    let mut id_map = std::collections::HashMap::new();
+    let mut next_id = 0usize;
+    let groups: Array1<usize> = id_values
+        .iter()
+        .map(|&value| {
+            let key = value as i64;
+            *id_map.entry(key).or_insert_with(|| {
+                let id = next_id;
+                next_id += 1;
+                id
+            })
+        })
+        .collect();
+    let n = y.len();
+    let q = re_vars.len() + 1;
+    let mut x_random = Array2::<f64>::ones((n, q));
+    for (j, name) in re_vars.iter().enumerate() {
+        let values = column_f64(table, name)?;
+        if values.len() != n {
+            return Err(PluginError::new(format!(
+                "mixed: random-effect column '{name}' length mismatch"
+            )));
+        }
+        x_random.column_mut(j + 1).assign(&Array1::from(values));
+    }
+    let result = greeners::MixedLM::fit_with_names(
+        &y,
+        &x_fixed,
+        &groups,
+        &x_random,
+        Some(display_terms.clone()),
+    )
+    .map_err(|error| PluginError::new(format!("mixed failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Mixed LM(k={}, n={}, groups={})",
+        result.fixed_effects.len(),
+        result.n_obs,
+        result.n_groups
+    );
+    let terms = result
+        .variable_names
+        .clone()
+        .unwrap_or_else(|| display_terms.clone());
+    let design_names: Vec<String> = if terms.len() == x_fixed.ncols() {
+        terms.clone()
+    } else {
+        (0..x_fixed.ncols()).map(|i| format!("x{i}")).collect()
+    };
+    let mut model = PluginModel::new("MixedResult", summary)
+        .with_coefficients(
+            terms,
+            result.fixed_effects.to_vec(),
+            result.fixed_se.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display)
+        .with_design_matrix(design_table(&x_fixed, &design_names)?);
+    let fitted = x_fixed.dot(&result.fixed_effects);
+    model.fitted_values = Some(fitted.to_vec());
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_groups".into(), result.n_groups as f64);
+    model.fit.insert("var_resid".into(), result.var_resid);
+    model.fit.insert("iterations".into(), result.n_iter as f64);
+    model
+        .fit
+        .insert("converged".into(), if result.converged { 1.0 } else { 0.0 });
+    let mut re_columns = Vec::new();
+    for (group, values) in &result.random_effects {
+        let array: ArrayRef = Arc::new(Float64Array::from(values.to_vec()));
+        re_columns.push((format!("group_{group}"), array));
+    }
+    if !re_columns.is_empty() {
+        let re_table = PluginTable::try_new(re_columns)?;
+        model
+            .extras
+            .insert("random_effects".into(), PluginValue::Table(re_table));
+    }
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
     Ok(PluginValue::Model(model))
 }
 

@@ -674,8 +674,6 @@ impl Interpreter {
             (Value::Model(m), k) => m.predict(k, None),
             #[cfg(feature = "greeners-survival")]
             (Value::CoxResult(r), k) => self.predict_cox_vals(r, k, df),
-            #[cfg(feature = "greeners-bayesian")]
-            (Value::MixedResult(r), k) => self.predict_mixedlm_vals(r, k, df),
             #[cfg(feature = "greeners-ols")]
             (Value::RollingResult(r), k) => self.predict_rolling_vals(r, k),
             #[cfg(feature = "greeners-ols")]
@@ -728,14 +726,6 @@ impl Interpreter {
         }
     }
 
-    fn linear_xb(
-        df: &DataFrame,
-        names: Option<&[String]>,
-        params: &Array1<f64>,
-    ) -> Result<Vec<f64>> {
-        let x = build_x_from_varnames(df, names.unwrap_or(&[]))?;
-        Ok(x.dot(params).to_vec())
-    }
     fn predict_ordered_generic(
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
@@ -852,22 +842,6 @@ impl Interpreter {
             ))),
         }
     }
-    #[cfg(feature = "greeners-ols")]
-    #[cfg(feature = "greeners-bayesian")]
-    fn predict_mixedlm_vals(
-        &self,
-        r: &greeners::mixed::MixedResult,
-        kind: &str,
-        df: &DataFrame,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "xb" | "fitted" => Self::linear_xb(df, r.variable_names.as_deref(), &r.fixed_effects),
-            k => Err(HayashiError::Runtime(format!(
-                "predict MixedLM: kind '{k}' unknown — use: xb"
-            ))),
-        }
-    }
-
     fn predict_beta_generic(
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,

@@ -110,51 +110,7 @@ pub fn fe2sls_fit_dict(r: &greeners::panel::PanelIvResult) -> Value {
         ("inference", Value::Str(format!("{:?}", r.inference_type))),
     ])
 }
-#[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-bayesian")]
-pub fn mixed_children(r: &greeners::mixed::MixedResult) -> Vec<(String, Value)> {
-    let mut vars = Vec::new();
-    let names = r.variable_names.clone().unwrap_or_default();
-    let fixed = coef_dataframe(
-        &names,
-        &r.fixed_effects,
-        &r.fixed_se,
-        &r.z_values,
-        &r.p_values,
-        None,
-        None,
-    );
-    vars.push(("fixed_effects".into(), fixed));
-
-    let mut re_cols: IndexMap<String, hay_data::Column> = IndexMap::new();
-    for (group, vals) in r.random_effects.iter() {
-        re_cols.insert(
-            format!("group_{group}"),
-            hay_data::Column::Float(Array1::from(vals.iter().copied().collect::<Vec<_>>())),
-        );
-    }
-    let re_df = Value::DataFrame(Arc::new(
-        hay_data::DataFrame::from_columns(re_cols)
-            .unwrap_or_else(|_| hay_data::DataFrame::from_columns(IndexMap::new()).unwrap()),
-    ));
-    vars.push(("random_effects".into(), re_df));
-
-    vars.push(("fit".into(), mixed_fit_dict(r)));
-    vars
-}
-#[cfg(feature = "greeners-bayesian")]
-pub fn mixed_fit_dict(r: &greeners::mixed::MixedResult) -> Value {
-    fit_dict(&[
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_groups", Value::Int(r.n_groups as i64)),
-        ("var_resid", Value::Float(r.var_resid)),
-        ("iterations", Value::Int(r.n_iter as i64)),
-        ("converged", Value::Bool(r.converged)),
-    ])
-}
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-glm")]

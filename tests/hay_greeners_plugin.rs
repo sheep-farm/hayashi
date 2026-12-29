@@ -465,3 +465,26 @@ esttab(mh) |> nrow()
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_mixedlm_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "id": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0],
+  "x": [1.0, 2.0, 1.5, 2.5, 1.0, 2.0, 1.5, 2.5, 1.0, 2.0, 1.5, 2.5],
+  "y": [3.0, 4.5, 3.5, 5.0, 5.0, 6.8, 5.7, 7.1, 7.0, 8.8, 7.5, 9.2]
+})
+let m = mixed(y ~ x, df, id="id")
+assert(nrow(tidy(m)) == 2, "mixed tidy rows")
+assert(glance(m)["n_groups"][0] == 3, "mixed groups")
+assert(glance(m)["log_lik"][0] > -100, "mixed loglik")
+let d = greeners::mixed(df, "y", ["x"], id="id")
+assert(abs(coef(d, "x") - coef(m, "x")) < 1e-8, "direct mixed matches global")
+predict df yh = m, "xb"
+assert(nrow(esttab(m)) == 2, "mixed esttab rows")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

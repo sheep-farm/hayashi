@@ -272,8 +272,6 @@ impl Value {
             Value::ArdlResult(r) => Some(model_view_from_ardl(r)),
             #[cfg(feature = "greeners-survival")]
             Value::CoxResult(r) => Some(model_view_from_cox(r)),
-            #[cfg(feature = "greeners-bayesian")]
-            Value::MixedResult(r) => Some(model_view_from_mixed(r)),
             #[cfg(feature = "greeners-panel")]
             Value::ThresholdResult(r) => Some(model_view_from_threshold(r)),
             #[cfg(feature = "greeners-causal")]
@@ -558,55 +556,6 @@ fn model_view_from_cox(r: &Arc<greeners::survival::CoxResult>) -> ModelView {
         fitted_values: None,
         x: None,
         extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-bayesian")]
-#[cfg(feature = "greeners-bayesian")]
-fn model_view_from_mixed(r: &Arc<greeners::mixed::MixedResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("n_groups".into(), Value::Int(r.n_groups as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("var_resid".into(), Value::Float(r.var_resid));
-
-    let mut extras = HashMap::new();
-    extras.insert(
-        "random_effects".into(),
-        Value::Dict(Arc::new(
-            r.random_effects
-                .iter()
-                .map(|(k, v)| {
-                    (
-                        k.to_string(),
-                        Value::List(Arc::new(v.iter().map(|&x| Value::Float(x)).collect())),
-                    )
-                })
-                .collect(),
-        )),
-    );
-
-    ModelView {
-        type_name: "MixedResult".into(),
-        summary: format!(
-            "Mixed LM(k={}, n={}, groups={})",
-            r.fixed_effects.len(),
-            r.n_obs,
-            r.n_groups
-        ),
-        variable_names: names_or_x(r.variable_names.as_ref(), r.fixed_effects.len()),
-        params: r.fixed_effects.clone(),
-        std_errors: r.fixed_se.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: None,
-        fitted_values: None,
-        x: None,
-        extras,
     }
 }
 #[cfg(feature = "greeners-panel")]

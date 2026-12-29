@@ -175,6 +175,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   tidy/glance/DAP/prediction use generic plugin models, `esttab` keeps the
   `_sigma`/`_lambda` rows and Heckman selection coefficients travel as an
   extra model table.
+- **MixedLM plugin:** `mixed`/`mixedlm` now runs through `GreenersPlugin`.
+  Removed `Value::MixedResult`; fixed effects are the main coefficients,
+  random effects travel as the `random_effects` extra table, and
+  tidy/glance/DAP/prediction/ic/esttab use the generic model view.
 
 ### Changed
 

@@ -148,8 +148,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             fitted_values: None,
             x: None,
         }),
-        #[cfg(feature = "greeners-bayesian")]
-        Value::MixedResult(r) => mixed_children(r),
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => arima_children(r),
         #[cfg(feature = "greeners-timeseries")]
@@ -344,17 +342,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
                 r.r_squared
             ),
             "FE2SLSResult",
-        ),
-        #[cfg(feature = "greeners-bayesian")]
-        Value::MixedResult(r) => (
-            format!(
-                "Mixed(fixed={}, n={}, groups={}), logLik={:.4}",
-                r.fixed_effects.len(),
-                r.n_obs,
-                r.n_groups,
-                r.log_likelihood
-            ),
-            "MixedResult",
         ),
         #[cfg(feature = "greeners-timeseries")]
         Value::ArimaResult(r) => (

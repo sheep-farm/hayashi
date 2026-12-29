@@ -236,6 +236,12 @@ selection equations as separate tables/column lists to the plugin, which
 returns outcome coefficients as the main model, selection coefficients as an
 extra table, and rho/delta/sigma metadata for DAP, glance and `esttab`.
 
+`greeners::mixed` (`mixed`/`mixedlm`) exposes the mixed-effects linear model
+(`MixedResult`) with `id` (required) and optional `re=[...]` random slopes;
+random effects are exposed as the `random_effects` extra table and fit
+metadata (`log_lik`, `aic`, `bic`, `var_resid`, `n_groups`) supports
+`glance()`, DAP, `ic()` and `esttab()` (`MixedLM`).
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -298,7 +304,7 @@ references in core code.
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
-`betareg`, `glsar`, `tobit` and `heckman` in this way, so registering it makes the corresponding
+`betareg`, `glsar`, `tobit`, `heckman` and `mixed` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

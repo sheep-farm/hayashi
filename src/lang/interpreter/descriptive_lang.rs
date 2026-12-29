@@ -118,6 +118,8 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
             Some(Value::Str(kind)) if kind == "probit" => "Probit".to_string(),
             _ => "Binary".to_string(),
         }
+    } else if mv.type_name == "MixedResult" {
+        "MixedLM".to_string()
     } else if mv.type_name == "TobitResult" {
         "Tobit".to_string()
     } else if mv.type_name == "HeckmanResult" {
@@ -2069,18 +2071,6 @@ impl Interpreter {
                     return Err(HayashiError::Runtime(
                     "esttab() does not support Markov Switching — use print() to see regime parameters".into()
                 ));
-                }
-                #[cfg(feature = "greeners-bayesian")]
-                Value::MixedResult(r) => {
-                    // esttab only displays fixed effects of MixedLM
-                    models.push(esttab_extract_std(
-                        "MixedLM",
-                        &r.variable_names,
-                        &r.fixed_effects,
-                        &r.fixed_se,
-                        &r.p_values,
-                        r.n_obs,
-                    ));
                 }
                 #[cfg(feature = "greeners-ols")]
                 Value::RollingResult(_) | Value::RecursiveLSResult(_) => {

@@ -1,4 +1,3 @@
-use super::super::helpers::*;
 use super::super::*;
 
 impl Interpreter {
@@ -132,74 +131,15 @@ impl Interpreter {
         opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
-        let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        // id= required: group column
-        let id_col = match opt_map.get("id") {
-            Some(Value::Str(s)) => s.clone(),
-            None => {
-                return Err(HayashiError::Runtime(
+        if !matches!(opt_map.get("id"), Some(Value::Str(_))) {
+            return match opt_map.get("id") {
+                None => Err(HayashiError::Runtime(
                     "mixed() requires id=\"group_column\"".into(),
-                ))
-            }
-            _ => return Err(HayashiError::Type("id= must be string".into())),
-        };
-
-        // re= optional: list of variables with random slope effect
-        // Se omitido, modelo de random intercept apenas (re = [1])
-        let re_vars: Vec<String> = match opt_map.get("re") {
-            Some(Value::List(lst)) => lst
-                .iter()
-                .map(|v| match v {
-                    Value::Str(s) => Ok(s.clone()),
-                    _ => Err(HayashiError::Type("re= must be a list of strings".into())),
-                })
-                .collect::<Result<_>>()?,
-            None => vec![],
-            _ => return Err(HayashiError::Type("re= must be a list of strings".into())),
-        };
-
-        let (y_vec, x_fixed) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = df
-            .formula_var_names(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        // Convert id to group indices
-        let id_vals = get_col_f64(&df, &id_col)?;
-        let mut id_map: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
-        let mut next_id = 0usize;
-        let groups: ndarray::Array1<usize> = id_vals
-            .iter()
-            .map(|&v| {
-                let key = v as i64;
-                *id_map.entry(key).or_insert_with(|| {
-                    let id = next_id;
-                    next_id += 1;
-                    id
-                })
-            })
-            .collect();
-
-        // Build x_random: intercept + specified slopes
-        let n = df.n_rows();
-        let q = re_vars.len() + 1; // +1 para random intercept
-        let mut x_random = ndarray::Array2::<f64>::ones((n, q));
-        for (j, name) in re_vars.iter().enumerate() {
-            x_random.column_mut(j + 1).assign(&get_col_f64(&df, name)?);
+                )),
+                _ => Err(HayashiError::Type("id= must be string".into())),
+            };
         }
-
-        let result = greeners::MixedLM::fit_with_names(
-            &y_vec,
-            &x_fixed,
-            &groups,
-            &x_random,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::MixedResult(Arc::new(result)))
+        self.formula_plugin_model("mixed", args, opts, opt_map, &["id", "re"])
     }
 
     #[cfg(feature = "greeners-ols")]
