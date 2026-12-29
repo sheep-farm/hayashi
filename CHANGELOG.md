@@ -192,6 +192,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   matrices and J-test/overidentification/group metadata travel through generic
   models, DAP/esttab labels preserve the estimator names, and conditional
   models keep their explicit no-prediction guard.
+- **First time-series plugin batch:** `autoreg`, `ardl`, `ets`, `decompose`,
+  `stl`, `mstl` and `ucm` now run through `GreenersPlugin`. Removed
+  `Value::AutoRegResult`, `Value::ArdlResult`, `Value::EtsResult`,
+  `Value::DecompResult`, `Value::MstlResult` and `Value::UCResult`; residual/
+  fitted series and decomposition/state components travel as model fields and
+  extras, and prediction supports the same component kinds via generic guards.
 
 ### Changed
 

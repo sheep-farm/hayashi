@@ -264,10 +264,6 @@ impl Value {
         match self {
             #[cfg(feature = "greeners-timeseries")]
             Value::GarchResult(r) => Some(model_view_from_garch(r)),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::AutoRegResult(r) => Some(model_view_from_autoreg(r)),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::ArdlResult(r) => Some(model_view_from_ardl(r)),
             #[cfg(feature = "greeners-survival")]
             Value::CoxResult(r) => Some(model_view_from_cox(r)),
             #[cfg(feature = "greeners-causal")]
@@ -278,8 +274,6 @@ impl Value {
             Value::RecursiveLSResult(r) => Some(model_view_from_recursive_ls(r)),
             #[cfg(feature = "greeners-glm")]
             Value::GamResult(r) => Some(model_view_from_gam(r)),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::EtsResult(r) => Some(model_view_from_ets(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::MarkovResult(r) => Some(model_view_from_markov_switching(r)),
             #[cfg(feature = "greeners-timeseries")]
@@ -418,68 +412,6 @@ fn model_view_from_garch(r: &Arc<greeners::garch::GarchResult>) -> ModelView {
     }
 }
 #[cfg(feature = "greeners-timeseries")]
-#[cfg(feature = "greeners-timeseries")]
-fn model_view_from_autoreg(r: &Arc<greeners::autoreg::AutoRegResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("r2".into(), Value::Float(r.r_squared));
-    fit.insert("adj_r2".into(), Value::Float(r.adj_r_squared));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("lags".into(), Value::Int(r.lags as i64));
-
-    let mut extras = HashMap::new();
-    extras.insert("trend".into(), Value::Str(r.trend.clone()));
-
-    ModelView {
-        type_name: "AutoRegResult".into(),
-        summary: format!("AR(lags={}, n={}), R2={:.4}", r.lags, r.n_obs, r.r_squared),
-        variable_names: r.param_names.clone(),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: Some(r.residuals.clone()),
-        fitted_values: Some(r.fitted_values.clone()),
-        x: None,
-        extras,
-    }
-}
-#[cfg(feature = "greeners-timeseries")]
-#[cfg(feature = "greeners-timeseries")]
-fn model_view_from_ardl(r: &Arc<greeners::autoreg::ARDLResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("r2".into(), Value::Float(r.r_squared));
-    fit.insert("adj_r2".into(), Value::Float(r.adj_r_squared));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("y_lags".into(), Value::Int(r.y_lags as i64));
-    fit.insert("x_lags".into(), Value::Int(r.x_lags as i64));
-
-    ModelView {
-        type_name: "ArdlResult".into(),
-        summary: format!(
-            "ARDL(y_lags={}, x_lags={}, n={}), R2={:.4}",
-            r.y_lags, r.x_lags, r.n_obs, r.r_squared
-        ),
-        variable_names: r.param_names.clone(),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.t_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: Some(r.residuals.clone()),
-        fitted_values: Some(r.fitted_values.clone()),
-        x: None,
-        extras: HashMap::new(),
-    }
-}
 #[cfg(feature = "greeners-survival")]
 #[cfg(feature = "greeners-survival")]
 fn model_view_from_cox(r: &Arc<greeners::survival::CoxResult>) -> ModelView {
@@ -646,46 +578,6 @@ fn model_view_from_gam(r: &Arc<greeners::glmgam::GamResult>) -> ModelView {
         fitted_values: None,
         x: None,
         extras: HashMap::new(),
-    }
-}
-#[cfg(feature = "greeners-timeseries")]
-#[cfg(feature = "greeners-timeseries")]
-fn model_view_from_ets(r: &Arc<greeners::ets::ETSResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("sse".into(), Value::Float(r.sse));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("alpha".into(), Value::Float(r.alpha));
-    fit.insert("phi".into(), Value::Float(r.phi.unwrap_or(f64::NAN)));
-    fit.insert(
-        "seasonal_periods".into(),
-        Value::Int(r.seasonal_periods as i64),
-    );
-    fit.insert("damped".into(), Value::Int(r.damped as i64));
-
-    let mut extras = HashMap::new();
-    extras.insert("trend_type".into(), Value::Str(r.trend_type.clone()));
-    extras.insert("seasonal_type".into(), Value::Str(r.seasonal_type.clone()));
-
-    ModelView {
-        type_name: "EtsResult".into(),
-        summary: format!(
-            "ETS({}, trend={}, n={})",
-            r.seasonal_type, r.trend_type, r.n_obs
-        ),
-        variable_names: (0..3).map(|i| format!("comp{i}")).collect(),
-        params: Array1::zeros(3),
-        std_errors: Array1::zeros(3),
-        test_values: Array1::zeros(3),
-        p_values: Array1::ones(3),
-        conf_lower: None,
-        conf_upper: None,
-        fit,
-        residuals: Some(r.residuals.clone()),
-        fitted_values: Some(r.fitted_values.clone()),
-        x: None,
-        extras,
     }
 }
 #[cfg(feature = "greeners-timeseries")]

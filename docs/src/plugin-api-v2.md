@@ -261,6 +261,14 @@ prediction stays unsupported. `greeners::gmm` exposes linear GMM
 (`GmmResult`) taking outcome and instrument tables separately, with intercept
 flags and J-statistic/overidentification metadata in fit/extras.
 
+`greeners::autoreg`, `greeners::ardl`, `greeners::ets` (`ets`/`ses`/`hwes`),
+`greeners::decompose`, `greeners::stl`, `greeners::mstl` and `greeners::ucm`
+expose the first time-series batch. Forecast/decomposition components (level,
+trend, seasonal, residual, observed, MSTL indexed seasonal components) travel
+as model extras; prediction reads them for `fitted`/`residuals`/`trend`/
+`seasonal`/`level`/`seasonalN` kinds, and tidy/glance/esttab labels preserve
+`AutoReg`, `ARDL`, `ETS`, `Decomp`, `MSTL` and `UCM` behavior.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -324,7 +332,8 @@ references in core code.
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`,
 `poisson`, `nbreg`, `ologit`, `oprobit`, `mlogit`, `zip`, `zinb`, `rlm`,
 `betareg`, `glsar`, `tobit`, `heckman`, `mixed`, `be`, `pcse`, `xtgls`,
-`feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit` and `gmm` in this way, so registering it makes the corresponding
+`feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit`, `gmm`, `autoreg`, `ardl`, `ets`, `decompose`,
+`stl`, `mstl` and `ucm` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

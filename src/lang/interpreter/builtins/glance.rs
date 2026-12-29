@@ -106,46 +106,11 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::AutoRegResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert("adj_r2".into(), scalar(r.adj_r_squared));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::ArdlResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert("adj_r2".into(), scalar(r.adj_r_squared));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
                         #[cfg(feature = "greeners-causal")]
                         Value::DidResult(r) => {
                             let scalar = |v: f64| self.gf(v);
                             map.insert("att".into(), scalar(r.att));
                             map.insert("r2".into(), scalar(r.r_squared));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::EtsResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert("sse".into(), scalar(r.sse));
                             map.insert(
                                 "n".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
@@ -294,39 +259,6 @@ impl Interpreter {
                             map.insert(
                                 "ar_order".into(),
                                 Value::List(Arc::new(vec![Value::Int(r.ar_order as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::DecompResult(r) => {
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.observed.len() as i64)])),
-                            );
-                            map.insert(
-                                "model".into(),
-                                Value::List(Arc::new(vec![Value::Str(r.model.clone())])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::MstlResult(r) => {
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_periods".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.periods.len() as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::UCResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
                             );
                         }
                         #[cfg(feature = "greeners-imputation")]

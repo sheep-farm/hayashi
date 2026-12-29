@@ -575,3 +575,52 @@ assert(abs(coef(dg, "x") - coef(m, "x")) < 1e-8, "direct gmm matches global")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_series_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [0.809,0.85,0.71,-1.276,-0.318,2.428,0.033,-1.152,0.481,3.092,0.989,-0.301,0.254,2.734,1.732,0.71,0.024,2.098,1.025,-0.318,0.956,3.922,0.797,-1.497,1.93,2.85,2.402,-0.61,0.801,3.635,1.82,-1.004],
+  "x": [0.779,-0.755,0.376,0.426,-0.733,0.963,-0.326,0.197,0.032,1.638,0.978,0.873,-0.496,0.915,1.039,1.623,-1.213,-0.635,0.106,0.487,0.129,2.078,0.051,-1.414,0.817,0.312,1.852,-0.804,-0.941,0.988,0.436,-0.626]
+})
+let ar = autoreg(df, "y", lags=2)
+assert(nrow(tidy(ar)) == 3, "autoreg tidy rows")
+let dar = greeners::autoreg(df, "y", lags=2)
+assert(abs(coef(dar, "y.L1") - coef(ar, "y.L1")) < 1e-8, "direct autoreg matches global")
+
+let ad = ardl(y ~ x, df, lags=1, xlags=1)
+assert(nrow(tidy(ad)) == 4, "ardl tidy rows")
+let dad = greeners::ardl(df, "y", ["x"], lags=1, xlags=1)
+assert(abs(coef(dad, "x1") - coef(ad, "x1")) < 1e-8, "direct ardl matches global")
+
+let et = ets(df, "y", trend="add", seasonal="none")
+assert(glance(et)["aic"][0] > 0, "ets aic")
+let det = greeners::ets(df, "y", trend="add", seasonal="none")
+assert(abs(glance(det)["aic"][0] - glance(et)["aic"][0]) < 1e-8, "direct ets matches global")
+
+let de = decompose(df, "y", period=4, model="additive")
+assert(glance(de)["n"][0] == 32, "decompose n")
+let dde = greeners::decompose(df, "y", period=4, model="additive")
+assert(glance(dde)["n"][0] == 32, "direct decompose")
+let st = stl(df, "y", period=4)
+let dst = greeners::stl(df, "y", period=4)
+assert(glance(st)["n"][0] == 32 && glance(dst)["n"][0] == 32, "stl n")
+let ms = mstl(df, "y", periods=[4])
+assert(glance(ms)["n_periods"][0] == 1, "mstl periods")
+let dms = greeners::mstl(df, "y", periods=[4])
+assert(glance(dms)["n_periods"][0] == 1, "direct mstl")
+
+let uc = ucm(df, "y", level="local_level", seasonal="none")
+assert(glance(uc)["log_lik"][0] < 0, "ucm loglik")
+let duc = greeners::ucm(df, "y", level="local_level", seasonal="none")
+assert(abs(glance(duc)["log_lik"][0] - glance(uc)["log_lik"][0]) < 1e-8, "direct ucm matches global")
+predict df tr = de, "trend"
+predict df er = et, "residuals"
+predict df mtr = ms, "trend"
+predict df ulev = uc, "level"
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

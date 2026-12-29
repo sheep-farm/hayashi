@@ -118,6 +118,10 @@ fn model_view_to_model_info(mv: &crate::lang::interpreter::model_view::ModelView
             Some(Value::Str(kind)) if kind == "probit" => "Probit".to_string(),
             _ => "Binary".to_string(),
         }
+    } else if mv.type_name == "AutoRegResult" {
+        "AutoReg".to_string()
+    } else if mv.type_name == "ArdlResult" {
+        "ARDL".to_string()
     } else if mv.type_name == "GmmResult" {
         "GMM".to_string()
     } else if mv.type_name == "ConditionalResult" {
@@ -1986,6 +1990,15 @@ impl Interpreter {
                         "ThresholdResult" => {
                             "esttab() does not support panel threshold (two regimes) — use print()"
                         }
+                        "DecompResult" | "MstlResult" => {
+                            "esttab() does not support seasonal decomposition — use print()"
+                        }
+                        "UCResult" => {
+                            "esttab() does not support UCM (variance parameters, not β) — use print()"
+                        }
+                        "EtsResult" => {
+                            "esttab() does not support ETS (smoothing parameters) — use print()"
+                        }
                         _ => "esttab() does not support this model type",
                     };
                     return Err(HayashiError::Runtime(message.into()));
@@ -2046,19 +2059,6 @@ impl Interpreter {
                             .into(),
                     ));
                 }
-                #[cfg(feature = "greeners-timeseries")]
-                Value::DecompResult(_) | Value::MstlResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support seasonal decomposition — use print()".into(),
-                    ));
-                }
-                #[cfg(feature = "greeners-timeseries")]
-                Value::UCResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support UCM (variance parameters, not β) — use print()"
-                            .into(),
-                    ));
-                }
                 #[cfg(feature = "greeners-glm")]
                 Value::GamResult(_) => {
                     return Err(HayashiError::Runtime(
@@ -2083,12 +2083,6 @@ impl Interpreter {
                     return Err(HayashiError::Runtime(
                         "esttab() does not support SVAR (structural A/B matrices) — use print()"
                             .into(),
-                    ));
-                }
-                #[cfg(feature = "greeners-timeseries")]
-                Value::EtsResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support ETS (smoothing parameters) — use print()".into(),
                     ));
                 }
                 _ => {

@@ -632,7 +632,6 @@ impl Interpreter {
                         "autoreg(df, var, lags=p, trend=\"c\"|\"ct\"|\"t\"|\"n\")".into(),
                     ));
                 }
-
                 let df_name = match &args[0] {
                     Expr::Var(n) => n.clone(),
                     _ => {
@@ -646,7 +645,6 @@ impl Interpreter {
                     _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
                 };
                 let df = self.maybe_filter_df(&df, opts)?;
-
                 let col_name = match &args[1] {
                     Expr::Var(n) | Expr::Str(n) => n.clone(),
                     _ => {
@@ -655,24 +653,22 @@ impl Interpreter {
                         ))
                     }
                 };
-
-                let y = ndarray::Array1::from(self.eval_col_expr(&Expr::Var(col_name), &df)?);
-
-                let lags = match opt_map.get("lags") {
-                    Some(Value::Int(v)) => *v as usize,
-                    Some(Value::Float(v)) => *v as usize,
-                    _ => 1,
-                };
-
-                let trend = match opt_map.get("trend") {
-                    Some(Value::Str(s)) => s.clone(),
-                    _ => "c".to_string(),
-                };
-
-                let result = greeners::AutoReg::fit(&y, lags, None, &trend)
-                    .map_err(|e| self.rt_err(format!("autoreg: {e}")))?;
-
-                Ok(Value::AutoRegResult(Arc::new(result)))
+                let mut plugin_options = HashMap::new();
+                for key in ["lags", "trend"] {
+                    if let Some(value) = opt_map.get(key) {
+                        plugin_options.insert(key.to_string(), value.clone());
+                    }
+                }
+                let plugin_args = vec![Value::DataFrame(df), Value::Str(col_name)];
+                if let Some(value) =
+                    self.call_builtin_plugin("autoreg", plugin_args, plugin_options)?
+                {
+                    return Ok(Some(value));
+                }
+                return Err(HayashiError::Runtime(
+                    "autoreg: no plugin registered for builtin 'autoreg' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                ));
             }
 
             // ── ardl ─────────────────────────────────────────────────────────
@@ -684,9 +680,7 @@ impl Interpreter {
                         "ardl(y ~ x1 + x2, df, lags=p, xlags=q)".into(),
                     ));
                 }
-
                 let formula_ast = self.resolve_formula(&args[0])?;
-
                 let df_name = match &args[1] {
                     Expr::Var(n) => n.clone(),
                     _ => {
@@ -700,41 +694,45 @@ impl Interpreter {
                     _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
                 };
                 let df = self.maybe_filter_df(&df_raw, opts)?;
-
-                let y_lags = match opt_map.get("lags") {
-                    Some(Value::Int(v)) => *v as usize,
-                    Some(Value::Float(v)) => *v as usize,
-                    _ => 1,
-                };
-
-                let x_lags = match opt_map.get("xlags") {
-                    Some(Value::Int(v)) => *v as usize,
-                    Some(Value::Float(v)) => *v as usize,
-                    _ => 1,
-                };
-
-                let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-                // to_design_matrix retorna (y, x_com_constante)
-                let (y_vec, x_with_const) = df
-                    .to_design_matrix(&g_formula)
-                    .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-                // ARDL::fit adds its own constant; remove intercept column
-                let x_no_const = if x_with_const.ncols() > 1 {
-                    x_with_const.slice(ndarray::s![.., 1..]).to_owned()
-                } else {
+                let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+                if g_formula.independents.is_empty() {
                     return Err(HayashiError::Runtime(
                         "ardl: formula must have at least one regressor besides intercept".into(),
                     ));
-                };
-
-                let y_arr = ndarray::Array1::from_vec(y_vec.to_vec());
-
-                let result = greeners::ARDL::fit(&y_arr, &x_no_const, y_lags, x_lags)
-                    .map_err(|e| self.rt_err(format!("ardl: {e}")))?;
-
-                Ok(Value::ArdlResult(Arc::new(result)))
+                }
+                let mut plugin_options = HashMap::new();
+                for key in ["lags", "xlags"] {
+                    if let Some(value) = opt_map.get(key) {
+                        plugin_options.insert(key.to_string(), value.clone());
+                    }
+                }
+                plugin_options.insert(
+                    "terms".into(),
+                    Value::List(Arc::new(
+                        display_names.iter().cloned().map(Value::Str).collect(),
+                    )),
+                );
+                let plugin_args = vec![
+                    Value::DataFrame(df),
+                    Value::Str(g_formula.dependent.clone()),
+                    Value::List(Arc::new(
+                        g_formula
+                            .independents
+                            .iter()
+                            .cloned()
+                            .map(Value::Str)
+                            .collect(),
+                    )),
+                ];
+                if let Some(value) =
+                    self.call_builtin_plugin("ardl", plugin_args, plugin_options)?
+                {
+                    return Ok(Some(value));
+                }
+                return Err(HayashiError::Runtime(
+                    "ardl: no plugin registered for builtin 'ardl' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                ));
             }
 
             // ── kalman ───────────────────────────────────────────────────────

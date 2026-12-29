@@ -131,54 +131,35 @@ impl Interpreter {
                 ))
             }
         };
-        let y = get_col_f64(&df, &var_name)?;
-        // Rule for aliases:
-        //   ses         → trend=none, seasonal=none
-        //   hwes        → trend=add,  seasonal=add
-        //   ets         → uses explicit options (default: add, add)
         let (trend_def, seas_def) = match func {
             "ses" => ("none", "none"),
             "hwes" | "holtwinters" => ("add", "add"),
             _ => ("add", "add"),
         };
-        let trend_str = match opt_map.get("trend") {
+        let mut plugin_options = HashMap::new();
+        for key in ["period", "damped"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        let trend = match opt_map.get("trend") {
             Some(Value::Str(s)) => s.clone(),
             _ => trend_def.to_string(),
         };
-        let seas_str = match opt_map.get("seasonal") {
+        let seasonal = match opt_map.get("seasonal") {
             Some(Value::Str(s)) => s.clone(),
             _ => seas_def.to_string(),
         };
-        let period = match opt_map.get("period") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 12,
-        };
-        let damped = match opt_map.get("damped") {
-            Some(Value::Bool(b)) => *b,
-            Some(Value::Str(s)) => s == "true" || s == "yes",
-            _ => false,
-        };
-        let trend_opt: Option<&str> = if trend_str == "none" {
-            None
-        } else {
-            Some(&trend_str)
-        };
-        let seas_opt: Option<&str> = if seas_str == "none" {
-            None
-        } else {
-            Some(&seas_str)
-        };
-        let seas_period = if seas_opt.is_some() { period } else { 0 };
-        let result = greeners::ExponentialSmoothing::fit(
-            &ndarray::Array1::from(y.to_vec()),
-            trend_opt,
-            seas_opt,
-            seas_period,
-            damped,
-        )
-        .map_err(|e| self.rt_err(format!("ets: {e}")))?;
-        Ok(Value::EtsResult(Arc::new(result)))
+        plugin_options.insert("trend".into(), Value::Str(trend));
+        plugin_options.insert("seasonal".into(), Value::Str(seasonal));
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(var_name)];
+        if let Some(value) = self.call_builtin_plugin("ets", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "ets: no plugin registered for builtin 'ets' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-panel")]

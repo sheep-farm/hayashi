@@ -9,6 +9,53 @@ use crate::lang::interpreter::ols_view::OlsView;
 /// DFM and minor normality / functional-form diagnostics.
 /// Extracted from `eval_call` (see src/lang/interpreter.rs).
 impl Interpreter {
+    #[cfg(feature = "greeners-timeseries")]
+    fn series_plugin_model(
+        &mut self,
+        kind: &str,
+        args: &[Expr],
+        opt_map: &HashMap<String, Value>,
+        keys: &[&str],
+        context: &str,
+    ) -> Result<Value> {
+        if args.len() < 2 {
+            return Err(HayashiError::Runtime(format!("{context}(df, var, ...)")));
+        }
+        let df_name = match &args[0] {
+            Expr::Var(n) => n.clone(),
+            _ => {
+                return Err(HayashiError::Type(
+                    "first argument must be a DataFrame".into(),
+                ))
+            }
+        };
+        let df = match self.env.get(&df_name) {
+            Some(Value::DataFrame(d)) => d.clone(),
+            _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
+        };
+        let var_name = match &args[1] {
+            Expr::Var(n) | Expr::Str(n) => n.clone(),
+            _ => {
+                return Err(HayashiError::Type(
+                    "second argument must be a variable name".into(),
+                ))
+            }
+        };
+        let mut plugin_options = HashMap::new();
+        for key in keys {
+            if let Some(value) = opt_map.get(*key) {
+                plugin_options.insert((*key).to_string(), value.clone());
+            }
+        }
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(var_name)];
+        if let Some(value) = self.call_builtin_plugin(kind, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{kind}: no plugin registered for builtin '{kind}' (register GreenersPlugin as 'greeners')"
+        )))
+    }
+
     pub(super) fn eval_call_estimators_timeseries(
         &mut self,
         func: &str,
@@ -2341,39 +2388,13 @@ impl Interpreter {
                 "decompose(df, var, period=12, model=additive)".into(),
             ));
         }
-        let df_name = match &args[0] {
-            Expr::Var(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "first argument must be a DataFrame".into(),
-                ))
-            }
-        };
-        let df = match self.env.get(&df_name) {
-            Some(Value::DataFrame(d)) => d.clone(),
-            _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
-        };
-        let var_name = match &args[1] {
-            Expr::Var(n) | Expr::Str(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "second argument must be a variable name".into(),
-                ))
-            }
-        };
-        let series = ndarray::Array1::from(get_col_f64(&df, &var_name)?);
-        let period = match opt_map.get("period") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 12,
-        };
-        let model_str = match opt_map.get("model") {
-            Some(Value::Str(s)) => s.as_str(),
-            _ => "additive",
-        };
-        let result = greeners::Decomposition::seasonal_decompose(&series, period, model_str)
-            .map_err(|e| self.rt_err(format!("decompose: {e}")))?;
-        Ok(Value::DecompResult(Arc::new(result)))
+        self.series_plugin_model(
+            "decompose",
+            args,
+            opt_map,
+            &["period", "model"],
+            "decompose",
+        )
     }
 
     #[cfg(feature = "greeners-timeseries")]
@@ -2389,45 +2410,7 @@ impl Interpreter {
                 "stl(df, var, period=12, sw=7, tw=0)".into(),
             ));
         }
-        let df_name = match &args[0] {
-            Expr::Var(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "first argument must be a DataFrame".into(),
-                ))
-            }
-        };
-        let df = match self.env.get(&df_name) {
-            Some(Value::DataFrame(d)) => d.clone(),
-            _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
-        };
-        let var_name = match &args[1] {
-            Expr::Var(n) | Expr::Str(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "second argument must be a variable name".into(),
-                ))
-            }
-        };
-        let series = ndarray::Array1::from(get_col_f64(&df, &var_name)?);
-        let period = match opt_map.get("period") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 12,
-        };
-        let sw = match opt_map.get("sw") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 7,
-        };
-        let tw = match opt_map.get("tw") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 0,
-        };
-        let result = greeners::Decomposition::stl(&series, period, sw, tw)
-            .map_err(|e| self.rt_err(format!("stl: {e}")))?;
-        Ok(Value::DecompResult(Arc::new(result)))
+        self.series_plugin_model("stl", args, opt_map, &["period", "sw", "tw"], "stl")
     }
 
     #[cfg(feature = "greeners-timeseries")]
@@ -2443,45 +2426,7 @@ impl Interpreter {
                 "mstl(df, var, periods=[7,365])".into(),
             ));
         }
-        let df_name = match &args[0] {
-            Expr::Var(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "first argument must be a DataFrame".into(),
-                ))
-            }
-        };
-        let df = match self.env.get(&df_name) {
-            Some(Value::DataFrame(d)) => d.clone(),
-            _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
-        };
-        let var_name = match &args[1] {
-            Expr::Var(n) | Expr::Str(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "second argument must be a variable name".into(),
-                ))
-            }
-        };
-        let series = ndarray::Array1::from(get_col_f64(&df, &var_name)?);
-        let periods: Vec<usize> = match opt_map.get("periods") {
-            Some(Value::List(lst)) => lst
-                .iter()
-                .map(|v| match v {
-                    Value::Int(i) => Ok(*i as usize),
-                    Value::Float(f) => Ok(*f as usize),
-                    _ => Err(HayashiError::Type(
-                        "periods= must be a list de inteiros".into(),
-                    )),
-                })
-                .collect::<Result<_>>()?,
-            Some(Value::Int(i)) => vec![*i as usize],
-            Some(Value::Float(f)) => vec![*f as usize],
-            _ => vec![7, 365],
-        };
-        let result = greeners::mstl::MSTL::fit(&series, &periods)
-            .map_err(|e| self.rt_err(format!("mstl: {e}")))?;
-        Ok(Value::MstlResult(Arc::new(result)))
+        self.series_plugin_model("mstl", args, opt_map, &["periods"], "mstl")
     }
 
     pub(super) fn proptest(
@@ -2921,67 +2866,13 @@ impl Interpreter {
                 "ucm(df, var, level=local_linear, seasonal=stochastic, period=12)".into(),
             ));
         }
-        let df_name = match &args[0] {
-            Expr::Var(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "first argument must be a DataFrame".into(),
-                ))
-            }
-        };
-        let df = match self.env.get(&df_name) {
-            Some(Value::DataFrame(d)) => d.clone(),
-            _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
-        };
-        let var_name = match &args[1] {
-            Expr::Var(n) | Expr::Str(n) => n.clone(),
-            _ => {
-                return Err(HayashiError::Type(
-                    "second argument must be a variable name".into(),
-                ))
-            }
-        };
-        let y = ndarray::Array1::from(get_col_f64(&df, &var_name)?);
-
-        let level = match opt_map.get("level") {
-        Some(Value::Str(s)) => match s.to_lowercase().as_str() {
-            "local_level" | "ll"            => greeners::unobserved_components::UCLevel::LocalLevel,
-            "local_linear" | "local_linear_trend" | "llt" => greeners::unobserved_components::UCLevel::LocalLinearTrend,
-            "smooth_trend" | "st"           => greeners::unobserved_components::UCLevel::SmoothTrend,
-            "random_walk" | "rw"            => greeners::unobserved_components::UCLevel::RandomWalk,
-            other => return Err(HayashiError::Runtime(format!(
-                "ucm: level='{other}' unknown — use: local_level, local_linear, smooth_trend, random_walk"
-            ))),
-        },
-        _ => greeners::unobserved_components::UCLevel::LocalLinearTrend,
-    };
-
-        let period = match opt_map.get("period") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 12,
-        };
-
-        let seasonal = match opt_map.get("seasonal") {
-            Some(Value::Str(s)) => match s.to_lowercase().as_str() {
-                "none" => greeners::unobserved_components::UCSeasonal::None,
-                "deterministic" => {
-                    greeners::unobserved_components::UCSeasonal::Deterministic(period)
-                }
-                "stochastic" => greeners::unobserved_components::UCSeasonal::Stochastic(period),
-                other => {
-                    return Err(HayashiError::Runtime(format!(
-                        "ucm: seasonal='{other}' unknown — use: none, deterministic, stochastic"
-                    )))
-                }
-            },
-            _ => greeners::unobserved_components::UCSeasonal::None,
-        };
-
-        let result =
-            greeners::unobserved_components::UnobservedComponents::fit(&y, level, seasonal)
-                .map_err(|e| self.rt_err(format!("ucm: {e}")))?;
-        Ok(Value::UCResult(Arc::new(result)))
+        self.series_plugin_model(
+            "ucm",
+            args,
+            opt_map,
+            &["level", "seasonal", "period"],
+            "ucm",
+        )
     }
 
     #[cfg(feature = "greeners-glm")]

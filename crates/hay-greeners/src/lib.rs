@@ -201,6 +201,34 @@ impl Plugin for GreenersPlugin {
                 name: "gmm",
                 function: "gmm",
             },
+            PluginBuiltin {
+                name: "autoreg",
+                function: "autoreg",
+            },
+            PluginBuiltin {
+                name: "ardl",
+                function: "ardl",
+            },
+            PluginBuiltin {
+                name: "ets",
+                function: "ets",
+            },
+            PluginBuiltin {
+                name: "decompose",
+                function: "decompose",
+            },
+            PluginBuiltin {
+                name: "stl",
+                function: "stl",
+            },
+            PluginBuiltin {
+                name: "mstl",
+                function: "mstl",
+            },
+            PluginBuiltin {
+                name: "ucm",
+                function: "ucm",
+            },
         ]
     }
 
@@ -254,6 +282,13 @@ impl Plugin for GreenersPlugin {
             "cpoisson" => handle_conditional("cpoisson", args, options),
             "cmnlogit" => handle_conditional("cmnlogit", args, options),
             "gmm" => handle_gmm(args, options),
+            "autoreg" => handle_autoreg(args, options),
+            "ardl" => handle_ardl(args, options),
+            "ets" => handle_ets(args, options),
+            "decompose" => handle_decompose("decompose", args, options),
+            "stl" => handle_decompose("stl", args, options),
+            "mstl" => handle_mstl(args, options),
+            "ucm" => handle_ucm(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -2745,6 +2780,496 @@ fn handle_gmm(
     ] {
         model.fit.insert(key.into(), value);
     }
+    Ok(PluginValue::Model(model))
+}
+
+fn series_arg(
+    args: &[PluginValue],
+    index: usize,
+    label: &str,
+) -> Result<(Array1<f64>, String), PluginError> {
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{label}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let col_name = arg(args, 1, "series")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{label}: series column must be a string")))?
+        .to_string();
+    let values = column_f64(table, &col_name)?;
+    let _ = index;
+    Ok((Array1::from(values), col_name))
+}
+
+fn handle_autoreg(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "trend"])?;
+    let lags = match options.get("lags") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => {
+            return Err(PluginError::new(
+                "autoreg: lags must be non-negative integer",
+            ))
+        }
+    };
+    let trend = option_string(options, "trend")?.unwrap_or_else(|| "c".to_string());
+    let (y, _) = series_arg(args, 1, "autoreg")?;
+    let result = greeners::AutoReg::fit(&y, lags, None, &trend)
+        .map_err(|error| PluginError::new(format!("autoreg failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "AR(lags={}, n={}), R2={:.4}",
+        result.lags, result.n_obs, result.r_squared
+    );
+    let mut model = PluginModel::new("AutoRegResult", summary)
+        .with_coefficients(
+            result.param_names.clone(),
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.residuals = Some(result.residuals.to_vec());
+    model.fitted_values = Some(result.fitted_values.to_vec());
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("r2", result.r_squared),
+        ("r_squared", result.r_squared),
+        ("adj_r2", result.adj_r_squared),
+        ("aic", result.aic),
+        ("bic", result.bic),
+        ("lags", result.lags as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model
+        .extras
+        .insert("trend".into(), PluginValue::Text(result.trend.clone()));
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_ardl(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "xlags", "terms"])?;
+    let y_lags = match options.get("lags") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new("ardl: lags must be non-negative integer")),
+    };
+    let x_lags = match options.get("xlags") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 1,
+        Some(_) => return Err(PluginError::new("ardl: xlags must be non-negative integer")),
+    };
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "ardl: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("ardl: y column must be a string"))?;
+    let mut design_opts = BTreeMap::new();
+    design_opts.insert("intercept".into(), PluginValue::Bool(false));
+    if let Some(terms) = options.get("terms") {
+        design_opts.insert("terms".into(), terms.clone());
+    }
+    let (y, x, _terms) =
+        build_table_design(table, y_name, args.get(2), &design_opts, false, "", "ardl")?;
+    if x.ncols() == 0 {
+        return Err(PluginError::new(
+            "ardl: formula must have at least one regressor besides intercept",
+        ));
+    }
+    let result = greeners::ARDL::fit(&y, &x, y_lags, x_lags)
+        .map_err(|error| PluginError::new(format!("ardl failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "ARDL(y_lags={}, x_lags={}, n={}), R2={:.4}",
+        result.y_lags, result.x_lags, result.n_obs, result.r_squared
+    );
+    let mut model = PluginModel::new("ArdlResult", summary)
+        .with_coefficients(
+            result.param_names.clone(),
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.residuals = Some(result.residuals.to_vec());
+    model.fitted_values = Some(result.fitted_values.to_vec());
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("r2", result.r_squared),
+        ("r_squared", result.r_squared),
+        ("adj_r2", result.adj_r_squared),
+        ("aic", result.aic),
+        ("bic", result.bic),
+        ("y_lags", result.y_lags as f64),
+        ("x_lags", result.x_lags as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_ets(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["trend", "seasonal", "period", "damped"])?;
+    let trend_str = option_string(options, "trend")?.unwrap_or_else(|| "add".to_string());
+    let seas_str = option_string(options, "seasonal")?.unwrap_or_else(|| "add".to_string());
+    let period = match options.get("period") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 12,
+        Some(_) => return Err(PluginError::new("ets: period must be non-negative integer")),
+    };
+    let damped = match options.get("damped") {
+        Some(PluginValue::Bool(b)) => *b,
+        Some(PluginValue::Text(s)) => s == "true" || s == "yes",
+        Some(PluginValue::Nil) | None => false,
+        Some(_) => return Err(PluginError::new("ets: damped must be boolean")),
+    };
+    let trend_opt = if trend_str == "none" {
+        None
+    } else {
+        Some(trend_str.as_str())
+    };
+    let seas_opt = if seas_str == "none" {
+        None
+    } else {
+        Some(seas_str.as_str())
+    };
+    let seas_period = if seas_opt.is_some() { period } else { 0 };
+    let (y, _) = series_arg(args, 1, "ets")?;
+    let result = greeners::ExponentialSmoothing::fit(&y, trend_opt, seas_opt, seas_period, damped)
+        .map_err(|error| PluginError::new(format!("ets failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "ETS({}, trend={}, n={})",
+        result.seasonal_type, result.trend_type, result.n_obs
+    );
+    let mut model = PluginModel::new("EtsResult", summary)
+        .with_coefficients(
+            vec!["comp0".into(), "comp1".into(), "comp2".into()],
+            vec![0.0; 3],
+            vec![0.0; 3],
+            vec![0.0; 3],
+            vec![1.0; 3],
+        )
+        .with_display(display);
+    model.residuals = Some(result.residuals.to_vec());
+    model.fitted_values = Some(result.fitted_values.to_vec());
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("sse", result.sse),
+        ("aic", result.aic),
+        ("bic", result.bic),
+        ("alpha", result.alpha),
+        ("phi", result.phi.unwrap_or(f64::NAN)),
+        ("seasonal_periods", result.seasonal_periods as f64),
+        ("damped", result.damped as u8 as f64),
+        ("last_level", result.last_level),
+        ("last_trend", result.last_trend),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    if let Some(beta) = result.beta {
+        model.fit.insert("beta".into(), beta);
+    }
+    if let Some(gamma) = result.gamma {
+        model.fit.insert("gamma".into(), gamma);
+    }
+    model.extras.insert(
+        "trend_type".into(),
+        PluginValue::Text(result.trend_type.clone()),
+    );
+    model.extras.insert(
+        "seasonal_type".into(),
+        PluginValue::Text(result.seasonal_type.clone()),
+    );
+    model.extras.insert(
+        "level".into(),
+        PluginValue::float_array(result.level.to_vec()),
+    );
+    model.extras.insert(
+        "trend".into(),
+        PluginValue::float_array(result.trend.to_vec()),
+    );
+    model.extras.insert(
+        "seasonal".into(),
+        PluginValue::float_array(result.seasonal.to_vec()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_decompose(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let period = match options.get("period") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 12,
+        Some(_) => return Err(PluginError::new(format!("{kind}: period must be integer"))),
+    };
+    let result = if kind == "stl" {
+        reject_unknown_options(options, &["period", "sw", "tw"])?;
+        let sw = match options.get("sw") {
+            Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+            Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+            Some(PluginValue::Nil) | None => 7,
+            Some(_) => return Err(PluginError::new("stl: sw must be integer")),
+        };
+        let tw = match options.get("tw") {
+            Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+            Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+            Some(PluginValue::Nil) | None => 0,
+            Some(_) => return Err(PluginError::new("stl: tw must be integer")),
+        };
+        let (y, _) = series_arg(args, 1, "stl")?;
+        greeners::Decomposition::stl(&y, period, sw, tw)
+    } else {
+        reject_unknown_options(options, &["period", "model"])?;
+        let model_str = option_string(options, "model")?.unwrap_or_else(|| "additive".to_string());
+        let (y, _) = series_arg(args, 1, "decompose")?;
+        greeners::Decomposition::seasonal_decompose(&y, period, &model_str)
+    }
+    .map_err(|error| PluginError::new(format!("{kind} failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Decomposition(n={}, model={})",
+        result.observed.len(),
+        result.model
+    );
+    let mut model = PluginModel::new("DecompResult", summary).with_display(display);
+    let n = result.observed.len();
+    model.fit.insert("n".into(), n as f64);
+    model.fit.insert("n_obs".into(), n as f64);
+    model
+        .extras
+        .insert("model".into(), PluginValue::Text(result.model.clone()));
+    model.extras.insert(
+        "observed".into(),
+        PluginValue::float_array(result.observed.to_vec()),
+    );
+    model.extras.insert(
+        "trend".into(),
+        PluginValue::float_array(result.trend.to_vec()),
+    );
+    model.extras.insert(
+        "seasonal".into(),
+        PluginValue::float_array(result.seasonal.to_vec()),
+    );
+    model.extras.insert(
+        "residual".into(),
+        PluginValue::float_array(result.residual.to_vec()),
+    );
+    model.residuals = Some(result.residual.to_vec());
+    model.fitted_values = Some(result.observed.to_vec());
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_mstl(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["periods"])?;
+    let periods: Vec<usize> = match options.get("periods") {
+        None | Some(PluginValue::Nil) => vec![7, 365],
+        Some(PluginValue::Int(i)) if *i >= 0 => vec![*i as usize],
+        Some(PluginValue::Float(f)) if *f >= 0.0 => vec![*f as usize],
+        Some(PluginValue::List(items)) => items
+            .iter()
+            .map(|item| match item {
+                PluginValue::Int(i) if *i >= 0 => Ok(*i as usize),
+                PluginValue::Float(f) if *f >= 0.0 => Ok(*f as usize),
+                _ => Err(PluginError::new("mstl: periods must be a list of integers")),
+            })
+            .collect::<Result<_, _>>()?,
+        Some(PluginValue::Array(array)) => {
+            if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+                values
+                    .iter()
+                    .map(|value| {
+                        let value = value.unwrap_or(-1);
+                        if value < 0 {
+                            Err(PluginError::new("mstl: periods must be non-negative"))
+                        } else {
+                            Ok(value as usize)
+                        }
+                    })
+                    .collect::<Result<_, _>>()?
+            } else if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+                values
+                    .iter()
+                    .map(|value| {
+                        let value = value.unwrap_or(-1.0);
+                        if value < 0.0 {
+                            Err(PluginError::new("mstl: periods must be non-negative"))
+                        } else {
+                            Ok(value as usize)
+                        }
+                    })
+                    .collect::<Result<_, _>>()?
+            } else {
+                return Err(PluginError::new("mstl: periods must be a list of integers"));
+            }
+        }
+        Some(_) => return Err(PluginError::new("mstl: periods must be integer or list")),
+    };
+    let (y, _) = series_arg(args, 1, "mstl")?;
+    let result = greeners::mstl::MSTL::fit(&y, &periods)
+        .map_err(|error| PluginError::new(format!("mstl failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!("MSTL(periods={:?}), n={}", result.periods, result.n_obs);
+    let mut model = PluginModel::new("MstlResult", summary).with_display(display);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_periods".into(), result.periods.len() as f64);
+    model.extras.insert(
+        "trend".into(),
+        PluginValue::float_array(result.trend.to_vec()),
+    );
+    model.extras.insert(
+        "resid".into(),
+        PluginValue::float_array(result.resid.to_vec()),
+    );
+    model.extras.insert(
+        "observed".into(),
+        PluginValue::float_array(result.observed().to_vec()),
+    );
+    for (index, seasonal) in result.seasonal.iter().enumerate() {
+        model.extras.insert(
+            format!("seasonal_idx_{index}"),
+            PluginValue::float_array(seasonal.to_vec()),
+        );
+        if let Some(period) = result.periods.get(index) {
+            model.extras.insert(
+                format!("seasonal_{period}"),
+                PluginValue::float_array(seasonal.to_vec()),
+            );
+        }
+    }
+    model.residuals = Some(result.resid.to_vec());
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_ucm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["level", "seasonal", "period"])?;
+    let level_str = option_string(options, "level")?.unwrap_or_else(|| "local_linear".to_string());
+    let level = match level_str.to_lowercase().as_str() {
+        "local_level" | "ll" => greeners::unobserved_components::UCLevel::LocalLevel,
+        "local_linear" | "local_linear_trend" | "llt" => {
+            greeners::unobserved_components::UCLevel::LocalLinearTrend
+        }
+        "smooth_trend" | "st" => greeners::unobserved_components::UCLevel::SmoothTrend,
+        "random_walk" | "rw" => greeners::unobserved_components::UCLevel::RandomWalk,
+        other => {
+            return Err(PluginError::new(format!(
+                "ucm: level='{other}' unknown — use: local_level, local_linear, smooth_trend, random_walk"
+            )))
+        }
+    };
+    let period = match options.get("period") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 12,
+        Some(_) => return Err(PluginError::new("ucm: period must be integer")),
+    };
+    let seasonal_str = option_string(options, "seasonal")?.unwrap_or_else(|| "none".to_string());
+    let seasonal = match seasonal_str.to_lowercase().as_str() {
+        "none" => greeners::unobserved_components::UCSeasonal::None,
+        "deterministic" => greeners::unobserved_components::UCSeasonal::Deterministic(period),
+        "stochastic" => greeners::unobserved_components::UCSeasonal::Stochastic(period),
+        other => {
+            return Err(PluginError::new(format!(
+                "ucm: seasonal='{other}' unknown — use: none, deterministic, stochastic"
+            )))
+        }
+    };
+    let (y, _) = series_arg(args, 1, "ucm")?;
+    let result = greeners::unobserved_components::UnobservedComponents::fit(&y, level, seasonal)
+        .map_err(|error| PluginError::new(format!("ucm failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "UC(level={:?}, seasonal={:?}), n={}, logLik={:.4}",
+        result.level_type, result.seasonal_type, result.n_obs, result.log_likelihood
+    );
+    let mut model = PluginModel::new("UCResult", summary).with_display(display);
+    model.residuals = Some(result.residuals.to_vec());
+    for (key, value) in [
+        ("log_lik", result.log_likelihood),
+        ("log_likelihood", result.log_likelihood),
+        ("aic", result.aic),
+        ("bic", result.bic),
+        ("n", result.n_obs as f64),
+        ("n_obs", result.n_obs as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "level_type".into(),
+        PluginValue::Text(format!("{:?}", result.level_type)),
+    );
+    model.extras.insert(
+        "seasonal_type".into(),
+        PluginValue::Text(format!("{:?}", result.seasonal_type)),
+    );
+    model.extras.insert(
+        "level".into(),
+        PluginValue::float_array(result.level.to_vec()),
+    );
+    if let Some(trend) = &result.trend {
+        model
+            .extras
+            .insert("trend".into(), PluginValue::float_array(trend.to_vec()));
+    }
+    if let Some(seasonal) = &result.seasonal {
+        model.extras.insert(
+            "seasonal".into(),
+            PluginValue::float_array(seasonal.to_vec()),
+        );
+    }
+    let variance_table = coef_table(
+        &result.param_names,
+        &result.params,
+        &vec![0.0; result.params.len()],
+        &vec![0.0; result.params.len()],
+        &vec![1.0; result.params.len()],
+    )?;
+    model.extras.insert(
+        "variance_coefficients".into(),
+        PluginValue::Table(variance_table),
+    );
     Ok(PluginValue::Model(model))
 }
 

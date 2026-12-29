@@ -245,12 +245,6 @@ pub enum Value {
     MarkovResult(Arc<greeners::markov::MarkovSwitchingResult>),
     #[cfg(feature = "greeners-timeseries")]
     VarmaResult(Arc<greeners::varma::VarmaResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    DecompResult(Arc<greeners::decomposition::DecompositionResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    MstlResult(Arc<greeners::mstl::MSTLResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    UCResult(Arc<greeners::unobserved_components::UCResult>),
     #[cfg(feature = "greeners-glm")]
     GamResult(Arc<greeners::glmgam::GamResult>),
     #[cfg(feature = "greeners-imputation")]
@@ -259,13 +253,6 @@ pub enum Value {
     MSARResult(Arc<greeners::markov_autoreg::MarkovAutoregResult>),
     #[cfg(feature = "greeners-timeseries")]
     SVarResult(Arc<greeners::svar::SVarResult>),
-
-    #[cfg(feature = "greeners-timeseries")]
-    EtsResult(Arc<greeners::ets::ETSResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    AutoRegResult(Arc<greeners::autoreg::AutoRegResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    ArdlResult(Arc<greeners::autoreg::ARDLResult>),
     #[cfg(feature = "greeners-timeseries")]
     LocalLevelResult(Arc<greeners::statespace::LocalLevelResult>),
     #[cfg(feature = "greeners-ml")]
@@ -606,12 +593,6 @@ impl std::fmt::Display for Value {
             Value::MarkovResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::VarmaResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::DecompResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::MstlResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::UCResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]
             Value::GamResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-imputation")]
@@ -620,12 +601,6 @@ impl std::fmt::Display for Value {
             Value::MSARResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::SVarResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::EtsResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::AutoRegResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::ArdlResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::LocalLevelResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ml")]

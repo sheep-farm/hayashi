@@ -72,17 +72,7 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         #[cfg(feature = "greeners-timeseries")]
         Value::GarchResult(r) => garch_children(r),
         #[cfg(feature = "greeners-timeseries")]
-        Value::EtsResult(r) => ets_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::MstlResult(r) => mstl_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::UCResult(r) => uc_children(r),
-        #[cfg(feature = "greeners-timeseries")]
         Value::LocalLevelResult(r) => local_level_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::AutoRegResult(r) => autoreg_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::ArdlResult(r) => ardl_children(r),
         #[cfg(feature = "greeners-timeseries")]
         Value::VarResult(r) => var_children(r),
         #[cfg(feature = "greeners-timeseries")]
@@ -116,8 +106,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::RollingResult(r) => rolling_children(r),
         #[cfg(feature = "greeners-ols")]
         Value::RecursiveLSResult(r) => recursive_ls_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::DecompResult(r) => decomp_children(r),
         Value::DiagResult(r) => diag_children(r),
         #[cfg(feature = "greeners-ml")]
         Value::KmeansResult(r) => kmeans_children(r),
@@ -215,49 +203,12 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             "GarchResult",
         ),
         #[cfg(feature = "greeners-timeseries")]
-        Value::EtsResult(r) => (
-            format!(
-                "ETS({},{}), n={}, sse={:.4}",
-                r.trend_type, r.seasonal_type, r.n_obs, r.sse
-            ),
-            "EtsResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::MstlResult(r) => (
-            format!("MSTL(periods={:?}), n={}", r.periods, r.n_obs),
-            "MstlResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::UCResult(r) => (
-            format!(
-                "UC(level={:?}, seasonal={:?}), n={}, logLik={:.4}",
-                r.level_type, r.seasonal_type, r.n_obs, r.log_likelihood
-            ),
-            "UCResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
         Value::LocalLevelResult(r) => (
             format!(
                 "LocalLevel(n={}, sigma_obs={:.4}, sigma_state={:.4})",
                 r.n_obs, r.sigma_obs, r.sigma_state
             ),
             "LocalLevelResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::AutoRegResult(r) => (
-            format!(
-                "AutoReg(lags={}), n={}, R2={:.4}",
-                r.lags, r.n_obs, r.r_squared
-            ),
-            "AutoRegResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::ArdlResult(r) => (
-            format!(
-                "ARDL(y_lags={}, x_lags={}), n={}, R2={:.4}",
-                r.y_lags, r.x_lags, r.n_obs, r.r_squared
-            ),
-            "ArdlResult",
         ),
         #[cfg(feature = "greeners-timeseries")]
         Value::VarResult(r) => (
@@ -388,11 +339,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::RecursiveLSResult(r) => (
             format!("RecursiveLS(n={}, k={})", r.n_obs, r.params_history.ncols()),
             "RecursiveLSResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::DecompResult(r) => (
-            format!("Decomp({}), n={}", r.model, r.observed.len()),
-            "DecompResult",
         ),
         Value::DiagResult(r) => (
             format!("Diagnostic({} fields)", r.fields.len()),

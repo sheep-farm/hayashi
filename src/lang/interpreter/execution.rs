@@ -646,7 +646,7 @@ impl Interpreter {
                     "_cons" | "const" | "Intercept" | "(Intercept)"
                 ) || df.get_column(name).is_ok()
             });
-            if names_map_to_df {
+            if !mv.variable_names.is_empty() && names_map_to_df {
                 match kind {
                     "xb" | "fitted" | "linear" | "yhat" => {
                         let x = build_x_from_varnames(df, &mv.variable_names)?;
@@ -682,6 +682,18 @@ impl Interpreter {
                     "fixed effects absorbed — unconditional prediction not available; use β̂ coefficients for odds ratios or marginal effects",
                 )
             }
+            (Value::Model(m), k) if m.type_name() == "EtsResult" => {
+                Self::predict_ets_generic(&m.to_model_view(), k)
+            }
+            (Value::Model(m), k) if m.type_name() == "DecompResult" => {
+                Self::predict_decomp_generic(&m.to_model_view(), k)
+            }
+            (Value::Model(m), k) if m.type_name() == "MstlResult" => {
+                Self::predict_mstl_generic(&m.to_model_view(), k)
+            }
+            (Value::Model(m), k) if m.type_name() == "UCResult" => {
+                Self::predict_ucm_generic(&m.to_model_view(), k)
+            }
             (Value::Model(m), k) => m.predict(k, None),
             #[cfg(feature = "greeners-survival")]
             (Value::CoxResult(r), k) => self.predict_cox_vals(r, k, df),
@@ -698,8 +710,6 @@ impl Interpreter {
                 "varma",
                 "multivariate prediction not supported as a column — use print() for diagnostics",
             ),
-            #[cfg(feature = "greeners-timeseries")]
-            (Value::UCResult(r), k) => self.predict_ucm_vals(r, k),
             #[cfg(feature = "greeners-glm")]
             (Value::GamResult(_), _) => Self::unsupported_predict(
                 "gam",
@@ -718,12 +728,6 @@ impl Interpreter {
 
             #[cfg(feature = "greeners-timeseries")]
             (Value::MSARResult(r), k) => self.predict_msar_vals(r, k),
-            #[cfg(feature = "greeners-timeseries")]
-            (Value::DecompResult(r), k) => self.predict_decomp_vals(r, k),
-            #[cfg(feature = "greeners-timeseries")]
-            (Value::MstlResult(r), k) => self.predict_mstl_vals(r, k),
-            #[cfg(feature = "greeners-timeseries")]
-            (Value::EtsResult(r), k) => self.predict_ets_vals(r, k),
             _ => Err(HayashiError::Type("predict: model type not supported".into())),
         }
     }
@@ -844,6 +848,131 @@ impl Interpreter {
             ))),
         }
     }
+    fn extra_f64_vec(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        key: &str,
+    ) -> Option<Vec<f64>> {
+        match view.extras.get(key) {
+            Some(Value::List(items)) => items
+                .iter()
+                .map(|item| match item {
+                    Value::Float(v) => Some(*v),
+                    Value::Int(v) => Some(*v as f64),
+                    _ => None,
+                })
+                .collect(),
+            _ => None,
+        }
+    }
+
+    fn predict_ets_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        match kind {
+            "fitted" | "yhat" | "xb" => {
+                view.fitted_values
+                    .as_ref()
+                    .map(|v| v.to_vec())
+                    .ok_or_else(|| {
+                        HayashiError::Runtime("predict ets: fitted values unavailable".into())
+                    })
+            }
+            "residuals" | "resid" | "e" => {
+                view.residuals.as_ref().map(|v| v.to_vec()).ok_or_else(|| {
+                    HayashiError::Runtime("predict ets: residuals unavailable".into())
+                })
+            }
+            "level" | "trend" | "seasonal" => Self::extra_f64_vec(view, kind)
+                .ok_or_else(|| HayashiError::Runtime(format!("predict ets: '{kind}' unavailable"))),
+            k => Err(HayashiError::Runtime(format!(
+                "predict ets: kind '{k}' unknown — use: fitted, residuals, level, trend, seasonal"
+            ))),
+        }
+    }
+
+    fn predict_decomp_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        match kind {
+            "trend" | "seasonal" => Self::extra_f64_vec(view, kind).ok_or_else(|| {
+                HayashiError::Runtime(format!("predict decompose: '{kind}' unavailable"))
+            }),
+            "residual" | "resid" | "e" => {
+                view.residuals.as_ref().map(|v| v.to_vec()).ok_or_else(|| {
+                    HayashiError::Runtime("predict decompose: residual unavailable".into())
+                })
+            }
+            "observed" | "fitted" => Self::extra_f64_vec(view, "observed")
+                .or_else(|| view.fitted_values.as_ref().map(|v| v.to_vec()))
+                .ok_or_else(|| {
+                    HayashiError::Runtime("predict decompose: observed unavailable".into())
+                }),
+            k => Err(HayashiError::Runtime(format!(
+                "predict decompose: kind '{k}' unknown — use: trend, seasonal, residual, observed"
+            ))),
+        }
+    }
+
+    fn predict_mstl_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        match kind {
+            "trend" => Self::extra_f64_vec(view, "trend")
+                .ok_or_else(|| HayashiError::Runtime("predict mstl: trend unavailable".into())),
+            "resid" | "residual" | "e" => view
+                .residuals
+                .as_ref()
+                .map(|v| v.to_vec())
+                .or_else(|| Self::extra_f64_vec(view, "resid"))
+                .ok_or_else(|| HayashiError::Runtime("predict mstl: residual unavailable".into())),
+            s if s.starts_with("seasonal") => {
+                let idx = if s == "seasonal" {
+                    0usize
+                } else {
+                    s["seasonal".len()..]
+                        .parse::<usize>()
+                        .map(|n| n.saturating_sub(1))
+                        .unwrap_or(0)
+                };
+                Self::extra_f64_vec(view, &format!("seasonal_idx_{idx}")).ok_or_else(|| {
+                    HayashiError::Runtime(format!(
+                        "predict mstl: seasonal{} component does not exist",
+                        idx + 1
+                    ))
+                })
+            }
+            k => Err(HayashiError::Runtime(format!(
+                "predict mstl: kind '{k}' unknown — use: trend, resid, seasonal, seasonal1, seasonal2, ..."
+            ))),
+        }
+    }
+
+    fn predict_ucm_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        let missing = || {
+            let n = view.n_obs().unwrap_or(0);
+            vec![f64::NAN; n]
+        };
+        match kind {
+            "level" => Ok(Self::extra_f64_vec(view, "level").unwrap_or_else(missing)),
+            "trend" => Ok(Self::extra_f64_vec(view, "trend").unwrap_or_else(missing)),
+            "seasonal" => Ok(Self::extra_f64_vec(view, "seasonal").unwrap_or_else(missing)),
+            "residuals" | "resid" | "e" => {
+                view.residuals.as_ref().map(|v| v.to_vec()).ok_or_else(|| {
+                    HayashiError::Runtime("predict ucm: residuals unavailable".into())
+                })
+            }
+            k => Err(HayashiError::Runtime(format!(
+                "predict ucm: kind '{k}' unknown — use: level, trend, seasonal, residuals"
+            ))),
+        }
+    }
+
     fn predict_beta_generic(
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
@@ -1051,32 +1180,6 @@ impl Interpreter {
             ))),
         }
     }
-
-    #[cfg(feature = "greeners-timeseries")]
-    fn predict_ucm_vals(
-        &self,
-        r: &greeners::unobserved_components::UCResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "level" => Ok(r.level.to_vec()),
-            "trend" => Ok(r
-                .trend
-                .as_ref()
-                .map(|t| t.to_vec())
-                .unwrap_or_else(|| vec![f64::NAN; r.n_obs])),
-            "seasonal" => Ok(r
-                .seasonal
-                .as_ref()
-                .map(|s| s.to_vec())
-                .unwrap_or_else(|| vec![f64::NAN; r.n_obs])),
-            "residuals" | "resid" | "e" => Ok(r.residuals.to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict ucm: kind '{k}' unknown — use: level, trend, seasonal, residuals"
-            ))),
-        }
-    }
-
     #[cfg(feature = "greeners-timeseries")]
     #[allow(dead_code)]
     fn predict_dfm_vals(&self, m: &DFMModel, kind: &str) -> Result<Vec<f64>> {
@@ -1127,67 +1230,7 @@ impl Interpreter {
             ))),
         }
     }
-
     #[cfg(feature = "greeners-timeseries")]
-    fn predict_decomp_vals(
-        &self,
-        r: &greeners::decomposition::DecompositionResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "trend" => Ok(r.trend.to_vec()),
-            "seasonal" => Ok(r.seasonal.to_vec()),
-            "residual" | "resid" | "e" => Ok(r.residual.to_vec()),
-            "observed" | "fitted" => Ok(r.observed.to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict decompose: kind '{k}' unknown — use: trend, seasonal, residual, observed"
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-timeseries")]
-    fn predict_mstl_vals(&self, r: &greeners::mstl::MSTLResult, kind: &str) -> Result<Vec<f64>> {
-        match kind {
-            "trend" => Ok(r.trend.to_vec()),
-            "resid" | "residual" | "e" => Ok(r.resid.to_vec()),
-            s if s.starts_with("seasonal") => {
-                let idx = if s == "seasonal" {
-                    0usize
-                } else {
-                    s["seasonal".len()..]
-                        .parse::<usize>()
-                        .map(|n| n.saturating_sub(1))
-                        .unwrap_or(0)
-                };
-                if idx >= r.seasonal.len() {
-                    return Err(HayashiError::Runtime(format!(
-                        "predict mstl: seasonal{} component does not exist — model has {} periods",
-                        idx + 1,
-                        r.seasonal.len()
-                    )));
-                }
-                Ok(r.seasonal[idx].to_vec())
-            }
-            k => Err(HayashiError::Runtime(format!(
-                "predict mstl: kind '{k}' unknown — use: trend, resid, seasonal, seasonal1, seasonal2, ..."
-            ))),
-        }
-    }
-
-    #[cfg(feature = "greeners-timeseries")]
-    fn predict_ets_vals(&self, r: &greeners::ets::ETSResult, kind: &str) -> Result<Vec<f64>> {
-        match kind {
-            "fitted" | "yhat" | "xb" => Ok(r.fitted_values.to_vec()),
-            "residuals" | "resid" | "e" => Ok(r.residuals.to_vec()),
-            "level" => Ok(r.level.to_vec()),
-            "trend" => Ok(r.trend.to_vec()),
-            "seasonal" => Ok(r.seasonal.to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict ets: kind '{k}' unknown — use: fitted, residuals, level, trend, seasonal"
-            ))),
-        }
-    }
-
     fn unsupported_predict(model: &str, detail: &str) -> Result<Vec<f64>> {
         Err(HayashiError::Runtime(format!("predict {model}: {detail}")))
     }

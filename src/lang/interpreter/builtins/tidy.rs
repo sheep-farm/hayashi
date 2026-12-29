@@ -320,26 +320,6 @@ impl Interpreter {
                                 &r.p_values,
                             );
                         }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::AutoRegResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.param_names.clone(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::ArdlResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.param_names.clone(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.t_values,
-                                &r.p_values,
-                            );
-                        }
                         #[cfg(feature = "greeners-causal")]
                         Value::DidResult(r) => {
                             map = self.build_tidy_simple(
@@ -610,17 +590,6 @@ impl Interpreter {
                             map.insert("p_value".into(), Value::List(Arc::new(nan_col.clone())));
                             map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
                             map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::DecompResult(_) | Value::MstlResult(_) | Value::UCResult(_) => {
-                            // No coefficient-like parameters; return empty tidy table
-                            map.insert("term".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("estimate".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("std_error".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("statistic".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("p_value".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("conf_low".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("conf_high".into(), Value::List(Arc::new(Vec::new())));
                         }
                         #[cfg(feature = "greeners-imputation")]
                         Value::MiceResult(_) => {
