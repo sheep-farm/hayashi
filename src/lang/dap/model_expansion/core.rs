@@ -89,9 +89,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         Value::KMResult(r) => km_children(r),
         #[cfg(feature = "greeners-survival")]
         Value::CoxResult(r) => cox_children(r),
-        Value::LowessResult(r) => lowess_children(r),
-        #[cfg(feature = "greeners-imputation")]
-        Value::MiceResult(r) => mice_children(r),
         #[cfg(feature = "greeners-glm")]
         Value::GamResult(r) => gam_children(r),
         #[cfg(feature = "greeners-ols")]
@@ -99,15 +96,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         #[cfg(feature = "greeners-ols")]
         Value::RecursiveLSResult(r) => recursive_ls_children(r),
         Value::DiagResult(r) => diag_children(r),
-        #[cfg(feature = "greeners-ml")]
-        Value::BartResult(r) => bart_children(r),
-        #[cfg(feature = "greeners-ml")]
-        Value::GpResult(r) => gp_children(r),
-        #[cfg(feature = "greeners-ml")]
-        Value::HierarchicalResult(r) => hierarchical_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        #[cfg(feature = "experimental")]
-        Value::SpectralResult(r) => spectral_children(r),
         Value::ModelResult { fields, .. } => {
             fields.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
         }
@@ -258,18 +246,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
             ),
             "CoxResult",
         ),
-        Value::LowessResult(r) => (
-            format!("Lowess(n={}, frac={:.4})", r.n_obs, r.frac),
-            "LowessResult",
-        ),
-        #[cfg(feature = "greeners-imputation")]
-        Value::MiceResult(r) => (
-            format!(
-                "MICE(n={}, vars={}, m={})",
-                r.n_obs, r.n_vars, r.n_imputations
-            ),
-            "MiceResult",
-        ),
         #[cfg(feature = "greeners-glm")]
         Value::GamResult(r) => (
             format!(
@@ -296,42 +272,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::DiagResult(r) => (
             format!("Diagnostic({} fields)", r.fields.len()),
             "DiagResult",
-        ),
-        #[cfg(feature = "greeners-ml")]
-        Value::BartResult(r) => (
-            format!(
-                "BART(trees={}, depth={}), n={}, R2={:.4}",
-                r.n_trees, r.max_depth, r.n_obs, r.r_squared
-            ),
-            "BartResult",
-        ),
-        #[cfg(feature = "greeners-ml")]
-        Value::GpResult(r) => (
-            format!(
-                "GP(n={}, l={:.4}, sigma_f={:.4}), R2={:.4}",
-                r.n_obs,
-                r.length_scale,
-                r.signal_variance.sqrt(),
-                r.r_squared
-            ),
-            "GpResult",
-        ),
-        #[cfg(feature = "greeners-ml")]
-        Value::HierarchicalResult(r) => (
-            format!(
-                "HClust(k={}, n={}), linkage={:?}",
-                r.n_clusters, r.n_obs, r.linkage
-            ),
-            "HierarchicalResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        #[cfg(feature = "experimental")]
-        Value::SpectralResult(r) => (
-            format!(
-                "Spectral(k={}, n={}), inertia={:.4}",
-                r.n_clusters, r.n_obs, r.inertia
-            ),
-            "SpectralResult",
         ),
         Value::ModelResult {
             summary, type_name, ..

@@ -3098,18 +3098,21 @@ impl Interpreter {
             _ => 10,
         };
 
-        let mut data: indexmap::IndexMap<String, ndarray::Array1<f64>> = indexmap::IndexMap::new();
-        for vname in &var_names {
-            data.insert(
-                vname.clone(),
-                ndarray::Array1::from(get_col_f64(&df, vname)?),
-            );
+        let plugin_options = HashMap::from([
+            ("m".to_string(), Value::Int(m as i64)),
+            ("iter".to_string(), Value::Int(iter as i64)),
+        ]);
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("mice", plugin_args, plugin_options)? {
+            return Ok(value);
         }
-
-        let result = greeners::MICE::impute(&data, m, iter)
-            .map_err(|e| self.rt_err(format!("mice: {e}")))?;
-        println!("{result}");
-        Ok(Value::MiceResult(Arc::new(result)))
+        Err(HayashiError::Runtime(
+            "mice: no plugin registered for builtin 'mice' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-timeseries")]

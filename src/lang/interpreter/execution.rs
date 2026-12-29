@@ -682,6 +682,13 @@ impl Interpreter {
                     "fixed effects absorbed — unconditional prediction not available; use β̂ coefficients for odds ratios or marginal effects",
                 )
             }
+            (Value::Model(m), k) if m.type_name() == "LowessResult" => {
+                Self::predict_lowess_generic(&m.to_model_view(), k)
+            }
+            (Value::Model(m), _) if m.type_name() == "MiceResult" => Self::unsupported_predict(
+                "mice",
+                "MICE returns multiple datasets; access via model pooling",
+            ),
             (Value::Model(m), k) if m.type_name() == "MarkovSwitchingResult" => {
                 Self::predict_markov_generic(&m.to_model_view(), k)
             }
@@ -711,17 +718,11 @@ impl Interpreter {
             (Value::RollingResult(r), k) => self.predict_rolling_vals(r, k),
             #[cfg(feature = "greeners-ols")]
             (Value::RecursiveLSResult(r), k) => self.predict_recursive_ls_vals(r, k),
-            (Value::LowessResult(r), k) => self.predict_lowess_vals(r, k),
 
             #[cfg(feature = "greeners-glm")]
             (Value::GamResult(_), _) => Self::unsupported_predict(
                 "gam",
                 "fitted values are not stored — use gam() with df=dataset and compute Xβ̂ manually",
-            ),
-            #[cfg(feature = "greeners-imputation")]
-            (Value::MiceResult(_), _) => Self::unsupported_predict(
-                "mice",
-                "MICE returns multiple datasets; access via model pooling",
             ),
             #[cfg(feature = "greeners-timeseries")]
             (Value::SVarResult(_), _) => Self::unsupported_predict(
@@ -849,6 +850,27 @@ impl Interpreter {
             ))),
         }
     }
+    fn predict_lowess_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        match kind {
+            "smoothed" | "yhat" | "fitted" => Self::extra_f64_vec(view, "smoothed")
+                .or_else(|| view.fitted_values.as_ref().map(|v| v.to_vec()))
+                .ok_or_else(|| {
+                    HayashiError::Runtime("predict LOWESS: smoothed values unavailable".into())
+                }),
+            "residuals" | "resid" | "e" => {
+                view.residuals.as_ref().map(|v| v.to_vec()).ok_or_else(|| {
+                    HayashiError::Runtime("predict LOWESS: residuals unavailable".into())
+                })
+            }
+            k => Err(HayashiError::Runtime(format!(
+                "predict LOWESS: kind '{k}' unknown — use: smoothed, residuals"
+            ))),
+        }
+    }
+
     #[allow(clippy::needless_range_loop)]
     fn predict_markov_generic(
         view: &crate::lang::interpreter::model_view::ModelView,
@@ -1217,21 +1239,6 @@ impl Interpreter {
             ))),
         }
     }
-
-    fn predict_lowess_vals(
-        &self,
-        r: &greeners::nonparametric::LowessResult,
-        kind: &str,
-    ) -> Result<Vec<f64>> {
-        match kind {
-            "smoothed" | "yhat" | "fitted" => Ok(r.smoothed.to_vec()),
-            "residuals" | "resid" | "e" => Ok(r.residuals.to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict LOWESS: kind '{k}' unknown — use: smoothed, residuals"
-            ))),
-        }
-    }
-
     #[allow(dead_code)]
     fn predict_pca_vals(&self, m: &PcaModel, kind: &str) -> Result<Vec<f64>> {
         if kind.starts_with("pc") && kind.len() > 2 {

@@ -16,6 +16,8 @@ use ndarray::{Array1, Array2};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+type TableDesign = (Array1<f64>, Array2<f64>, Vec<String>);
+
 /// Greeners in-process plugin.
 #[derive(Default)]
 pub struct GreenersPlugin;
@@ -265,6 +267,30 @@ impl Plugin for GreenersPlugin {
                 name: "isotonic",
                 function: "isotonic",
             },
+            PluginBuiltin {
+                name: "bart",
+                function: "bart",
+            },
+            PluginBuiltin {
+                name: "gp",
+                function: "gp",
+            },
+            PluginBuiltin {
+                name: "hclust",
+                function: "hclust",
+            },
+            PluginBuiltin {
+                name: "spectral",
+                function: "spectral",
+            },
+            PluginBuiltin {
+                name: "lowess",
+                function: "lowess",
+            },
+            PluginBuiltin {
+                name: "mice",
+                function: "mice",
+            },
         ]
     }
 
@@ -334,6 +360,12 @@ impl Plugin for GreenersPlugin {
             "gmm_clust" => handle_gmm_clustering(args, options),
             "kde" => handle_kde(args, options),
             "isotonic" => handle_isotonic(args, options),
+            "bart" => handle_bart(args, options),
+            "gp" => handle_gp(args, options),
+            "hclust" => handle_hclust(args, options),
+            "spectral" => handle_spectral(args, options),
+            "lowess" => handle_lowess(args, options),
+            "mice" => handle_mice(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -1170,7 +1202,7 @@ fn handle_zero_inflated(
                 build_design(true, &regressors).1
             };
             let terms = std::iter::once("_cons".to_string())
-                .chain(names.into_iter())
+                .chain(names)
                 .collect::<Vec<_>>();
             (x, terms)
         }
@@ -1988,7 +2020,7 @@ fn panel_terms_and_design(
     x_arg: Option<&PluginValue>,
     options: &BTreeMap<String, PluginValue>,
     context: &str,
-) -> Result<(Array1<f64>, Array2<f64>, Vec<String>), PluginError> {
+) -> Result<TableDesign, PluginError> {
     let intercept = parse_bool_option(options, "intercept", true)?;
     build_table_design(table, y_name, x_arg, options, intercept, "_cons", context)
 }
@@ -3831,7 +3863,7 @@ fn handle_dbscan(
     }
     model.extras.insert(
         "labels".into(),
-        PluginValue::int_array(result.labels.iter().map(|&l| l).collect()),
+        PluginValue::int_array(result.labels.to_vec()),
     );
     model.extras.insert(
         "cluster_sizes".into(),
@@ -4058,6 +4090,466 @@ fn handle_isotonic(
             .insert(key.into(), PluginValue::float_array(values));
     }
     model.fitted_values = Some(result.fitted.to_vec());
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_bart(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "trees",
+            "depth",
+            "iter",
+            "burnin",
+            "intercept",
+            "terms",
+            "intercept_only",
+        ],
+    )?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "bart: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("bart: y column must be a string"))?;
+    let (y, x, _) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "bart",
+    )?;
+    let n_trees = match options.get("trees") {
+        Some(PluginValue::Int(v)) => Some(*v as usize),
+        Some(PluginValue::Float(v)) => Some(*v as usize),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("bart: trees must be integer")),
+    };
+    let max_depth = match options.get("depth") {
+        Some(PluginValue::Int(v)) => Some(*v as usize),
+        Some(PluginValue::Float(v)) => Some(*v as usize),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("bart: depth must be integer")),
+    };
+    let n_iter = match options.get("iter") {
+        Some(PluginValue::Int(v)) => Some(*v as usize),
+        Some(PluginValue::Float(v)) => Some(*v as usize),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("bart: iter must be integer")),
+    };
+    let burn_in = match options.get("burnin") {
+        Some(PluginValue::Int(v)) => Some(*v as usize),
+        Some(PluginValue::Float(v)) => Some(*v as usize),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("bart: burnin must be integer")),
+    };
+    let var_names = string_list(args.get(2))?.unwrap_or_default();
+    let result =
+        greeners::bart::BART::fit(&y, &x, n_trees, max_depth, n_iter, burn_in, Some(var_names))
+            .map_err(|error| PluginError::new(format!("bart failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "BART(n={}, trees={}), R2={:.4}",
+        result.n_obs, result.n_trees, result.r_squared
+    );
+    let mut model = PluginModel::new("BartResult", summary).with_display(display);
+    model.fitted_values = Some(result.fitted.to_vec());
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_features", result.n_features as f64),
+        ("n_trees", result.n_trees as f64),
+        ("max_depth", result.max_depth as f64),
+        ("n_iter", result.n_iter as f64),
+        ("burn_in", result.burn_in as f64),
+        ("sigma2", result.sigma2),
+        ("r_squared", result.r_squared),
+        ("mse", result.mse),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    let names: Vec<String> = (0..result.variable_inclusion.len())
+        .map(|i| {
+            result
+                .variable_names
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| format!("x{i}"))
+        })
+        .collect();
+    let var_col: ArrayRef = Arc::new(StringArray::from(names));
+    let incl_col: ArrayRef = Arc::new(Float64Array::from(result.variable_inclusion.to_vec()));
+    let inclusion_table = PluginTable::try_new(vec![
+        ("variable".to_string(), var_col),
+        ("inclusion".to_string(), incl_col),
+    ])?;
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "variable_inclusion".into(),
+        PluginValue::Table(inclusion_table),
+    );
+    model.extras.insert(
+        "sigma2_samples".into(),
+        PluginValue::float_array(result.sigma2_samples.clone()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_gp(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["intercept", "terms", "intercept_only"])?;
+    let intercept = parse_bool_option(options, "intercept", true)?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "gp: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("gp: y column must be a string"))?;
+    let (y, x, _) = build_table_design(
+        table,
+        y_name,
+        args.get(2),
+        options,
+        intercept,
+        "_cons",
+        "gp",
+    )?;
+    let var_names = string_list(args.get(2))?.unwrap_or_default();
+    let result = greeners::gp::GaussianProcess::fit(&y, &x, Some(var_names))
+        .map_err(|error| PluginError::new(format!("gp failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!("GP(n={}), R2={:.4}", result.n_obs, result.r_squared);
+    let mut model = PluginModel::new("GpResult", summary).with_display(display);
+    model.fitted_values = Some(result.fitted.to_vec());
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_features", result.n_features as f64),
+        ("length_scale", result.length_scale),
+        ("signal_variance", result.signal_variance),
+        ("noise_variance", result.noise_variance),
+        ("log_marginal", result.log_marginal),
+        ("r_squared", result.r_squared),
+        ("mse", result.mse),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "fitted_sd".into(),
+        PluginValue::float_array(result.fitted_sd.to_vec()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_hclust(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["x", "linkage", "cut"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "hclust: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let (x, _) = x_option_matrix(table, options, "hclust")?;
+    let linkage_name = option_string(options, "linkage")?.unwrap_or_else(|| "ward".to_string());
+    let linkage = match linkage_name.as_str() {
+        "ward" => greeners::hierarchical::Linkage::Ward,
+        "single" => greeners::hierarchical::Linkage::Single,
+        "complete" => greeners::hierarchical::Linkage::Complete,
+        "average" => greeners::hierarchical::Linkage::Average,
+        _ => greeners::hierarchical::Linkage::Ward,
+    };
+    let cut_height = match options.get("cut") {
+        Some(PluginValue::Float(v)) => Some(*v),
+        Some(PluginValue::Int(v)) => Some(*v as f64),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("hclust: cut must be numeric")),
+    };
+    let result = greeners::hierarchical::HierarchicalClustering::fit(&x, linkage, cut_height)
+        .map_err(|error| PluginError::new(format!("hclust failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Hierarchical(n={}, clusters={}), cut={:.4}",
+        result.n_obs, result.n_clusters, result.cut_height
+    );
+    let mut model = PluginModel::new("HierarchicalResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_features", result.n_features as f64),
+        ("n_clusters", result.n_clusters as f64),
+        ("cut_height", result.cut_height),
+        ("cophenetic_corr", result.cophenetic_corr),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "linkage".into(),
+        PluginValue::Text(format!("{:?}", result.linkage)),
+    );
+    let cluster_a: ArrayRef = Arc::new(Int64Array::from(
+        result
+            .merges
+            .iter()
+            .map(|m| m.cluster_a as i64)
+            .collect::<Vec<_>>(),
+    ));
+    let cluster_b: ArrayRef = Arc::new(Int64Array::from(
+        result
+            .merges
+            .iter()
+            .map(|m| m.cluster_b as i64)
+            .collect::<Vec<_>>(),
+    ));
+    let distance: ArrayRef = Arc::new(Float64Array::from(
+        result.merges.iter().map(|m| m.distance).collect::<Vec<_>>(),
+    ));
+    let size: ArrayRef = Arc::new(Int64Array::from(
+        result
+            .merges
+            .iter()
+            .map(|m| m.size as i64)
+            .collect::<Vec<_>>(),
+    ));
+    let merges_table = PluginTable::try_new(vec![
+        ("cluster_a".to_string(), cluster_a),
+        ("cluster_b".to_string(), cluster_b),
+        ("distance".to_string(), distance),
+        ("size".to_string(), size),
+    ])?;
+    model
+        .extras
+        .insert("merges".into(), PluginValue::Table(merges_table));
+    model.extras.insert(
+        "labels".into(),
+        PluginValue::int_array(result.labels.iter().map(|&l| l as i64).collect()),
+    );
+    model.extras.insert(
+        "cluster_sizes".into(),
+        PluginValue::int_array(result.cluster_sizes.iter().map(|&s| s as i64).collect()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_spectral(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["x", "k", "sigma"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "spectral: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let (x, _) = x_option_matrix(table, options, "spectral")?;
+    let k = match options.get("k") {
+        Some(PluginValue::Int(v)) if *v > 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v > 0.0 => *v as usize,
+        _ => return Err(PluginError::new("spectral: k option is required")),
+    };
+    let sigma = match options.get("sigma") {
+        Some(PluginValue::Float(v)) => Some(*v),
+        Some(PluginValue::Int(v)) => Some(*v as f64),
+        Some(PluginValue::Nil) | None => None,
+        Some(_) => return Err(PluginError::new("spectral: sigma must be numeric")),
+    };
+    let result = greeners::spectral::SpectralClustering::fit(&x, k, sigma, None)
+        .map_err(|error| PluginError::new(format!("spectral failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "Spectral(n={}, clusters={}), inertia={:.4}",
+        result.n_obs, result.n_clusters, result.inertia
+    );
+    let mut model = PluginModel::new("SpectralResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_features", result.n_features as f64),
+        ("n_clusters", result.n_clusters as f64),
+        ("sigma", result.sigma),
+        ("inertia", result.inertia),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "labels".into(),
+        PluginValue::int_array(result.labels.iter().map(|&l| l as i64).collect()),
+    );
+    let names_n: Vec<String> = (0..result.affinity.ncols())
+        .map(|i| format!("x{i}"))
+        .collect();
+    let names_k: Vec<String> = (0..result.eigenvectors.ncols())
+        .map(|i| format!("x{i}"))
+        .collect();
+    let names_c: Vec<String> = (0..result.centroids.ncols())
+        .map(|i| format!("x{i}"))
+        .collect();
+    model.extras.insert(
+        "affinity".into(),
+        PluginValue::Table(matrix_table(&result.affinity, &names_n)?),
+    );
+    model.extras.insert(
+        "eigenvalues".into(),
+        PluginValue::float_array(result.eigenvalues.to_vec()),
+    );
+    model.extras.insert(
+        "eigenvectors".into(),
+        PluginValue::Table(matrix_table(&result.eigenvectors, &names_k)?),
+    );
+    model.extras.insert(
+        "centroids".into(),
+        PluginValue::Table(matrix_table(&result.centroids, &names_c)?),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_lowess(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["frac", "it"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "lowess: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("lowess: y column must be a string"))?;
+    let x_name = arg(args, 2, "x")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("lowess: x column must be a string"))?;
+    let frac = match options.get("frac") {
+        Some(PluginValue::Float(v)) => *v,
+        Some(PluginValue::Int(v)) => *v as f64,
+        Some(PluginValue::Nil) | None => 0.6667,
+        Some(_) => return Err(PluginError::new("lowess: frac must be numeric")),
+    };
+    let it = match options.get("it") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 3,
+        Some(_) => return Err(PluginError::new("lowess: it must be integer")),
+    };
+    let y = Array1::from(column_f64(table, y_name)?);
+    let x = Array1::from(column_f64(table, x_name)?);
+    let result = greeners::Lowess::fit(&y, &x, frac, it)
+        .map_err(|error| PluginError::new(format!("lowess failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!("LOWESS(n={}, frac={:.4})", result.n_obs, result.frac);
+    let mut model = PluginModel::new("LowessResult", summary).with_display(display);
+    model.residuals = Some(result.residuals.to_vec());
+    model.fitted_values = Some(result.smoothed.to_vec());
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n".into(), result.n_obs as f64);
+    model.fit.insert("frac".into(), result.frac);
+    model.extras.insert(
+        "smoothed".into(),
+        PluginValue::float_array(result.smoothed.to_vec()),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_mice(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["m", "iter"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "mice: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_names = string_list(args.get(1))?.unwrap_or_default();
+    if var_names.is_empty() {
+        return Err(PluginError::new("mice: at least one variable is required"));
+    }
+    let m = match options.get("m") {
+        Some(PluginValue::Int(v)) if *v > 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v > 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 5,
+        Some(_) => return Err(PluginError::new("mice: m must be positive integer")),
+    };
+    let iter = match options.get("iter") {
+        Some(PluginValue::Int(v)) if *v >= 0 => *v as usize,
+        Some(PluginValue::Float(v)) if *v >= 0.0 => *v as usize,
+        Some(PluginValue::Nil) | None => 10,
+        Some(_) => return Err(PluginError::new("mice: iter must be non-negative integer")),
+    };
+    let mut data: IndexMap<String, Array1<f64>> = IndexMap::new();
+    for name in &var_names {
+        data.insert(name.clone(), Array1::from(column_f64(table, name)?));
+    }
+    let result = greeners::MICE::impute(&data, m, iter)
+        .map_err(|error| PluginError::new(format!("mice failed: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "MICE(n={}, vars={}, m={})",
+        result.n_obs, result.n_vars, result.n_imputations
+    );
+    let mut model = PluginModel::new("MiceResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_imputations", result.n_imputations as f64),
+        ("n_iter", result.n_iter as f64),
+        ("n_obs", result.n_obs as f64),
+        ("n", result.n_obs as f64),
+        ("n_vars", result.n_vars as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    let mut imputations = BTreeMap::new();
+    for (i, dataset) in result.datasets.iter().enumerate() {
+        let mut columns = Vec::with_capacity(dataset.len());
+        for (name, values) in dataset {
+            let array: ArrayRef = Arc::new(Float64Array::from(values.to_vec()));
+            columns.push((name.clone(), array));
+        }
+        imputations.insert(
+            format!("imputation_{i}"),
+            PluginValue::Table(PluginTable::try_new(columns)?),
+        );
+    }
+    model
+        .extras
+        .insert("imputations".into(), PluginValue::Dict(imputations));
     Ok(PluginValue::Model(model))
 }
 
@@ -4544,7 +5036,7 @@ fn build_table_design(
     intercept: bool,
     intercept_name: &str,
     context: &str,
-) -> Result<(Array1<f64>, Array2<f64>, Vec<String>), PluginError> {
+) -> Result<TableDesign, PluginError> {
     let intercept_only = parse_bool_option(options, "intercept_only", false)?;
     let terms_option = string_list(options.get("terms"))?;
     if table.column(y_name).is_none() {

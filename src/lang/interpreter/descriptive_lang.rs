@@ -2013,6 +2013,12 @@ impl Interpreter {
                         "LocalLevelResult" => {
                             "esttab() does not support Kalman local-level models — use print()"
                         }
+                        "LowessResult" => {
+                            "esttab() does not support lowess — use predict to extract smoothed values"
+                        }
+                        "MiceResult" => {
+                            "esttab() does not support MICE (multiple datasets) — estimate model in each dataset and use Rubin's rules"
+                        }
                         _ => "esttab() does not support this model type",
                     };
                     return Err(HayashiError::Runtime(message.into()));
@@ -2026,12 +2032,6 @@ impl Interpreter {
                         &r.std_errors,
                         &r.p_values,
                         r.n_obs,
-                    ));
-                }
-                Value::LowessResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support lowess — use predict to extract smoothed values"
-                            .into(),
                     ));
                 }
                 #[cfg(feature = "greeners-ols")]
@@ -2064,12 +2064,6 @@ impl Interpreter {
                 Value::GamResult(_) => {
                     return Err(HayashiError::Runtime(
                     "esttab() does not support GAM (smooth terms do not have a standard β table) — use print()".into()
-                ));
-                }
-                #[cfg(feature = "greeners-imputation")]
-                Value::MiceResult(_) => {
-                    return Err(HayashiError::Runtime(
-                    "esttab() does not support MICE (multiple datasets) — estimate model in each dataset and use Rubin's rules".into()
                 ));
                 }
                 #[cfg(feature = "greeners-timeseries")]

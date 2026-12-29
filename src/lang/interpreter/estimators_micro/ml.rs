@@ -1160,45 +1160,32 @@ impl Interpreter {
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
         let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let n_trees = match opt_map.get("trees") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let max_depth = match opt_map.get("depth") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let n_iter = match opt_map.get("iter") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let burn_in = match opt_map.get("burnin") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-
-        let (y_arr, x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = g_formula.independents.clone();
-
-        let result = greeners::bart::BART::fit(
-            &y_arr,
-            &x_arr,
-            n_trees,
-            max_depth,
-            n_iter,
-            burn_in,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::BartResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        for key in ["trees", "depth", "iter", "burnin"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        plugin_options.insert("intercept".into(), Value::Bool(g_formula.intercept));
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("bart", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "bart: no plugin registered for builtin 'bart' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-ml")]
@@ -1211,16 +1198,27 @@ impl Interpreter {
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
         let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let (y_arr, x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = g_formula.independents.clone();
-
-        let result = greeners::gp::GaussianProcess::fit(&y_arr, &x_arr, Some(var_names))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::GpResult(Arc::new(result)))
+        let plugin_options =
+            HashMap::from([("intercept".to_string(), Value::Bool(g_formula.intercept))]);
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        if let Some(value) = self.call_builtin_plugin("gp", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "gp: no plugin registered for builtin 'gp' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(all(feature = "greeners-causal", feature = "greeners-ml"))]
@@ -1523,50 +1521,20 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-
-        let x_str = match opt_map.get("x") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => {
-                return Err(HayashiError::Runtime(format!(
-                    "{func}() requires x=\"x1,x2\" option (features)"
-                )))
-            }
-        };
-        let x_vars: Vec<String> = x_str.split(',').map(|s| s.trim().to_string()).collect();
-        let k = match opt_map.get("k") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => {
-                return Err(HayashiError::Runtime(format!(
-                    "{func}() requires k=N option (number of clusters)"
-                )))
-            }
-        };
-        let sigma = match opt_map.get("sigma") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-
-        let n = df.n_rows();
-        let kk = x_vars.len();
-        let mut x_mat = ndarray::Array2::<f64>::zeros((n, kk));
-        for (j, xname) in x_vars.iter().enumerate() {
-            let col = df
-                .get_column(xname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.as_float().ok_or_else(|| {
-                HayashiError::Runtime(format!("{func}: '{xname}' must be numeric"))
-            })?;
-            for i in 0..n {
-                x_mat[(i, j)] = vals[i];
+        let mut plugin_options = HashMap::new();
+        for key in ["x", "k", "sigma"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-
-        let result = greeners::spectral::SpectralClustering::fit(&x_mat, k, sigma, None)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::SpectralResult(Arc::new(result)))
+        let plugin_args = vec![Value::DataFrame(df)];
+        if let Some(value) = self.call_builtin_plugin("spectral", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "spectral: no plugin registered for builtin 'spectral' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-ml")]
@@ -2128,52 +2096,20 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-
-        let x_str = match opt_map.get("x") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => {
-                return Err(HayashiError::Runtime(format!(
-                    "{func}() requires x=\"x1,x2\" option (features)"
-                )))
-            }
-        };
-        let x_vars: Vec<String> = x_str.split(',').map(|s| s.trim().to_string()).collect();
-        let linkage = match opt_map.get("linkage") {
-            Some(Value::Str(s)) => match s.as_str() {
-                "ward" => greeners::hierarchical::Linkage::Ward,
-                "single" => greeners::hierarchical::Linkage::Single,
-                "complete" => greeners::hierarchical::Linkage::Complete,
-                "average" => greeners::hierarchical::Linkage::Average,
-                _ => greeners::hierarchical::Linkage::Ward,
-            },
-            _ => greeners::hierarchical::Linkage::Ward,
-        };
-        let cut_height = match opt_map.get("cut") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-
-        let n = df.n_rows();
-        let kk = x_vars.len();
-        let mut x_mat = ndarray::Array2::<f64>::zeros((n, kk));
-        for (j, xname) in x_vars.iter().enumerate() {
-            let col = df
-                .get_column(xname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.as_float().ok_or_else(|| {
-                HayashiError::Runtime(format!("{func}: '{xname}' must be numeric"))
-            })?;
-            for i in 0..n {
-                x_mat[(i, j)] = vals[i];
+        let mut plugin_options = HashMap::new();
+        for key in ["x", "linkage", "cut"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-
-        let result =
-            greeners::hierarchical::HierarchicalClustering::fit(&x_mat, linkage, cut_height)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(Value::HierarchicalResult(Arc::new(result)))
+        let plugin_args = vec![Value::DataFrame(df)];
+        if let Some(value) = self.call_builtin_plugin("hclust", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "hclust: no plugin registered for builtin 'hclust' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-ml")]
@@ -2531,23 +2467,20 @@ impl Interpreter {
                 ))
             }
         };
-        let y_vec = ndarray::Array1::from(get_col_f64(&df, &y_name)?);
-        let x_vec = ndarray::Array1::from(get_col_f64(&df, &x_name)?);
-        let frac = match opt_map.get("frac") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            None => 0.6667,
-            _ => 0.6667,
-        };
-        let it = match opt_map.get("it") {
-            Some(Value::Int(v)) => *v as usize,
-            None => 3,
-            _ => 3,
-        };
-        let result = greeners::Lowess::fit(&y_vec, &x_vec, frac, it)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        println!("{result}");
-        Ok(Value::LowessResult(Arc::new(result)))
+        let mut plugin_options = HashMap::new();
+        for key in ["frac", "it"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(y_name), Value::Str(x_name)];
+        if let Some(value) = self.call_builtin_plugin("lowess", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "lowess: no plugin registered for builtin 'lowess' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-ml")]

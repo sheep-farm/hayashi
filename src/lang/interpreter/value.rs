@@ -239,22 +239,10 @@ pub enum Value {
     RollingResult(Arc<greeners::rolling::RollingResult>),
     #[cfg(feature = "greeners-ols")]
     RecursiveLSResult(Arc<greeners::rolling::RecursiveLSResult>),
-    LowessResult(Arc<greeners::nonparametric::LowessResult>),
     #[cfg(feature = "greeners-glm")]
     GamResult(Arc<greeners::glmgam::GamResult>),
-    #[cfg(feature = "greeners-imputation")]
-    MiceResult(Arc<greeners::imputation::MICEResult>),
     #[cfg(feature = "greeners-timeseries")]
     SVarResult(Arc<greeners::svar::SVarResult>),
-    #[cfg(feature = "greeners-ml")]
-    BartResult(Arc<greeners::bart::BartResult>),
-    #[cfg(feature = "greeners-ml")]
-    GpResult(Arc<greeners::gp::GpResult>),
-    #[cfg(feature = "greeners-ml")]
-    HierarchicalResult(Arc<greeners::hierarchical::HierarchicalResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    #[cfg(feature = "experimental")]
-    SpectralResult(Arc<greeners::spectral::SpectralResult>),
 
     /// First-class model result trait object. Used for unified model
     /// access, replacing the scattered `Value::*Result` variants over time.
@@ -572,22 +560,10 @@ impl std::fmt::Display for Value {
             Value::RollingResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-ols")]
             Value::RecursiveLSResult(r) => write!(f, "{r}"),
-            Value::LowessResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-glm")]
             Value::GamResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-imputation")]
-            Value::MiceResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::SVarResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ml")]
-            Value::BartResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ml")]
-            Value::GpResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-ml")]
-            Value::HierarchicalResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            #[cfg(feature = "experimental")]
-            Value::SpectralResult(r) => write!(f, "{r}"),
             Value::Model(m) => write!(f, "{m}"),
             Value::ModelResult { display, .. } => write!(f, "{display}"),
             Value::Object(object) => write!(f, "<object:{}>", object.type_name()),

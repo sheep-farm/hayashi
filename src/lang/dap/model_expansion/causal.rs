@@ -245,21 +245,3 @@ pub fn cox_fit_dict(r: &greeners::survival::CoxResult) -> Value {
         ("converged", Value::Bool(r.converged)),
     ])
 }
-#[cfg(feature = "greeners-ols")]
-pub fn lowess_children(r: &greeners::nonparametric::LowessResult) -> Vec<(String, Value)> {
-    vec![
-        ("smoothed".into(), array1_to_series("smoothed", &r.smoothed)),
-        (
-            "residuals".into(),
-            array1_to_series("residuals", &r.residuals),
-        ),
-        ("fit".into(), lowess_fit_dict(r)),
-    ]
-}
-
-pub fn lowess_fit_dict(r: &greeners::nonparametric::LowessResult) -> Value {
-    fit_dict(&[
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("frac", Value::Float(r.frac)),
-    ])
-}

@@ -194,29 +194,6 @@ impl Interpreter {
                                 Value::List(Arc::new(vec![Value::Str(r.identification.clone())])),
                             );
                         }
-                        #[cfg(feature = "greeners-imputation")]
-                        Value::MiceResult(r) => {
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_vars".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_vars as i64)])),
-                            );
-                            map.insert(
-                                "n_imputations".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_imputations as i64)])),
-                            );
-                        }
-                        Value::LowessResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                            map.insert("frac".into(), scalar(r.frac));
-                        }
                         #[cfg(feature = "greeners-survival")]
                         Value::KMResult(r) => {
                             let scalar = |v: f64| self.gf(v);

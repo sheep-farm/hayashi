@@ -210,6 +210,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::KdeResult` and `Value::IsotonicResult`; labels, centroids,
   covariances/responsibilities, support/density and isotonic blocks travel in
   model extras with generic fit metadata.
+- **ML nonparametric/imputation plugins:** `bart`, `gp`, `hclust`, `spectral`,
+  `lowess` and `mice` now run through `GreenersPlugin`. Removed
+  `Value::BartResult`, `Value::GpResult`, `Value::HierarchicalResult`,
+  `Value::SpectralResult`, `Value::LowessResult` and `Value::MiceResult`;
+  fitted/uncertainty series, inclusion/merge/spectral tables, LOWESS components
+  and imputed datasets travel in model fields/extras, with LOWESS prediction
+  through the generic model guard.
 
 ### Changed
 

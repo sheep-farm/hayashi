@@ -700,3 +700,71 @@ assert(abs(glance(diso)["r_squared"][0] - glance(iso)["r_squared"][0]) < 1e-8, "
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_bart_gp_hclust_lowess_and_mice_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [10.0, 12.0, 15.0, 18.0, 20.0, 22.0, 25.0, 28.0, 30.0, 32.0, 35.0, 38.0, 40.0, 42.0, 45.0, 48.0],
+  "x1": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0],
+  "x2": [5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0]
+})
+let b = bart(y ~ x1 + x2, df, trees=10, depth=3, iter=20, burnin=5)
+assert(glance(b)["n_obs"][0] == 16, "bart n")
+let db = greeners::bart(df, "y", ["x1", "x2"], trees=10, depth=3, iter=20, burnin=5)
+assert(glance(db)["n_obs"][0] == 16, "direct bart")
+
+let g = gp(y ~ x1 + x2, df)
+assert(glance(g)["r_squared"][0] > 0.9, "gp r2")
+let dg = greeners::gp(df, "y", ["x1", "x2"])
+assert(abs(glance(dg)["r_squared"][0] - glance(g)["r_squared"][0]) < 1e-8, "direct gp matches global")
+
+let l = lowess(df, y, x1, frac=0.4, it=3)
+assert(glance(l)["frac"][0] == 0.4, "lowess frac")
+let dl = greeners::lowess(df, "y", "x1", frac=0.4, it=3)
+assert(abs(glance(dl)["frac"][0] - glance(l)["frac"][0]) < 1e-8, "direct lowess matches global")
+predict df sm = l, "smoothed"
+predict df rs = l, "residuals"
+
+let cdf = dataframe({
+  "x1": [1.0, 1.1, 0.9, 1.0, 5.0, 5.1, 4.9, 5.0, 10.0, 10.1, 9.9, 10.0],
+  "x2": [1.0, 1.1, 1.0, 0.9, 5.0, 5.1, 5.0, 4.9, 10.0, 10.1, 10.0, 9.9]
+})
+let h = hclust(cdf, x="x1,x2", linkage="ward")
+assert(glance(h)["n_clusters"][0] >= 1, "hclust clusters")
+let dh = greeners::hclust(cdf, x="x1,x2", linkage="ward")
+assert(glance(dh)["n_clusters"][0] == glance(h)["n_clusters"][0], "direct hclust matches global")
+
+let mdf = dataframe({
+  "a": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+  "b": [2.0, 4.0, 5.0, 7.0, 8.0, 10.0]
+})
+let mm = mice(mdf, vars=["a", "b"], m=3, iter=2)
+assert(glance(mm)["n_imputations"][0] == 3, "mice imputations")
+let dmm = greeners::mice(mdf, ["a", "b"], m=3, iter=2)
+assert(glance(dmm)["n_imputations"][0] == 3, "direct mice")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
+
+#[cfg(feature = "experimental")]
+#[test]
+fn greeners_spectral_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x1": [1.0, 1.1, 0.9, 1.0, 5.0, 5.1, 4.9, 5.0, 10.0, 10.1, 9.9, 10.0],
+  "x2": [1.0, 1.1, 1.0, 0.9, 5.0, 5.1, 5.0, 4.9, 10.0, 10.1, 10.0, 9.9]
+})
+let sp = spectral(df, x="x1,x2", k=3)
+assert(glance(sp)["n_clusters"][0] == 3, "spectral clusters")
+let dsp = greeners::spectral(df, x="x1,x2", k=3)
+assert(abs(glance(dsp)["inertia"][0] - glance(sp)["inertia"][0]) < 1e-8, "direct spectral matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

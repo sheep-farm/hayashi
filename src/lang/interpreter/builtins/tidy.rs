@@ -466,27 +466,6 @@ impl Interpreter {
                             map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
                             map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
                         }
-                        #[cfg(feature = "greeners-imputation")]
-                        Value::MiceResult(_) => {
-                            // No coefficient-like parameters; return empty tidy table
-                            map.insert("term".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("estimate".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("std_error".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("statistic".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("p_value".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("conf_low".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("conf_high".into(), Value::List(Arc::new(Vec::new())));
-                        }
-                        Value::LowessResult(_) => {
-                            // No coefficient-like parameters; return empty tidy table
-                            map.insert("term".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("estimate".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("std_error".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("statistic".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("p_value".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("conf_low".into(), Value::List(Arc::new(Vec::new())));
-                            map.insert("conf_high".into(), Value::List(Arc::new(Vec::new())));
-                        }
                         _ => return Err(HayashiError::Type("tidy: unsupported model type".into())),
                     }
                 }

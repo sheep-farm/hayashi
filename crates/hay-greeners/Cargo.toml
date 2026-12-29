@@ -7,7 +7,7 @@ description = "In-process Hayashi plugin for Greeners econometrics"
 
 [dependencies]
 hay-plugin-api = { path = "../hay-plugin-api" }
-greeners = "=2.0.2-dev"
+greeners = { version = "=2.0.2-dev", features = ["experimental"] }
 arrow = { version = "60", default-features = false, features = ["ffi"] }
 ndarray = "0.17"
 indexmap = "2"
