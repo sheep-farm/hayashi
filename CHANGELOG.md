@@ -337,10 +337,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   window_len [, lambda, annualization])` computes sample and EWMA covariance
   matrices in Rust; `frenchrs::rolling_capm_expected_returns(data, benchmark,
   risk_free, window_start, window_len, rf_form, erp, mode)` computes rolling
-  CAPM (or historical) expected returns. The dynamic walk-forward Studio
-  project now calls these kernels instead of interpreted covariance/CAPM
-  loops, with numerically identical results against the previous run and a
-  substantial reduction in project runtime.
+  CAPM (or historical) expected returns; `frenchrs::walk_forward_markowitz(...)`
+  runs the full monthly rebalance/step/turnover/prune/risk loop in Rust and
+  returns neutral tables for performance, summary, weights history, rebalance
+  log and latest weights. The dynamic Studio project now calls the
+  walk-forward kernel with numerically identical outputs and a large runtime
+  reduction in the debug build (~40 s -> ~22 s; release measurement pending).
 
 ### Changed
 

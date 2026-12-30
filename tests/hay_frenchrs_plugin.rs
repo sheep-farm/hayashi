@@ -69,6 +69,13 @@ assert(len(mu) == 2, "rolling capm length")
 assert(abs(mu[0] - 0.1) < 1e-8, "rolling capm beta=2 erp=5%")
 let mu_hist = frenchrs::rolling_capm_expected_returns(ret, bm, rf, 0, 5, 0.0, 0.05, "historical")
 assert(abs(mu_hist[0] - 0.008 * 252.0) < 1e-8, "rolling historical mu")
+
+let wf_dates = ["2020-01-01", "2020-01-02", "2020-01-03", "2020-02-03", "2020-02-04", "2020-03-02"]
+let wf_ret = [[0.01, -0.02, 0.03, 0.01, -0.01, 0.02], [0.0, 0.01, -0.01, 0.02, 0.01, -0.02]]
+let wf_rf = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+let wf = frenchrs::walk_forward_markowitz(wf_ret, wf_rf, wf_rf, wf_rf, wf_dates, ["A", "B"], 3, 1, 10.0, 0.94, "historical", 0.05, "fixed", 0.01, 1, 0.01, "SPY")
+assert(nrow(wf["summary"]) == 4, "walk-forward summary rows")
+assert(nrow(wf["latest_weights"]) == 2, "walk-forward latest weights")
 "#,
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);

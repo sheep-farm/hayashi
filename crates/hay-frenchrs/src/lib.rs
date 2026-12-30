@@ -13,6 +13,8 @@ use ndarray::{Array1, Array2};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod walk_forward;
+
 /// Frenchrs in-process plugin.
 #[derive(Default)]
 pub struct FrenchrsPlugin;
@@ -47,6 +49,7 @@ impl Plugin for FrenchrsPlugin {
             "portfolio_risk" => handle_portfolio_risk(args),
             "portfolio_risk_contributions" => handle_risk_contributions(args),
             "rolling_capm_expected_returns" => handle_rolling_capm_expected_returns(args),
+            "walk_forward_markowitz" => walk_forward::handle_walk_forward_markowitz(args),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -114,6 +117,11 @@ fn arg<'a>(
 }
 
 fn numeric_vec(value: &PluginValue, what: &str) -> Result<Vec<f64>, PluginError> {
+    if let PluginValue::Dict(map) = value {
+        if let Some(inner) = map.get("values") {
+            return numeric_vec(inner, what);
+        }
+    }
     value
         .to_f64_vec()
         .map_err(|error| PluginError::new(format!("{what}: {error}")))

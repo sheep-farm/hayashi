@@ -536,8 +536,13 @@ kernels instead of requiring interpreted loops in Hayashi scripts:
   returns `sample` and `ewma` covariance matrices (list of numeric columns).
 - `frenchrs::rolling_capm_expected_returns(data, benchmark, risk_free, window_start, window_len, rf_form, erp, mode)`
   returns rolling expected returns (`mode="capm"` or `"historical"`).
+- `frenchrs::walk_forward_markowitz(...)` executes the complete walk-forward
+  Markowitz loop (CAPM expectations, sample/EWMA covariance, cardinality
+  pruning, drift, turnover, costs and risk summary) and returns neutral
+  `performance`, `summary`, `weights_history`, `rebalance_log`,
+  `latest_weights` tables plus a text report.
 
-Both accept neutral numeric columns/tables and return neutral lists/tables
+All accept neutral numeric columns/tables and return neutral lists/tables
 without C ABI/JSON boundaries.
 
 ## Named options
