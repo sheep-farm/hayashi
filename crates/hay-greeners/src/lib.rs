@@ -18,6 +18,8 @@ use ndarray::{Array1, Array2};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+mod peer_helpers;
+
 type TableDesign = (Array1<f64>, Array2<f64>, Vec<String>);
 
 /// Greeners in-process plugin.
@@ -793,6 +795,11 @@ impl Plugin for GreenersPlugin {
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
             "panel_diag" => handle_panel_diag(args, options),
+            "stats_helper" => peer_helpers::handle_stats_helper(args, options),
+            "ts_diag" => peer_helpers::handle_ts_diag(args, options),
+            "micro_diag" => peer_helpers::handle_micro_diag(args, options),
+            "margins_peer" => peer_helpers::handle_margins_peer(args, options),
+            "state_space" => peer_helpers::handle_state_space(args, options),
             "transform" => handle_transform(args),
             "sur" => handle_sur(args, options),
             "threesl" => handle_threesl(args, options),

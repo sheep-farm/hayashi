@@ -2980,8 +2980,17 @@ impl Interpreter {
         match test_name.as_str() {
             // ── Specification tests ──────────────────────────────
             "white" => {
-                let (stat, p, df) = SpecificationTests::white_test(&ols.residuals, &ols.x)
-                    .map_err(|e| HayashiError::Runtime(format!("white test: {e}")))?;
+                let helper = self.call_greeners_helper(
+                    "ts_diag",
+                    vec![
+                        Self::f64_value_list(&ols.residuals.to_vec()),
+                        self.matrix_value_table("x", &ols.x)?,
+                    ],
+                    HashMap::from([("op".to_string(), Value::Str("white_test".into()))]),
+                )?;
+                let stat = Self::helper_f64(&helper, "lm_stat")?;
+                let p = Self::helper_f64(&helper, "p_value")?;
+                let df = Self::helper_i64(&helper, "df")? as usize;
                 let verdict = if p < 0.05 {
                     "Reject H0 — evidence of heteroskedasticity"
                 } else {
@@ -3008,8 +3017,16 @@ impl Interpreter {
                 ))
             }
             "bp" => {
-                let (stat, p) = Diagnostics::breusch_pagan(&ols.residuals, &ols.x)
-                    .map_err(|e| HayashiError::Runtime(format!("Breusch-Pagan test: {e}")))?;
+                let helper = self.call_panel_helper(
+                    "breusch_pagan",
+                    vec![
+                        Self::f64_value_list(&ols.residuals.to_vec()),
+                        self.matrix_value_table("x", &ols.x)?,
+                    ],
+                    HashMap::new(),
+                )?;
+                let stat = Self::helper_f64(&helper, "lm_stat")?;
+                let p = Self::helper_f64(&helper, "p_value")?;
                 let df = ols.x.ncols().saturating_sub(1) as i64;
                 let verdict = if p < 0.05 {
                     "Reject H0 — evidence of heteroskedasticity"
@@ -3037,7 +3054,12 @@ impl Interpreter {
                 ))
             }
             "dw" => {
-                let stat = Diagnostics::durbin_watson(&ols.residuals);
+                let helper = self.call_greeners_helper(
+                    "ts_diag",
+                    vec![Self::f64_value_list(&ols.residuals.to_vec())],
+                    HashMap::from([("op".to_string(), Value::Str("durbin_watson".into()))]),
+                )?;
+                let stat = Self::helper_f64(&helper, "value")?;
                 let verdict = if stat < 1.5 {
                     "Positive autocorrelation suspected"
                 } else if stat > 2.5 {

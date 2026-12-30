@@ -617,45 +617,37 @@ impl Interpreter {
                     Some(Value::Float(v)) => *v as usize,
                     _ => 20,
                 };
-                // bw= option or Silverman
-                let bw_opt = match opt_map.get("bw") {
-                    Some(Value::Float(v)) => Some(*v),
-                    Some(Value::Int(v)) => Some(*v as f64),
-                    _ => None,
-                };
-                let kernel = match opt_map.get("kernel") {
-                    Some(Value::Str(s)) => match s.as_str() {
-                        "epanechnikov" | "epa" => greeners::Kernel::Epanechnikov,
-                        "triangular" => greeners::Kernel::Triangular,
-                        "uniform" => greeners::Kernel::Uniform,
-                        _ => greeners::Kernel::Gaussian,
-                    },
-                    _ => greeners::Kernel::Gaussian,
-                };
+                let mut plugin_options = HashMap::new();
+                plugin_options.insert("op".into(), Value::Str("kde".into()));
+                if let Some(v) = opt_map.get("bw") {
+                    plugin_options.insert("bw".into(), v.clone());
+                }
+                if let Some(v) = opt_map.get("kernel") {
+                    plugin_options.insert("kernel".into(), v.clone());
+                }
                 let clean: Vec<f64> = data.iter().cloned().filter(|v| !v.is_nan()).collect();
                 let n = clean.len();
                 if n < 4 {
                     return Err(HayashiError::Runtime("kdensity: too few data".into()));
                 }
-                // Estimate KDE — uses support/density already calculated in fit (512 points)
-                let result = greeners::KDEUnivariate::fit(
-                    &ndarray::Array1::from(clean.clone()),
-                    bw_opt,
-                    kernel,
-                )
-                .map_err(|e| self.rt_err(format!("kdensity: {e}")))?;
-                let xs: Vec<f64> = result.support.to_vec();
-                let ys: Vec<f64> = result.density.to_vec();
+                let helper = self.call_greeners_helper(
+                    "stats_helper",
+                    vec![Self::f64_value_list(&clean)],
+                    plugin_options,
+                )?;
+                let bandwidth = Self::helper_f64(&helper, "bandwidth")?;
+                let xs: Vec<f64> = Self::helper_vec_f64(&helper, "support")?;
+                let ys: Vec<f64> = Self::helper_vec_f64(&helper, "density")?;
                 let title = match opt_map.get("title") {
                     Some(Value::Str(s)) => s.clone(),
-                    _ => format!("KDE — {var_name}  (bw={:.4})", result.bandwidth),
+                    _ => format!("KDE — {var_name}  (bw={bandwidth:.4})"),
                 };
                 let display = ascii_lineplot(&xs, &ys, &title, &var_name, "density", w, h);
                 let summary = title.clone();
                 let fields = vec![
                     ("var".into(), Value::Str(var_name.clone())),
                     ("n".into(), Value::Int(n as i64)),
-                    ("bw".into(), Value::Float(result.bandwidth)),
+                    ("bw".into(), Value::Float(bandwidth)),
                     ("width".into(), Value::Int(w as i64)),
                     ("height".into(), Value::Int(h as i64)),
                     ("title".into(), Value::Str(title)),

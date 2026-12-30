@@ -304,6 +304,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `GreenersPlugin`, removing direct Greeners bootstrap, OLS-pooled,
   specification-test and panel-diagnostic calls from `estimators_panel.rs` and
   `panel_diagnostics.rs` (only a distribution helper call remains).
+- **Neutral core statistics helpers:** distribution CDF/PDF/quantiles now use
+  local `statrs` wrappers in core, dense matrix inverses use a neutral host
+  helper, and the dead typed regression expansion helpers were removed.
+  Column transformations (`row*`, `rank`, `cumsum`, `standardize`, `group`,
+  `apply*`, regex vector/scalar ops) and scalar math route through the
+  `transform` peer operation on `GreenersPlugin`.
+- **Statistics, diagnostics, margins and state-space peer helpers:**
+  t-tests/ANOVA/MANOVA/collinearity/KDE, OLS and time-series diagnostics
+  (Ljung-Box, leverage, Cook's D, VIF, condition number, White, RESET,
+  Jarque-Bera, Breusch-Godfrey, ARCH, ACF/PACF, CUSUM, normality tests,
+  moments, Harvey-Collier), proportions/multipletests, IV/binary/influence
+  diagnostics, marginal effects and Kalman LLT now delegate to `stats_helper`,
+  `ts_diag`, `micro_diag`, `margins_peer` and `state_space` peer operations.
+  The core crate no longer declares a direct Greeners dependency; Greeners is
+  reached only through the `hay-greeners` plugin crate.
 
 ### Changed
 
@@ -323,6 +338,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- `import("greeners", as=alias)` now updates builtin ownership so peer helper
+  calls continue to resolve on aliased plugin namespaces.
 - The validation workflow installs `renv` from the CRAN archive instead of the
   current release directory, so the pinned 1.2.4 tarball keeps resolving after
   CRAN moved it to `Archive/renv/`.

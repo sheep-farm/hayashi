@@ -1225,3 +1225,38 @@ assert(glance(dfct)["n_factors"][0] == 1, "direct dfm")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_peer_helper_diagnostics_and_post_estimation() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [1.0, 2.0, 1.5, 3.0, 2.5, 4.0, 3.5, 5.0, 4.5, 6.0, 5.5, 7.0],
+  "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+  "x2": [2.0, 1.0, 4.0, 3.0, 6.0, 5.0, 8.0, 7.0, 10.0, 9.0, 12.0, 11.0],
+  "g": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+})
+ttest(df, y, mu=0.0)
+ttest(df, y, by=g)
+ttest(df, x, y, paired=true)
+anova(df, y, by="g")
+
+let m = ols(y ~ x + x2, df)
+test(m, "white")
+vif(m)
+leverage(m)
+cooks(m)
+influence(m)
+ljungbox(m, lags=2)
+kdensity(df, y)
+
+proptest(5, 10, mu=0.5)
+propci(5, 10, alpha=0.05)
+chisq2x2(4, 2, 3, 5)
+multipletests([0.01, 0.2], method="bh", alpha=0.05)
+kalman(df, y, model="llt")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

@@ -149,15 +149,23 @@ impl Interpreter {
         self.ttest_one_sample(&df, &var1, mu)
     }
 
-    fn ttest_paired(&self, df: &DataFrame, var1: &str, var2: &str) -> Result<Value> {
-        use greeners::Stats;
-        use ndarray::Array1;
+    fn ttest_paired(&mut self, df: &DataFrame, var1: &str, var2: &str) -> Result<Value> {
         let v1_vec = self.ttest_get_col_vals(df, var1)?;
         let v2_vec = self.ttest_get_col_vals(df, var2)?;
-        let v1 = Array1::from(v1_vec);
-        let v2 = Array1::from(v2_vec);
-        let res =
-            Stats::ttest_paired_full(&v1, &v2).map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let helper = self.call_greeners_helper(
+            "stats_helper",
+            vec![Self::f64_value_list(&v1_vec), Self::f64_value_list(&v2_vec)],
+            HashMap::from([("op".to_string(), Value::Str("ttest_paired".into()))]),
+        )?;
+        let res = |key: &str| Self::helper_f64(&helper, key);
+        let n = Self::helper_i64(&helper, "n")? as usize;
+        let mean = res("mean")?;
+        let std_err = res("std_err")?;
+        let ci_lower = res("ci_lower")?;
+        let ci_upper = res("ci_upper")?;
+        let t_statistic = res("t_stat")?;
+        let df_val = res("df")?;
+        let p_value = res("p_value")?;
         println!("\nPaired t-test: {var1} - {var2}");
         println!("{}", "─".repeat(62));
         println!(
@@ -168,42 +176,40 @@ impl Interpreter {
         println!(
             "{:<14} {:>6.0}  {:>10.4}  {:>10.4}  [{:.4}, {:.4}]",
             format!("{var1}-{var2}"),
-            res.n as f64,
-            res.mean,
-            res.std_err,
-            res.ci_lower,
-            res.ci_upper
+            n as f64,
+            mean,
+            std_err,
+            ci_lower,
+            ci_upper
         );
         println!("{}", "─".repeat(62));
         println!(
             "H0: mean(diff) = 0   t = {:.4}   df = {:.0}   p = {:.4}",
-            res.t_statistic, res.df, res.p_value
+            t_statistic, df_val, p_value
         );
         println!();
         let mut map = HashMap::new();
         map.insert("test".into(), Value::Str("paired t-test".into()));
         map.insert("var1".into(), Value::Str(var1.into()));
         map.insert("var2".into(), Value::Str(var2.into()));
-        map.insert("n".into(), Value::Int(res.n as i64));
-        map.insert("mean".into(), Value::Float(res.mean));
-        map.insert("std_err".into(), Value::Float(res.std_err));
-        map.insert("ci_lower".into(), Value::Float(res.ci_lower));
-        map.insert("ci_upper".into(), Value::Float(res.ci_upper));
-        map.insert("t_stat".into(), Value::Float(res.t_statistic));
-        map.insert("df".into(), Value::Float(res.df));
-        map.insert("p_value".into(), Value::Float(res.p_value));
+        map.insert("n".into(), Value::Int(n as i64));
+        map.insert("mean".into(), Value::Float(mean));
+        map.insert("std_err".into(), Value::Float(std_err));
+        map.insert("ci_lower".into(), Value::Float(ci_lower));
+        map.insert("ci_upper".into(), Value::Float(ci_upper));
+        map.insert("t_stat".into(), Value::Float(t_statistic));
+        map.insert("df".into(), Value::Float(df_val));
+        map.insert("p_value".into(), Value::Float(p_value));
         Ok(Value::Dict(Arc::new(map)))
     }
 
     fn ttest_two_sample(
-        &self,
+        &mut self,
         df: &DataFrame,
         var1: &str,
         by_col: &str,
         equal_var: bool,
     ) -> Result<Value> {
-        use greeners::Stats;
-        use ndarray::Array1;
         let vals = self.ttest_get_col_vals(df, var1)?;
         let groups = col_to_strings(df, by_col)?;
         let mut group_data: HashMap<String, Vec<f64>> = HashMap::new();
@@ -218,11 +224,33 @@ impl Interpreter {
             )));
         }
         sort_maybe_numeric_strings(&mut gkeys);
-        let v1 = Array1::from(group_data[&gkeys[0]].clone());
-        let v2 = Array1::from(group_data[&gkeys[1]].clone());
-        let res = Stats::compare_means(&v1, &v2, equal_var)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let tc = t_critical_95(res.df);
+        let helper = self.call_greeners_helper(
+            "stats_helper",
+            vec![
+                Self::f64_value_list(&group_data[&gkeys[0]]),
+                Self::f64_value_list(&group_data[&gkeys[1]]),
+            ],
+            HashMap::from([
+                ("op".to_string(), Value::Str("ttest_two_sample".into())),
+                ("equal_var".to_string(), Value::Bool(equal_var)),
+            ]),
+        )?;
+        let hf = |key: &str| Self::helper_f64(&helper, key);
+        let mean1 = hf("mean1")?;
+        let mean2 = hf("mean2")?;
+        let diff = hf("diff")?;
+        let n1 = Self::helper_i64(&helper, "n1")? as usize;
+        let n2 = Self::helper_i64(&helper, "n2")? as usize;
+        let std_dev1 = hf("std_dev1")?;
+        let std_dev2 = hf("std_dev2")?;
+        let std_err1 = hf("std_err1")?;
+        let std_err2 = hf("std_err2")?;
+        let t_statistic = hf("t_stat")?;
+        let df_val = hf("df")?;
+        let p_value = hf("p_value")?;
+        let ci_lower = hf("ci_lower")?;
+        let ci_upper = hf("ci_upper")?;
+        let tc = t_critical_95(df_val);
         let title = if equal_var {
             format!("Two-sample t-test (Equal Variances): {var1} by {by_col}")
         } else {
@@ -236,8 +264,8 @@ impl Interpreter {
         );
         println!("{}", "─".repeat(68));
         for (g, m, s, n, se_g) in [
-            (&gkeys[0], res.mean1, res.std_dev1, res.n1, res.std_err1),
-            (&gkeys[1], res.mean2, res.std_dev2, res.n2, res.std_err2),
+            (&gkeys[0], mean1, std_dev1, n1, std_err1),
+            (&gkeys[1], mean2, std_dev2, n2, std_err2),
         ] {
             println!(
                 "{:<10} {:>6.0}  {:>10.4}  {:>10.4}  {:>10.4}  [{:.4}, {:.4}]",
@@ -255,7 +283,7 @@ impl Interpreter {
         let t_label = if equal_var { "t" } else { "Welch's t" };
         println!(
             "H0: diff = 0   {} = {:.4}   df = {:.2}   p = {:.4}",
-            t_label, res.t_statistic, res.df, res.p_value
+            t_label, t_statistic, df_val, p_value
         );
         println!();
         let mut map = HashMap::new();
@@ -271,29 +299,39 @@ impl Interpreter {
         map.insert("by".into(), Value::Str(by_col.into()));
         map.insert("group1".into(), Value::Str(gkeys[0].clone()));
         map.insert("group2".into(), Value::Str(gkeys[1].clone()));
-        map.insert("mean1".into(), Value::Float(res.mean1));
-        map.insert("mean2".into(), Value::Float(res.mean2));
-        map.insert("diff".into(), Value::Float(res.diff));
-        map.insert("n1".into(), Value::Int(res.n1 as i64));
-        map.insert("n2".into(), Value::Int(res.n2 as i64));
-        map.insert("std_err1".into(), Value::Float(res.std_err1));
-        map.insert("std_err2".into(), Value::Float(res.std_err2));
-        map.insert("t_stat".into(), Value::Float(res.t_statistic));
-        map.insert("df".into(), Value::Float(res.df));
-        map.insert("p_value".into(), Value::Float(res.p_value));
-        map.insert("ci_lower".into(), Value::Float(res.ci_lower));
-        map.insert("ci_upper".into(), Value::Float(res.ci_upper));
+        map.insert("mean1".into(), Value::Float(mean1));
+        map.insert("mean2".into(), Value::Float(mean2));
+        map.insert("diff".into(), Value::Float(diff));
+        map.insert("n1".into(), Value::Int(n1 as i64));
+        map.insert("n2".into(), Value::Int(n2 as i64));
+        map.insert("std_err1".into(), Value::Float(std_err1));
+        map.insert("std_err2".into(), Value::Float(std_err2));
+        map.insert("t_stat".into(), Value::Float(t_statistic));
+        map.insert("df".into(), Value::Float(df_val));
+        map.insert("p_value".into(), Value::Float(p_value));
+        map.insert("ci_lower".into(), Value::Float(ci_lower));
+        map.insert("ci_upper".into(), Value::Float(ci_upper));
         map.insert("equal_var".into(), Value::Bool(equal_var));
         Ok(Value::Dict(Arc::new(map)))
     }
 
-    fn ttest_one_sample(&self, df: &DataFrame, var1: &str, mu: f64) -> Result<Value> {
-        use greeners::Stats;
-        use ndarray::Array1;
+    fn ttest_one_sample(&mut self, df: &DataFrame, var1: &str, mu: f64) -> Result<Value> {
         let v_vec = self.ttest_get_col_vals(df, var1)?;
-        let v = Array1::from(v_vec);
-        let res =
-            Stats::ttest_1samp_full(&v, mu).map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let helper = self.call_greeners_helper(
+            "stats_helper",
+            vec![Self::f64_value_list(&v_vec), Value::Float(mu)],
+            HashMap::from([("op".to_string(), Value::Str("ttest_one_sample".into()))]),
+        )?;
+        let hf = |key: &str| Self::helper_f64(&helper, key);
+        let n = Self::helper_i64(&helper, "n")? as usize;
+        let mean = hf("mean")?;
+        let std_dev = hf("std_dev")?;
+        let std_err = hf("std_err")?;
+        let ci_lower = hf("ci_lower")?;
+        let ci_upper = hf("ci_upper")?;
+        let t_statistic = hf("t_stat")?;
+        let df_val = hf("df")?;
+        let p_value = hf("p_value")?;
         println!("\nOne-sample t-test: {var1}   H0: mean = {mu}");
         println!("{}", "─".repeat(62));
         println!(
@@ -303,27 +341,27 @@ impl Interpreter {
         println!("{}", "─".repeat(62));
         println!(
             "{:<14} {:>6.0}  {:>10.4}  {:>10.4}  [{:.4}, {:.4}]",
-            var1, res.n as f64, res.mean, res.std_err, res.ci_lower, res.ci_upper
+            var1, n as f64, mean, std_err, ci_lower, ci_upper
         );
         println!("{}", "─".repeat(62));
         println!(
             "t = {:.4}   df = {:.0}   p = {:.4}",
-            res.t_statistic, res.df, res.p_value
+            t_statistic, df_val, p_value
         );
         println!();
         let mut map = HashMap::new();
         map.insert("test".into(), Value::Str("one-sample t-test".into()));
         map.insert("variable".into(), Value::Str(var1.into()));
         map.insert("mu".into(), Value::Float(mu));
-        map.insert("n".into(), Value::Int(res.n as i64));
-        map.insert("mean".into(), Value::Float(res.mean));
-        map.insert("std_dev".into(), Value::Float(res.std_dev));
-        map.insert("std_err".into(), Value::Float(res.std_err));
-        map.insert("ci_lower".into(), Value::Float(res.ci_lower));
-        map.insert("ci_upper".into(), Value::Float(res.ci_upper));
-        map.insert("t_stat".into(), Value::Float(res.t_statistic));
-        map.insert("df".into(), Value::Float(res.df));
-        map.insert("p_value".into(), Value::Float(res.p_value));
+        map.insert("n".into(), Value::Int(n as i64));
+        map.insert("mean".into(), Value::Float(mean));
+        map.insert("std_dev".into(), Value::Float(std_dev));
+        map.insert("std_err".into(), Value::Float(std_err));
+        map.insert("ci_lower".into(), Value::Float(ci_lower));
+        map.insert("ci_upper".into(), Value::Float(ci_upper));
+        map.insert("t_stat".into(), Value::Float(t_statistic));
+        map.insert("df".into(), Value::Float(df_val));
+        map.insert("p_value".into(), Value::Float(p_value));
         Ok(Value::Dict(Arc::new(map)))
     }
 
@@ -2561,10 +2599,22 @@ impl Interpreter {
             }
         }
 
-        #[cfg(feature = "greeners-ols")]
-        let (_clean, keep_idx, omit_idx) = greeners::OLS::detect_collinearity(&mat, 1e-10);
-        #[cfg(not(feature = "greeners-ols"))]
-        let (keep_idx, omit_idx): (Vec<usize>, Vec<usize>) = ((0..k).collect(), Vec::new());
+        let helper = self.call_greeners_helper(
+            "stats_helper",
+            vec![self.matrix_value_table("x", &mat)?],
+            HashMap::from([
+                ("op".to_string(), Value::Str("collinearity".into())),
+                ("tol".to_string(), Value::Float(1e-10)),
+            ]),
+        )?;
+        let keep_idx: Vec<usize> = Self::helper_i64_vec(&helper, "keep")?
+            .into_iter()
+            .map(|v| v as usize)
+            .collect();
+        let omit_idx: Vec<usize> = Self::helper_i64_vec(&helper, "omit")?
+            .into_iter()
+            .map(|v| v as usize)
+            .collect();
 
         if omit_idx.is_empty() {
             println!(

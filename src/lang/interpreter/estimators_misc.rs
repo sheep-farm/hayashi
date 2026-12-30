@@ -1678,9 +1678,8 @@ impl Interpreter {
         for i in 0..k {
             reg[[i, i]] += alpha;
         }
-        let reg_inv = reg
-            .inv()
-            .map_err(|_| HayashiError::Runtime("ridge: matriz singular".into()))?;
+        let reg_inv = invert_matrix(&reg)
+            .ok_or_else(|| HayashiError::Runtime("ridge: matriz singular".into()))?;
         let params = reg_inv.dot(&x.t().dot(&y));
         let y_hat = x.dot(&params);
         let resid: Vec<f64> = y.iter().zip(y_hat.iter()).map(|(a, b)| a - b).collect();

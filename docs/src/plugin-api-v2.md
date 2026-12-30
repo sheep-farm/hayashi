@@ -346,6 +346,16 @@ Panel bootstrap/specification/diagnostic helpers (`bootse`, `bootstrap` pairs,
 `GreenersPlugin`, receiving arrays/matrices/ids and unpacking neutral dict
 results while the host keeps display formatting.
 
+`GreenersPlugin` also exposes peer operations for host helpers that are not
+builtins: `transform` (column transforms and scalar math/regex),
+`stats_helper` (t-tests, ANOVA/MANOVA, collinearity, KDE), `ts_diag`
+(time-series diagnostics, normality/moment tests, proportions,
+multipletests), `micro_diag` (IV/binary/influence diagnostics), `margins_peer`
+(AME for logit/probit/count models) and `state_space` (Kalman LLT). The host
+keeps all display formatting and model/DataFrame assembly, passing neutral
+arrays/matrices and unpacking dict results. Core no longer contains direct
+Greeners calls and does not depend on the Greeners crate directly.
+
 `greeners::sur`, `greeners::threesl` and `greeners::dfm` expose system and
 dynamic-factor models; equation tables are packaged by the host into neutral
 tables, while flattened/system-R² views, equation name metadata and DFM factor

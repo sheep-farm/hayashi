@@ -1,8 +1,8 @@
 use crate::lang::error::{HayashiError, Result};
+use crate::lang::interpreter::helpers::invert_matrix;
 use crate::lang::interpreter::model_view::ModelView;
 use crate::lang::interpreter::t_pvalue_two;
 use crate::lang::interpreter::value::Value;
-use greeners::linalg::LinalgInverse as _;
 use ndarray::{Array1, Array2};
 use statrs::distribution::{ContinuousCDF, FisherSnedecor, Normal};
 
@@ -24,19 +24,6 @@ pub struct OlsView {
     pub adj_r_squared: f64,
     pub cov_type: String,
     pub inference_type: String,
-}
-
-pub fn cov_type_label(cov_type: &greeners::CovarianceType) -> &'static str {
-    match cov_type {
-        greeners::CovarianceType::NonRobust => "NonRobust",
-        greeners::CovarianceType::HC1 => "HC1",
-        greeners::CovarianceType::HC2 => "HC2",
-        greeners::CovarianceType::HC3 => "HC3",
-        greeners::CovarianceType::HC4 => "HC4",
-        greeners::CovarianceType::NeweyWest(_) => "NeweyWest",
-        greeners::CovarianceType::Clustered(_) => "Clustered",
-        greeners::CovarianceType::ClusteredTwoWay(_, _) => "ClusteredTwoWay",
-    }
 }
 
 impl OlsView {
@@ -137,9 +124,8 @@ impl OlsView {
 
     pub fn vcov_homoskedastic(&self) -> Result<Array2<f64>> {
         let xt_x = self.x.t().dot(&self.x);
-        let inverse = xt_x
-            .inv()
-            .map_err(|error| HayashiError::Runtime(error.to_string()))?;
+        let inverse = invert_matrix(&xt_x)
+            .ok_or_else(|| HayashiError::Runtime("singular X'X matrix".into()))?;
         Ok(inverse * self.sigma.powi(2))
     }
 
@@ -165,9 +151,8 @@ impl OlsView {
         let diff = &r_matrix.dot(&self.params) - q;
         let cov = self.vcov_homoskedastic()?;
         let r_cov_r = r_matrix.dot(&cov).dot(&r_matrix.t());
-        let r_cov_r_inv = r_cov_r
-            .inv()
-            .map_err(|error| HayashiError::Runtime(error.to_string()))?;
+        let r_cov_r_inv = invert_matrix(&r_cov_r)
+            .ok_or_else(|| HayashiError::Runtime("singular R V R' matrix".into()))?;
         let wald_stat = diff.dot(&r_cov_r_inv.dot(&diff)) / j as f64;
         let f_dist = FisherSnedecor::new(j as f64, self.df_resid as f64)
             .map_err(|error| HayashiError::Runtime(error.to_string()))?;

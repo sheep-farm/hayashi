@@ -38,9 +38,6 @@ path = "src/bin/hay-kernel/main.rs"
 required-features = ["native"]
 
 [dependencies]
-# Greeners econometrics facade (crates.io). Exact pin: numerical changes in
-# Greeners must reach Hayashi through a deliberate bump, never `cargo update`.
-greeners = { version = "=2.0.2-dev", default-features = false }
 hay-plugin-api = { version = "0.3.0-dev", path = "crates/hay-plugin-api" }
 hay-data = { version = "0.3.0-dev", path = "crates/hay-data" }
 ndarray = "0.17"
@@ -95,7 +92,10 @@ default = ["plotters", "wasm", "native", "full"]
 # Greeners sub-crate toggles. `greeners = "=2.0.0"` is now the published facade
 # and always includes every sub-crate, so these features only gate Hayashi's
 # conditional compilation of estimator modules.
-experimental = ["greeners/experimental"]
+# Greeners is pulled in only through the hay-greeners plugin crate, which
+# already builds it with the experimental feature; this flag gates core
+# conditional compilation alongside the greeners-* toggles below.
+experimental = []
 greeners-ols = []
 greeners-glm = []
 greeners-panel = []

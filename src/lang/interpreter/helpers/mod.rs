@@ -16,3 +16,5 @@ mod stats;
 pub(in crate::lang::interpreter) use stats::*;
 mod distributions;
 pub(in crate::lang::interpreter) use distributions::*;
+mod linalg;
+pub(in crate::lang::interpreter) use linalg::*;

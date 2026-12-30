@@ -92,14 +92,22 @@ impl Interpreter {
                             let mut x_use = x.clone();
                             for (var, val) in &at_vals {
                                 if let Some(idx) = names.iter().position(|n| n == var) {
-                                    x_use = greeners::margins::Margins::with_at(&x_use, idx, *val);
+                                    x_use.column_mut(idx).fill(*val);
                                 }
                             }
-                            let ame_result = greeners::margins::Margins::ame_exponential(
-                                &view.params,
-                                &x_use,
-                                &names,
-                            );
+                            let ame_helper = self.call_greeners_helper(
+                                "margins_peer",
+                                vec![
+                                    Value::Str("ame_exponential".into()),
+                                    Self::f64_value_list(&view.params.to_vec()),
+                                    self.matrix_value_table("x", &x_use)?,
+                                    Self::string_value_list(&names),
+                                ],
+                                HashMap::new(),
+                            )?;
+                            let ame_names = Self::helper_string_vec(&ame_helper, "variable_names")?;
+                            let ame_effects = Self::helper_vec_f64(&ame_helper, "effects")?;
+                            let ame_n_obs = Self::helper_i64(&ame_helper, "n_obs")?;
                             let at_label = if at_vals.is_empty() {
                                 String::new()
                             } else {
@@ -124,11 +132,11 @@ impl Interpreter {
                             println!("{sep2}");
                             println!("{:<22} {:>14}", "Variable", "dy/dx");
                             println!("{sep}");
-                            for (k_idx, name) in ame_result.variable_names.iter().enumerate() {
+                            for (k_idx, name) in ame_names.iter().enumerate() {
                                 if !show_var(name) {
                                     continue;
                                 }
-                                let ame = ame_result.effects[k_idx];
+                                let ame = ame_effects[k_idx];
                                 println!("{:<22} {:>14.6}", name, ame);
                                 var_vec.push(Value::Str(name.clone()));
                                 dy_dx_vec.push(Value::Float(ame));
@@ -144,9 +152,9 @@ impl Interpreter {
                                     Some(Value::Int(value)) => *value as f64,
                                     _ => f64::NAN,
                                 };
-                                println!("n = {}   α = {:.4}", ame_result.n_obs, alpha);
+                                println!("n = {}   α = {:.4}", ame_n_obs, alpha);
                             } else {
-                                println!("n = {}", ame_result.n_obs);
+                                println!("n = {}", ame_n_obs);
                             }
                             println!("{sep2}\n");
                         } else {
@@ -280,50 +288,47 @@ impl Interpreter {
                                     if let Some(idx) =
                                         bm.variable_names.iter().position(|n| n == var)
                                     {
-                                        x_use =
-                                            greeners::margins::Margins::with_at(&x_use, idx, *val);
+                                        x_use.column_mut(idx).fill(*val);
                                     }
                                 }
                                 let vcov =
                                     Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
-                                let mut ame_result = if bm.kind == "logit" {
-                                    match &vcov {
-                                        Some(v) => greeners::margins::Margins::ame_logit_with_vcov(
-                                            &bm.params,
-                                            &x_use,
-                                            &bm.variable_names,
-                                            v,
-                                        ),
-                                        None => greeners::margins::Margins::ame_logit(
-                                            &bm.params,
-                                            &x_use,
-                                            &bm.variable_names,
-                                        ),
-                                    }
+                                let ame_op = if bm.kind == "logit" {
+                                    "ame_logit"
                                 } else {
-                                    match &vcov {
-                                        Some(v) => {
-                                            greeners::margins::Margins::ame_probit_with_vcov(
-                                                &bm.params,
-                                                &x_use,
-                                                &bm.variable_names,
-                                                v,
-                                            )
-                                        }
-                                        None => greeners::margins::Margins::ame_probit(
-                                            &bm.params,
-                                            &x_use,
-                                            &bm.variable_names,
-                                        ),
-                                    }
+                                    "ame_probit"
                                 };
+                                let mut ame_args = vec![
+                                    Value::Str(ame_op.into()),
+                                    Self::f64_value_list(&bm.params.to_vec()),
+                                    self.matrix_value_table("x", &x_use)?,
+                                    Self::string_value_list(&bm.variable_names),
+                                ];
+                                if let Some(v) = &vcov {
+                                    ame_args.push(self.matrix_value_table("v", v)?);
+                                }
+                                let ame_helper = self.call_greeners_helper(
+                                    "margins_peer",
+                                    ame_args,
+                                    HashMap::new(),
+                                )?;
+                                let ame_names =
+                                    Self::helper_string_vec(&ame_helper, "variable_names")?;
+                                let ame_effects = Self::helper_vec_f64(&ame_helper, "effects")?;
+                                let ame_std_errors =
+                                    Self::helper_vec_f64(&ame_helper, "std_errors")?;
+                                let mut ame_z_values =
+                                    Self::helper_vec_f64(&ame_helper, "z_values")?;
+                                let mut ame_p_values =
+                                    Self::helper_vec_f64(&ame_helper, "p_values")?;
+                                let ame_n_obs = Self::helper_i64(&ame_helper, "n_obs")?;
                                 if let Ok(normal_dist) = Normal::new(0.0, 1.0) {
-                                    for i in 0..ame_result.effects.len() {
-                                        let se = ame_result.std_errors[i];
+                                    for i in 0..ame_effects.len() {
+                                        let se = ame_std_errors[i];
                                         if se.is_finite() && se > 1e-15 {
-                                            let z = ame_result.effects[i] / se;
-                                            ame_result.z_values[i] = z;
-                                            ame_result.p_values[i] =
+                                            let z = ame_effects[i] / se;
+                                            ame_z_values[i] = z;
+                                            ame_p_values[i] =
                                                 2.0 * (1.0 - normal_dist.cdf(z.abs()));
                                         }
                                     }
@@ -340,7 +345,7 @@ impl Interpreter {
                                             .join(", ")
                                     )
                                 };
-                                let has_se = ame_result.std_errors.iter().any(|s| s.is_finite());
+                                let has_se = ame_std_errors.iter().any(|s| s.is_finite());
                                 println!("\n{sep2}");
                                 println!(
                                     " Average Marginal Effects — {}{at_label}",
@@ -356,16 +361,16 @@ impl Interpreter {
                                     println!("{:<22} {:>14}", "Variable", "dy/dx");
                                 }
                                 println!("{sep}");
-                                for (i, name) in ame_result.variable_names.iter().enumerate() {
+                                for (i, name) in ame_names.iter().enumerate() {
                                     if !show_var(name) {
                                         continue;
                                     }
                                     if has_se {
-                                        let sig = if ame_result.p_values[i] < 0.01 {
+                                        let sig = if ame_p_values[i] < 0.01 {
                                             "***"
-                                        } else if ame_result.p_values[i] < 0.05 {
+                                        } else if ame_p_values[i] < 0.05 {
                                             "**"
-                                        } else if ame_result.p_values[i] < 0.10 {
+                                        } else if ame_p_values[i] < 0.10 {
                                             "*"
                                         } else {
                                             ""
@@ -373,35 +378,35 @@ impl Interpreter {
                                         println!(
                                             "{:<18} {:>10.6} {:>10.6} {:>8.3} {:>8.4} {sig}",
                                             name,
-                                            ame_result.effects[i],
-                                            ame_result.std_errors[i],
-                                            ame_result.z_values[i],
-                                            ame_result.p_values[i]
+                                            ame_effects[i],
+                                            ame_std_errors[i],
+                                            ame_z_values[i],
+                                            ame_p_values[i]
                                         );
                                     } else {
-                                        println!("{:<22} {:>14.6}", name, ame_result.effects[i]);
+                                        println!("{:<22} {:>14.6}", name, ame_effects[i]);
                                     }
                                     var_vec.push(Value::Str(name.clone()));
-                                    dy_dx_vec.push(Value::Float(ame_result.effects[i]));
+                                    dy_dx_vec.push(Value::Float(ame_effects[i]));
                                     se_vec.push(Value::Float(if has_se {
-                                        ame_result.std_errors[i]
+                                        ame_std_errors[i]
                                     } else {
                                         f64::NAN
                                     }));
                                     z_vec.push(Value::Float(if has_se {
-                                        ame_result.z_values[i]
+                                        ame_z_values[i]
                                     } else {
                                         f64::NAN
                                     }));
                                     p_vec.push(Value::Float(if has_se {
-                                        ame_result.p_values[i]
+                                        ame_p_values[i]
                                     } else {
                                         f64::NAN
                                     }));
                                     cat_vec.push(Value::Str("".into()));
                                 }
                                 println!("{sep}");
-                                println!("n = {}", ame_result.n_obs);
+                                println!("n = {}", ame_n_obs);
                                 println!("{sep2}\n");
                             }
                         }
@@ -451,45 +456,35 @@ impl Interpreter {
                                 HayashiError::Type("margins: expected binary model".into())
                             })?;
                         let vcov = Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
-                        let ame = if bm.kind == "logit" {
-                            match &vcov {
-                                Some(v) => greeners::margins::Margins::ame_logit_with_vcov(
-                                    &bm.params,
-                                    &bm.x,
-                                    &bm.variable_names,
-                                    v,
-                                ),
-                                None => greeners::margins::Margins::ame_logit(
-                                    &bm.params,
-                                    &bm.x,
-                                    &bm.variable_names,
-                                ),
-                            }
+                        let ame_op = if bm.kind == "logit" {
+                            "ame_logit"
                         } else {
-                            match &vcov {
-                                Some(v) => greeners::margins::Margins::ame_probit_with_vcov(
-                                    &bm.params,
-                                    &bm.x,
-                                    &bm.variable_names,
-                                    v,
-                                ),
-                                None => greeners::margins::Margins::ame_probit(
-                                    &bm.params,
-                                    &bm.x,
-                                    &bm.variable_names,
-                                ),
-                            }
+                            "ame_probit"
                         };
+                        let mut ame_args = vec![
+                            Value::Str(ame_op.into()),
+                            Self::f64_value_list(&bm.params.to_vec()),
+                            self.matrix_value_table("x", &bm.x)?,
+                            Self::string_value_list(&bm.variable_names),
+                        ];
+                        if let Some(v) = &vcov {
+                            ame_args.push(self.matrix_value_table("v", v)?);
+                        }
+                        let ame_helper =
+                            self.call_greeners_helper("margins_peer", ame_args, HashMap::new())?;
+                        let ame_names = Self::helper_string_vec(&ame_helper, "variable_names")?;
+                        let ame_effects = Self::helper_vec_f64(&ame_helper, "effects")?;
+                        let ame_std_errors = Self::helper_vec_f64(&ame_helper, "std_errors")?;
 
                         // Collect rows (name, effect, ci_lo, ci_hi) excluding constant
                         let z = 1.96_f64;
                         let mut rows: Vec<(String, f64, f64, f64)> = Vec::new();
-                        for (i, name) in ame.variable_names.iter().enumerate() {
+                        for (i, name) in ame_names.iter().enumerate() {
                             if name == "_cons" || name == "const" {
                                 continue;
                             }
-                            let eff = ame.effects[i];
-                            let se = ame.std_errors[i];
+                            let eff = ame_effects[i];
+                            let se = ame_std_errors[i];
                             rows.push((name.clone(), eff, eff - z * se, eff + z * se));
                         }
 
@@ -813,12 +808,6 @@ impl Interpreter {
                     _ => sigma_state * 0.1,
                 };
 
-                // Observations as Vec<Array1<f64>> (scalar-wrapped)
-                let obs: Vec<ndarray::Array1<f64>> = y_vec
-                    .iter()
-                    .map(|&v| ndarray::Array1::from_vec(vec![v]))
-                    .collect();
-
                 let ss_result = match model_kind.as_str() {
                     "ll" | "local_level" => {
                         let plugin_args =
@@ -833,50 +822,27 @@ impl Interpreter {
                                 .into(),
                         ));
                     }
-                    "llt" | "local_linear_trend" => {
-                        // States: [level, slope]
-                        // H = [[1, 0]]
-                        // F = [[1, 1], [0, 1]]
-                        // R = I_2, Q = diag(sigma_state^2, sigma_slope^2)
-                        let h = ndarray::array![[1.0_f64, 0.0]];
-                        let f = ndarray::array![[1.0_f64, 1.0], [0.0, 1.0]];
-                        let r = ndarray::Array2::<f64>::eye(2);
-                        let mut q = ndarray::Array2::<f64>::zeros((2, 2));
-                        q[[0, 0]] = sigma_state.powi(2);
-                        q[[1, 1]] = sigma_slope.powi(2);
-                        let r_obs = ndarray::Array2::from_elem((1, 1), sigma_obs.powi(2));
-                        let init_slope = if n > 1 { y_vec[1] - y_vec[0] } else { 0.0 };
-                        let model = greeners::StateSpaceModel {
-                            h,
-                            f,
-                            r,
-                            q,
-                            r_obs,
-                            s0: ndarray::Array1::from_vec(vec![y_vec[0], init_slope]),
-                            p0: {
-                                let mut p = ndarray::Array2::<f64>::zeros((2, 2));
-                                p[[0, 0]] = sigma_obs.powi(2) * 10.0;
-                                p[[1, 1]] = sigma_slope.powi(2) * 10.0;
-                                p
-                            },
-                        };
-                        greeners::state_space_estimate(&model, &obs)
-                            .map_err(|e| self.rt_err(format!("kalman (llt): {e}")))?
-                    }
+                    "llt" | "local_linear_trend" => self.call_greeners_helper(
+                        "state_space",
+                        vec![
+                            Self::f64_value_list(&y_vec),
+                            Value::Float(sigma_obs),
+                            Value::Float(sigma_state),
+                            Value::Float(sigma_slope),
+                        ],
+                        HashMap::from([("op".to_string(), Value::Str("llt".into()))]),
+                    )?,
                     other => {
                         return Err(HayashiError::Runtime(format!(
                             "kalman(): unknown model '{other}' — use \"ll\" or \"llt\""
                         )))
                     }
                 };
-
-                // Extract filtered and smoothed level (state 0 in both models)
-                let filtered: ndarray::Array1<f64> = ndarray::Array1::from_vec(
-                    ss_result.filtered_states.iter().map(|s| s[0]).collect(),
-                );
-                let smoothed: ndarray::Array1<f64> = ndarray::Array1::from_vec(
-                    ss_result.smoothed_states.iter().map(|s| s[0]).collect(),
-                );
+                let filtered =
+                    ndarray::Array1::from(Self::helper_vec_f64(&ss_result, "filtered_level")?);
+                let smoothed =
+                    ndarray::Array1::from(Self::helper_vec_f64(&ss_result, "smoothed_level")?);
+                let ss_log_likelihood = Self::helper_f64(&ss_result, "log_likelihood")?;
 
                 let filt_name = format!("{var_name}_filtered");
                 let smooth_name = format!("{var_name}_smoothed");
@@ -887,7 +853,7 @@ impl Interpreter {
                         model_expansion::fit_dict(&[
                             ("model_kind", Value::Str(model_kind.clone())),
                             ("n", Value::Int(n as i64)),
-                            ("log_likelihood", Value::Float(ss_result.log_likelihood)),
+                            ("log_likelihood", Value::Float(ss_log_likelihood)),
                             ("sigma_obs", Value::Float(sigma_obs)),
                             ("sigma_state", Value::Float(sigma_state)),
                         ]),
@@ -911,12 +877,10 @@ impl Interpreter {
 
                 // For LLT, also add trend (slope = state 1)
                 let display = if matches!(model_kind.as_str(), "llt" | "local_linear_trend") {
-                    let slope_filt: ndarray::Array1<f64> = ndarray::Array1::from_vec(
-                        ss_result.filtered_states.iter().map(|s| s[1]).collect(),
-                    );
-                    let slope_smooth: ndarray::Array1<f64> = ndarray::Array1::from_vec(
-                        ss_result.smoothed_states.iter().map(|s| s[1]).collect(),
-                    );
+                    let slope_filt =
+                        ndarray::Array1::from(Self::helper_vec_f64(&ss_result, "filtered_slope")?);
+                    let slope_smooth =
+                        ndarray::Array1::from(Self::helper_vec_f64(&ss_result, "smoothed_slope")?);
                     let sf_name = format!("{var_name}_slope_filtered");
                     let ss_name = format!("{var_name}_slope_smoothed");
 
@@ -942,19 +906,19 @@ impl Interpreter {
                         .map_err(|e| HayashiError::Runtime(e.to_string()))?;
                     format!(
                         "\nKalman ({}):  T={}  loglik={:.4}  σ_obs={:.4}  σ_state={:.4}  σ_slope={:.4}\n  → {filt_name}, {smooth_name}, {sf_name}, {ss_name} added to {df_name}\n",
-                        model_kind, n, ss_result.log_likelihood, sigma_obs, sigma_state, sigma_slope
+                        model_kind, n, ss_log_likelihood, sigma_obs, sigma_state, sigma_slope
                     )
                 } else {
                     format!(
                         "\nKalman ({}):  T={}  loglik={:.4}  σ_obs={:.4}  σ_state={:.4}\n  → {filt_name}, {smooth_name} added to {df_name}\n",
-                        model_kind, n, ss_result.log_likelihood, sigma_obs, sigma_state
+                        model_kind, n, ss_log_likelihood, sigma_obs, sigma_state
                     )
                 };
 
                 self.env.set(&df_name, Value::DataFrame(df))?;
                 let summary = format!(
                     "Kalman {}: T={}, loglik={:.4}",
-                    model_kind, n, ss_result.log_likelihood
+                    model_kind, n, ss_log_likelihood
                 );
                 Ok(model_expansion::model_result(
                     display,

@@ -284,17 +284,28 @@ impl Interpreter {
             _ => 10,
         };
 
-        let res = greeners::Diagnostics::ljung_box(&series, lags)
-            .map_err(|e| self.rt_err(format!("ljungbox: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&series.to_vec())],
+            HashMap::from([
+                ("op".to_string(), Value::Str("ljung_box".into())),
+                ("lags".to_string(), Value::Int(lags as i64)),
+            ]),
+        )?;
+        let res_lags = Self::helper_i64(&helper, "lags")? as usize;
+        let res_n_obs = Self::helper_i64(&helper, "n_obs")? as usize;
+        let res_q_stat = Self::helper_f64(&helper, "q_stat")?;
+        let res_p_value = Self::helper_f64(&helper, "p_value")?;
+        let res_acf = Self::helper_vec_f64(&helper, "acf")?;
 
         let sep = "─".repeat(62);
         let mut display = String::new();
         display.push_str(&format!(
             "\nLjung-Box Test  —  lags = {}  n = {}\n",
-            res.lags, res.n_obs
+            res_lags, res_n_obs
         ));
         display.push_str(&format!("{sep}\n"));
-        display.push_str(&format!("H₀: no autocorrelation up to lag {}\n", res.lags));
+        display.push_str(&format!("H₀: no autocorrelation up to lag {}\n", res_lags));
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "{:<6} {:>10} {:>10} {:>8}\n",
@@ -302,8 +313,8 @@ impl Interpreter {
         ));
         display.push_str(&format!("{sep}\n"));
         let mut q_accum = 0.0_f64;
-        let nf = res.n_obs as f64;
-        for (i, &rho) in res.acf.iter().enumerate() {
+        let nf = res_n_obs as f64;
+        for (i, &rho) in res_acf.iter().enumerate() {
             let k = i + 1;
             q_accum += nf * (nf + 2.0) * rho * rho / (nf - k as f64);
             let p_k = chi2_pvalue(q_accum, k as f64);
@@ -319,28 +330,28 @@ impl Interpreter {
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "Q({lags}) = {:.4}   p = {:.4}  {}   (*** p<0.01  ** p<0.05  * p<0.10)\n",
-            res.q_stat,
-            res.p_value,
-            Self::sig_stars(res.p_value)
+            res_q_stat,
+            res_p_value,
+            Self::sig_stars(res_p_value)
         ));
         display.push('\n');
 
         let summary = format!(
             "Ljung-Box(lags={}, n={}), Q={:.4}, p={:.4}",
-            res.lags, res.n_obs, res.q_stat, res.p_value
+            res_lags, res_n_obs, res_q_stat, res_p_value
         );
         let fields: Vec<(String, Value)> = vec![
             (
                 "acf".into(),
-                model_expansion::series_from_vec("acf", &res.acf),
+                model_expansion::series_from_vec("acf", &res_acf),
             ),
             (
                 "fit".into(),
                 model_expansion::fit_dict(&[
-                    ("q_stat", Value::Float(res.q_stat)),
-                    ("p_value", Value::Float(res.p_value)),
-                    ("lags", Value::Int(res.lags as i64)),
-                    ("n_obs", Value::Int(res.n_obs as i64)),
+                    ("q_stat", Value::Float(res_q_stat)),
+                    ("p_value", Value::Float(res_p_value)),
+                    ("lags", Value::Int(res_lags as i64)),
+                    ("n_obs", Value::Int(res_n_obs as i64)),
                 ]),
             ),
         ];
@@ -374,8 +385,12 @@ impl Interpreter {
             _ => 2.0,
         };
 
-        let h = greeners::Diagnostics::leverage(&ols.x)
-            .map_err(|e| self.rt_err(format!("leverage: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![self.matrix_value_table("x", &ols.x)?],
+            HashMap::from([("op".to_string(), Value::Str("leverage".into()))]),
+        )?;
+        let h = Self::helper_vec_f64(&helper, "values")?;
 
         let n = h.len();
         let k = ols.x.ncols();
@@ -426,7 +441,7 @@ impl Interpreter {
         let fields: Vec<(String, Value)> = vec![
             (
                 "leverage".into(),
-                model_expansion::array1_to_series("leverage", &h),
+                model_expansion::series_from_vec("leverage", &h),
             ),
             ("flagged".into(), flagged_dict),
             (
@@ -466,8 +481,16 @@ impl Interpreter {
 
         let mse = ols.sigma * ols.sigma;
 
-        let d = greeners::Diagnostics::cooks_distance(&ols.residuals, &ols.x, mse)
-            .map_err(|e| self.rt_err(format!("cooks: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&ols.residuals.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+                Value::Float(mse),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("cooks_distance".into()))]),
+        )?;
+        let d = Self::helper_vec_f64(&helper, "values")?;
 
         let n = d.len();
         let k = ols.x.ncols();
@@ -522,7 +545,7 @@ impl Interpreter {
         let fields: Vec<(String, Value)> = vec![
             (
                 "cooks_distance".into(),
-                model_expansion::array1_to_series("cooks_distance", &d),
+                model_expansion::series_from_vec("cooks_distance", &d),
             ),
             ("flagged".into(), flagged_dict),
             (
@@ -556,8 +579,12 @@ impl Interpreter {
         let model_val = self.eval_expr(&args[0])?;
         let ols = OlsView::require(&model_val, "vif")?;
 
-        let vifs =
-            greeners::Diagnostics::vif(&ols.x).map_err(|e| self.rt_err(format!("vif: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![self.matrix_value_table("x", &ols.x)?],
+            HashMap::from([("op".to_string(), Value::Str("vif".into()))]),
+        )?;
+        let vifs = Self::helper_vec_f64(&helper, "values")?;
 
         let names = ols.variable_names.as_slice();
 
@@ -623,8 +650,12 @@ impl Interpreter {
         let model_val = self.eval_expr(&args[0])?;
         let ols = OlsView::require(&model_val, "condnum")?;
 
-        let kappa = greeners::Diagnostics::condition_number(&ols.x)
-            .map_err(|e| self.rt_err(format!("condnum: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![self.matrix_value_table("x", &ols.x)?],
+            HashMap::from([("op".to_string(), Value::Str("condition_number".into()))]),
+        )?;
+        let kappa = Self::helper_f64(&helper, "value")?;
 
         let diag = if kappa.is_infinite() || kappa > 100.0 {
             "severe multicollinearity"
@@ -677,7 +708,12 @@ impl Interpreter {
         let model_val = self.eval_expr(&args[0])?;
         let ols = OlsView::require(&model_val, "durbinwatson")?;
 
-        let dw = greeners::Diagnostics::durbin_watson(&ols.residuals);
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&ols.residuals.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("durbin_watson".into()))]),
+        )?;
+        let dw = Self::helper_f64(&helper, "value")?;
 
         let interpretation = if dw < 1.5 {
             "likely positive autocorrelation"
@@ -720,8 +756,17 @@ impl Interpreter {
         let model_val = self.eval_expr(&args[0])?;
         let ols = OlsView::require(&model_val, "white")?;
 
-        let (lm, p, df) = greeners::SpecificationTests::white_test(&ols.residuals, &ols.x)
-            .map_err(|e| self.rt_err(format!("white: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&ols.residuals.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+            ],
+            HashMap::from([("op".to_string(), Value::Str("white_test".into()))]),
+        )?;
+        let lm = Self::helper_f64(&helper, "lm_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let df = Self::helper_i64(&helper, "df")? as usize;
 
         let sep = "─".repeat(54);
         println!("\nWhite Test (heteroskedasticity)");
@@ -783,8 +828,22 @@ impl Interpreter {
         let fitted = ols.fitted();
         let y = ols.y_obs();
 
-        let (f, p, df1, df2) = greeners::SpecificationTests::reset_test(&y, &ols.x, &fitted, power)
-            .map_err(|e| self.rt_err(format!("reset: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&y.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+                Self::f64_value_list(&fitted.to_vec()),
+            ],
+            HashMap::from([
+                ("op".to_string(), Value::Str("reset_test".into())),
+                ("power".to_string(), Value::Int(power as i64)),
+            ]),
+        )?;
+        let f = Self::helper_f64(&helper, "f_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let df1 = Self::helper_i64(&helper, "df1")? as usize;
+        let df2 = Self::helper_i64(&helper, "df2")? as usize;
 
         let sep = "─".repeat(54);
         println!("\nRamsey RESET Test  —  power = {power}");
@@ -868,8 +927,13 @@ impl Interpreter {
             }
         };
 
-        let (jb, p) = greeners::Diagnostics::jarque_bera(&series)
-            .map_err(|e| self.rt_err(format!("jb: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&series.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("jarque_bera".into()))]),
+        )?;
+        let jb = Self::helper_f64(&helper, "stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
 
         let sep = "─".repeat(50);
         println!("\nJarque-Bera Test  —  n = {}", series.len());
@@ -927,9 +991,20 @@ impl Interpreter {
             _ => 4,
         };
 
-        let (lm, p, df) =
-            greeners::SpecificationTests::breusch_godfrey_test(&ols.residuals, &ols.x, lags)
-                .map_err(|e| self.rt_err(format!("bgodfrey: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&ols.residuals.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+            ],
+            HashMap::from([
+                ("op".to_string(), Value::Str("breusch_godfrey".into())),
+                ("lags".to_string(), Value::Int(lags as i64)),
+            ]),
+        )?;
+        let lm = Self::helper_f64(&helper, "lm_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let df = Self::helper_i64(&helper, "df")? as usize;
 
         let sep = "─".repeat(54);
         println!("\nBreusch-Godfrey LM Test  —  lags = {lags}");
@@ -1017,17 +1092,30 @@ impl Interpreter {
             _ => 5,
         };
 
-        let res = greeners::Diagnostics::arch_test(&series, lags)
-            .map_err(|e| self.rt_err(format!("archtest: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&series.to_vec())],
+            HashMap::from([
+                ("op".to_string(), Value::Str("arch_test".into())),
+                ("lags".to_string(), Value::Int(lags as i64)),
+            ]),
+        )?;
+        let res_lags = Self::helper_i64(&helper, "lags")? as usize;
+        let res_n_obs = Self::helper_i64(&helper, "n_obs")? as usize;
+        let res_lm_stat = Self::helper_f64(&helper, "lm_stat")?;
+        let res_lm_pvalue = Self::helper_f64(&helper, "lm_pvalue")?;
+        let res_f_stat = Self::helper_f64(&helper, "f_stat")?;
+        let res_f_pvalue = Self::helper_f64(&helper, "f_pvalue")?;
+        let res_r_squared = Self::helper_f64(&helper, "r_squared")?;
 
         let sep = "─".repeat(54);
         let mut display = String::new();
         display.push_str(&format!(
             "\nARCH LM Test (Engle 1982)  —  lags = {}  n = {}\n",
-            res.lags, res.n_obs
+            res_lags, res_n_obs
         ));
         display.push_str(&format!("{sep}\n"));
-        display.push_str(&format!("H₀: no ARCH effects of order {}\n", res.lags));
+        display.push_str(&format!("H₀: no ARCH effects of order {}\n", res_lags));
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "{:<22} {:>10} {:>10} {:>8}\n",
@@ -1036,43 +1124,43 @@ impl Interpreter {
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "{:<22} {:>10.4} {:>10.4} {:>8}\n",
-            format!("LM  ~ χ²({})", res.lags),
-            res.lm_stat,
-            res.lm_pvalue,
-            Self::sig_stars(res.lm_pvalue)
+            format!("LM  ~ χ²({})", res_lags),
+            res_lm_stat,
+            res_lm_pvalue,
+            Self::sig_stars(res_lm_pvalue)
         ));
         display.push_str(&format!(
             "{:<22} {:>10.4} {:>10.4} {:>8}\n",
             format!(
                 "F   ~ F({},{})",
-                res.lags,
-                res.n_obs.saturating_sub(res.lags + 1)
+                res_lags,
+                res_n_obs.saturating_sub(res_lags + 1)
             ),
-            res.f_stat,
-            res.f_pvalue,
-            Self::sig_stars(res.f_pvalue)
+            res_f_stat,
+            res_f_pvalue,
+            Self::sig_stars(res_f_pvalue)
         ));
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "R² aux = {:.4}   (*** p<0.01  ** p<0.05  * p<0.10)\n",
-            res.r_squared
+            res_r_squared
         ));
         display.push('\n');
 
         let summary = format!(
             "ARCH LM(lags={}, n={}), LM={:.4}, p={:.4}",
-            res.lags, res.n_obs, res.lm_stat, res.lm_pvalue
+            res_lags, res_n_obs, res_lm_stat, res_lm_pvalue
         );
         let fields: Vec<(String, Value)> = vec![(
             "fit".into(),
             model_expansion::fit_dict(&[
-                ("lm_stat", Value::Float(res.lm_stat)),
-                ("lm_pvalue", Value::Float(res.lm_pvalue)),
-                ("f_stat", Value::Float(res.f_stat)),
-                ("f_pvalue", Value::Float(res.f_pvalue)),
-                ("lags", Value::Int(res.lags as i64)),
-                ("n_obs", Value::Int(res.n_obs as i64)),
-                ("r_squared", Value::Float(res.r_squared)),
+                ("lm_stat", Value::Float(res_lm_stat)),
+                ("lm_pvalue", Value::Float(res_lm_pvalue)),
+                ("f_stat", Value::Float(res_f_stat)),
+                ("f_pvalue", Value::Float(res_f_pvalue)),
+                ("lags", Value::Int(res_lags as i64)),
+                ("n_obs", Value::Int(res_n_obs as i64)),
+                ("r_squared", Value::Float(res_r_squared)),
             ]),
         )];
         Ok(model_expansion::model_result(
@@ -1129,8 +1217,15 @@ impl Interpreter {
             Some(Value::Float(v)) => *v as usize,
             _ => 20,
         };
-        let vals = greeners::TimeSeries::acf(&series, lags)
-            .map_err(|e| self.rt_err(format!("acf: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&series.to_vec())],
+            HashMap::from([
+                ("op".to_string(), Value::Str("acf".into())),
+                ("lags".to_string(), Value::Int(lags as i64)),
+            ]),
+        )?;
+        let vals = Self::transform_f64_vec(&helper)?;
         let list: Vec<Value> = vals.iter().map(|&v| Value::Float(v)).collect();
         Ok(Value::List(Arc::new(list)))
     }
@@ -1181,8 +1276,15 @@ impl Interpreter {
             Some(Value::Float(v)) => *v as usize,
             _ => 20,
         };
-        let vals = greeners::TimeSeries::pacf(&series, lags)
-            .map_err(|e| self.rt_err(format!("pacf: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&series.to_vec())],
+            HashMap::from([
+                ("op".to_string(), Value::Str("pacf".into())),
+                ("lags".to_string(), Value::Int(lags as i64)),
+            ]),
+        )?;
+        let vals = Self::transform_f64_vec(&helper)?;
         let list: Vec<Value> = vals.iter().map(|&v| Value::Float(v)).collect();
         Ok(Value::List(Arc::new(list)))
     }
@@ -1203,31 +1305,41 @@ impl Interpreter {
         // Reconstruct y from residuals + fitted (x · params)
         let y = ols.y_obs();
 
-        let result = greeners::CUSUMTest::test(&y, &ols.x)
-            .map_err(|e| self.rt_err(format!("cusumtest: {e}")))?;
-
-        let display = result.to_string();
-        let summary = format!("CUSUM(n={}), stable={}", result.n_obs, result.is_stable);
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&y.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+            ],
+            HashMap::from([("op".to_string(), Value::Str("cusum_test".into()))]),
+        )?;
+        let display = Self::helper_str(&helper, "display")?;
+        let is_stable = Self::helper_bool(&helper, "is_stable")?;
+        let n_obs = Self::helper_i64(&helper, "n_obs")?;
+        let cusum = Self::helper_vec_f64(&helper, "cusum")?;
+        let upper_bound = Self::helper_vec_f64(&helper, "upper_bound")?;
+        let lower_bound = Self::helper_vec_f64(&helper, "lower_bound")?;
+        let summary = format!("CUSUM(n={n_obs}), stable={is_stable}");
         let fields: Vec<(String, Value)> = vec![
             (
                 "cusum".into(),
-                model_expansion::array1_to_series("cusum", &result.cusum),
+                model_expansion::series_from_vec("cusum", &cusum),
             ),
             (
                 "upper_bound".into(),
-                model_expansion::array1_to_series("upper_bound", &result.upper_bound),
+                model_expansion::series_from_vec("upper_bound", &upper_bound),
             ),
             (
                 "lower_bound".into(),
-                model_expansion::array1_to_series("lower_bound", &result.lower_bound),
+                model_expansion::series_from_vec("lower_bound", &lower_bound),
             ),
-            ("is_stable".into(), Value::Bool(result.is_stable)),
-            ("n_obs".into(), Value::Int(result.n_obs as i64)),
+            ("is_stable".into(), Value::Bool(is_stable)),
+            ("n_obs".into(), Value::Int(n_obs)),
             (
                 "fit".into(),
                 model_expansion::fit_dict(&[
-                    ("is_stable", Value::Bool(result.is_stable)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
+                    ("is_stable", Value::Bool(is_stable)),
+                    ("n_obs", Value::Int(n_obs)),
                 ]),
             ),
         ];
@@ -1507,10 +1619,16 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_jarque_bera(&self, ols: &OlsView) -> Result<Value> {
+    fn ols_jarque_bera(&mut self, ols: &OlsView) -> Result<Value> {
         println!("\n── Residual Normality (Jarque-Bera)");
-        match greeners::Diagnostics::jarque_bera(&ols.residuals) {
-            Ok((jb, p)) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&ols.residuals.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("jarque_bera".into()))]),
+        ) {
+            Ok(helper) => {
+                let jb = Self::helper_f64(&helper, "stat")?;
+                let p = Self::helper_f64(&helper, "p_value")?;
                 println!(
                     "   JB ~ χ²(2)  = {:>9.4}   p = {:.4}  {}",
                     jb,
@@ -1531,8 +1649,16 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_durbin_watson(&self, ols: &OlsView) -> Value {
-        let dw = greeners::Diagnostics::durbin_watson(&ols.residuals);
+    fn ols_durbin_watson(&mut self, ols: &OlsView) -> Value {
+        let dw = self
+            .call_greeners_helper(
+                "ts_diag",
+                vec![Self::f64_value_list(&ols.residuals.to_vec())],
+                HashMap::from([("op".to_string(), Value::Str("durbin_watson".into()))]),
+            )
+            .ok()
+            .and_then(|helper| Self::helper_f64(&helper, "value").ok())
+            .unwrap_or(f64::NAN);
         let dw_label = if dw < 1.5 {
             "positive autocorr."
         } else if dw > 2.5 {
@@ -1549,10 +1675,23 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_breusch_godfrey(&self, ols: &OlsView) -> Result<Value> {
+    fn ols_breusch_godfrey(&mut self, ols: &OlsView) -> Result<Value> {
         println!("\n── Serial Autocorrelation (Breusch-Godfrey, lags=4)");
-        match greeners::SpecificationTests::breusch_godfrey_test(&ols.residuals, &ols.x, 4) {
-            Ok((lm, p, df)) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&ols.residuals.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+            ],
+            HashMap::from([
+                ("op".to_string(), Value::Str("breusch_godfrey".into())),
+                ("lags".to_string(), Value::Int(4)),
+            ]),
+        ) {
+            Ok(helper) => {
+                let lm = Self::helper_f64(&helper, "lm_stat")?;
+                let p = Self::helper_f64(&helper, "p_value")?;
+                let df = Self::helper_i64(&helper, "df")? as usize;
                 println!(
                     "   LM ~ χ²({})   = {:>9.4}   p = {:.4}  {}",
                     df,
@@ -1574,10 +1713,20 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_white(&self, ols: &OlsView) -> Result<Value> {
+    fn ols_white(&mut self, ols: &OlsView) -> Result<Value> {
         println!("\n── Heteroskedasticity (White)");
-        match greeners::SpecificationTests::white_test(&ols.residuals, &ols.x) {
-            Ok((lm, p, df)) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&ols.residuals.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+            ],
+            HashMap::from([("op".to_string(), Value::Str("white_test".into()))]),
+        ) {
+            Ok(helper) => {
+                let lm = Self::helper_f64(&helper, "lm_stat")?;
+                let p = Self::helper_f64(&helper, "p_value")?;
+                let df = Self::helper_i64(&helper, "df")? as usize;
                 println!(
                     "   LM ~ χ²({})   = {:>9.4}   p = {:.4}  {}",
                     df,
@@ -1599,12 +1748,27 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_reset(&self, ols: &OlsView) -> Result<Value> {
+    fn ols_reset(&mut self, ols: &OlsView) -> Result<Value> {
         println!("\n── Functional Specification (RESET, power=3)");
         let fitted = ols.fitted();
         let y = ols.y_obs();
-        match greeners::SpecificationTests::reset_test(&y, &ols.x, &fitted, 3) {
-            Ok((f, p, df1, df2)) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&y.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+                Self::f64_value_list(&fitted.to_vec()),
+            ],
+            HashMap::from([
+                ("op".to_string(), Value::Str("reset_test".into())),
+                ("power".to_string(), Value::Int(3)),
+            ]),
+        ) {
+            Ok(helper) => {
+                let f = Self::helper_f64(&helper, "f_stat")?;
+                let p = Self::helper_f64(&helper, "p_value")?;
+                let df1 = Self::helper_i64(&helper, "df1")? as usize;
+                let df2 = Self::helper_i64(&helper, "df2")? as usize;
                 println!(
                     "   F ~ F({},{}) = {:>9.4}   p = {:.4}  {}",
                     df1,
@@ -1628,14 +1792,19 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_vif(&self, ols: &OlsView) -> Result<Option<Value>> {
+    fn ols_vif(&mut self, ols: &OlsView) -> Result<Option<Value>> {
         println!("\n── Multicollinearity (VIF)");
         let names = ols.variable_names.as_slice();
         let mut vif_var = Vec::new();
         let mut vif_val = Vec::new();
         let mut vif_diag = Vec::new();
-        match greeners::Diagnostics::vif(&ols.x) {
-            Ok(vifs) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![self.matrix_value_table("x", &ols.x)?],
+            HashMap::from([("op".to_string(), Value::Str("vif".into()))]),
+        ) {
+            Ok(helper) => {
+                let vifs = Self::helper_vec_f64(&helper, "values")?;
                 for (i, &v) in vifs.iter().enumerate() {
                     if v.is_nan() {
                         continue;
@@ -1672,7 +1841,7 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
-    fn ols_cooks(&self, ols: &OlsView) -> Result<Option<Value>> {
+    fn ols_cooks(&mut self, ols: &OlsView) -> Result<Option<Value>> {
         let n = ols.residuals.len();
         let mse = ols.sigma * ols.sigma;
         let cutoff = 4.0 / n as f64;
@@ -1680,8 +1849,17 @@ impl Interpreter {
         let mut cook_obs = Vec::new();
         let mut cook_d = Vec::new();
         let mut cook_label = Vec::new();
-        match greeners::Diagnostics::cooks_distance(&ols.residuals, &ols.x, mse) {
-            Ok(d) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&ols.residuals.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+                Value::Float(mse),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("cooks_distance".into()))]),
+        ) {
+            Ok(helper) => {
+                let d = Self::helper_vec_f64(&helper, "values")?;
                 let flagged: Vec<(usize, f64)> = d
                     .iter()
                     .enumerate()
@@ -1772,19 +1950,28 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-diagnostics")]
-    fn garch_ljung_box(&self, std_res: &ndarray::Array1<f64>) -> Result<Value> {
+    fn garch_ljung_box(&mut self, std_res: &ndarray::Array1<f64>) -> Result<Value> {
         println!("\n── Autocorrelation in Standardized Residuals (Ljung-Box, lags=10)");
-        match greeners::Diagnostics::ljung_box(std_res, 10) {
-            Ok(r) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&std_res.to_vec())],
+            HashMap::from([
+                ("op".to_string(), Value::Str("ljung_box".into())),
+                ("lags".to_string(), Value::Int(10)),
+            ]),
+        ) {
+            Ok(helper) => {
+                let r_q_stat = Self::helper_f64(&helper, "q_stat")?;
+                let r_p_value = Self::helper_f64(&helper, "p_value")?;
                 println!(
                     "   Q(10) = {:>9.4}   p = {:.4}  {}",
-                    r.q_stat,
-                    r.p_value,
-                    Self::sig_stars(r.p_value)
+                    r_q_stat,
+                    r_p_value,
+                    Self::sig_stars(r_p_value)
                 );
                 let mut lb_map = HashMap::new();
-                lb_map.insert("q_stat".into(), Value::Float(r.q_stat));
-                lb_map.insert("p_value".into(), Value::Float(r.p_value));
+                lb_map.insert("q_stat".into(), Value::Float(r_q_stat));
+                lb_map.insert("p_value".into(), Value::Float(r_p_value));
                 lb_map.insert("lags".into(), Value::Int(10));
                 Ok(Value::Dict(Arc::new(lb_map)))
             }
@@ -1796,21 +1983,31 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-diagnostics")]
-    fn garch_arch_test(&self, std_res: &ndarray::Array1<f64>) -> Result<Value> {
+    fn garch_arch_test(&mut self, std_res: &ndarray::Array1<f64>) -> Result<Value> {
         println!("\n── ARCH Residual Effects (Engle LM, lags=5)");
-        match greeners::Diagnostics::arch_test(std_res, 5) {
-            Ok(r) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&std_res.to_vec())],
+            HashMap::from([
+                ("op".to_string(), Value::Str("arch_test".into())),
+                ("lags".to_string(), Value::Int(5)),
+            ]),
+        ) {
+            Ok(helper) => {
+                let r_lags = Self::helper_i64(&helper, "lags")?;
+                let r_lm_stat = Self::helper_f64(&helper, "lm_stat")?;
+                let r_lm_pvalue = Self::helper_f64(&helper, "lm_pvalue")?;
                 println!(
                     "   LM ~ χ²({}) = {:>9.4}   p = {:.4}  {}",
-                    r.lags,
-                    r.lm_stat,
-                    r.lm_pvalue,
-                    Self::sig_stars(r.lm_pvalue)
+                    r_lags,
+                    r_lm_stat,
+                    r_lm_pvalue,
+                    Self::sig_stars(r_lm_pvalue)
                 );
                 let mut arch_map = HashMap::new();
-                arch_map.insert("lm_stat".into(), Value::Float(r.lm_stat));
-                arch_map.insert("p_value".into(), Value::Float(r.lm_pvalue));
-                arch_map.insert("lags".into(), Value::Int(r.lags as i64));
+                arch_map.insert("lm_stat".into(), Value::Float(r_lm_stat));
+                arch_map.insert("p_value".into(), Value::Float(r_lm_pvalue));
+                arch_map.insert("lags".into(), Value::Int(r_lags));
                 Ok(Value::Dict(Arc::new(arch_map)))
             }
             Err(e) => {
@@ -1821,10 +2018,16 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-diagnostics")]
-    fn garch_jarque_bera(&self, std_res: &ndarray::Array1<f64>) -> Result<Value> {
+    fn garch_jarque_bera(&mut self, std_res: &ndarray::Array1<f64>) -> Result<Value> {
         println!("\n── Standardized Residual Normality (Jarque-Bera)");
-        match greeners::Diagnostics::jarque_bera(std_res) {
-            Ok((jb, p)) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&std_res.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("jarque_bera".into()))]),
+        ) {
+            Ok(helper) => {
+                let jb = Self::helper_f64(&helper, "stat")?;
+                let p = Self::helper_f64(&helper, "p_value")?;
                 println!(
                     "   JB ~ χ²(2)  = {:>9.4}   p = {:.4}  {}",
                     jb,
@@ -1870,19 +2073,28 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-diagnostics")]
-    fn arima_ljung_box(&self, resid: &ndarray::Array1<f64>) -> Result<Value> {
+    fn arima_ljung_box(&mut self, resid: &ndarray::Array1<f64>) -> Result<Value> {
         println!("\n── Autocorrelation in Residuals (Ljung-Box, lags=10)");
-        match greeners::Diagnostics::ljung_box(resid, 10) {
-            Ok(r) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&resid.to_vec())],
+            HashMap::from([
+                ("op".to_string(), Value::Str("ljung_box".into())),
+                ("lags".to_string(), Value::Int(10)),
+            ]),
+        ) {
+            Ok(helper) => {
+                let r_q_stat = Self::helper_f64(&helper, "q_stat")?;
+                let r_p_value = Self::helper_f64(&helper, "p_value")?;
                 println!(
                     "   Q(10) = {:>9.4}   p = {:.4}  {}",
-                    r.q_stat,
-                    r.p_value,
-                    Self::sig_stars(r.p_value)
+                    r_q_stat,
+                    r_p_value,
+                    Self::sig_stars(r_p_value)
                 );
                 let mut lb_map = HashMap::new();
-                lb_map.insert("q_stat".into(), Value::Float(r.q_stat));
-                lb_map.insert("p_value".into(), Value::Float(r.p_value));
+                lb_map.insert("q_stat".into(), Value::Float(r_q_stat));
+                lb_map.insert("p_value".into(), Value::Float(r_p_value));
                 lb_map.insert("lags".into(), Value::Int(10));
                 Ok(Value::Dict(Arc::new(lb_map)))
             }
@@ -1894,10 +2106,16 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-diagnostics")]
-    fn arima_jarque_bera(&self, resid: &ndarray::Array1<f64>) -> Result<Value> {
+    fn arima_jarque_bera(&mut self, resid: &ndarray::Array1<f64>) -> Result<Value> {
         println!("\n── Residual Normality (Jarque-Bera)");
-        match greeners::Diagnostics::jarque_bera(resid) {
-            Ok((jb, p)) => {
+        match self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&resid.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("jarque_bera".into()))]),
+        ) {
+            Ok(helper) => {
+                let jb = Self::helper_f64(&helper, "stat")?;
+                let p = Self::helper_f64(&helper, "p_value")?;
                 println!(
                     "   JB ~ χ²(2)  = {:>9.4}   p = {:.4}  {}",
                     jb,
@@ -2613,8 +2831,17 @@ impl Interpreter {
             _ => 0.5,
         };
 
-        let (z, p) = greeners::proportion::ProportionTests::proportions_ztest_1samp(count, n, mu)
-            .map_err(|e| self.rt_err(format!("proptest: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Value::Int(count as i64),
+                Value::Int(n as i64),
+                Value::Float(mu),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("prop_ztest_1".into()))]),
+        )?;
+        let z = Self::helper_f64(&helper, "z")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
         let p_hat = count as f64 / n as f64;
         let sep = "─".repeat(56);
         let mut display = String::new();
@@ -2688,8 +2915,18 @@ impl Interpreter {
         let c2 = to_usize(self.eval_expr(&args[2])?)?;
         let n2 = to_usize(self.eval_expr(&args[3])?)?;
 
-        let (z, p) = greeners::proportion::ProportionTests::proportions_ztest_2samp(c1, n1, c2, n2)
-            .map_err(|e| self.rt_err(format!("proptest2: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Value::Int(c1 as i64),
+                Value::Int(n1 as i64),
+                Value::Int(c2 as i64),
+                Value::Int(n2 as i64),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("prop_ztest_2".into()))]),
+        )?;
+        let z = Self::helper_f64(&helper, "z")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
         let p1 = c1 as f64 / n1 as f64;
         let p2 = c2 as f64 / n2 as f64;
         let sep = "─".repeat(56);
@@ -2767,8 +3004,17 @@ impl Interpreter {
             _ => 0.05,
         };
 
-        let (lo, hi) = greeners::proportion::ProportionTests::proportion_confint(count, n, alpha)
-            .map_err(|e| self.rt_err(format!("propci: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Value::Int(count as i64),
+                Value::Int(n as i64),
+                Value::Float(alpha),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("prop_confint".into()))]),
+        )?;
+        let lo = Self::helper_f64(&helper, "lo")?;
+        let hi = Self::helper_f64(&helper, "hi")?;
         let p_hat = count as f64 / n as f64;
         let pct = (1.0 - alpha) * 100.0;
         let sep = "─".repeat(56);
@@ -2825,9 +3071,18 @@ impl Interpreter {
         let c = to_usize(self.eval_expr(&args[2])?)?;
         let d = to_usize(self.eval_expr(&args[3])?)?;
 
-        let table = [[a, b], [c, d]];
-        let (chi2, p) = greeners::proportion::ProportionTests::chi2_contingency(&table)
-            .map_err(|e| self.rt_err(format!("chisq2x2: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Value::Int(a as i64),
+                Value::Int(b as i64),
+                Value::Int(c as i64),
+                Value::Int(d as i64),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("chi2_contingency".into()))]),
+        )?;
+        let chi2 = Self::helper_f64(&helper, "chi2")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
 
         let sep = "─".repeat(56);
         let mut display = String::new();
@@ -2924,18 +3179,18 @@ impl Interpreter {
             Some(Value::Int(v)) => *v as f64,
             _ => 0.05,
         };
-        let method = match opt_map.get("method") {
+        let (method_key, method_name) = match opt_map.get("method") {
             Some(Value::Str(s)) => match s.to_lowercase().as_str() {
-                "bonferroni" => greeners::multipletests::MultiTestMethod::Bonferroni,
-                "sidak" => greeners::multipletests::MultiTestMethod::Sidak,
+                "bonferroni" => ("bonferroni", "Bonferroni"),
+                "sidak" => ("sidak", "Sidak"),
                 "holm" | "holm_bonferroni" | "holmbonferroni" => {
-                    greeners::multipletests::MultiTestMethod::HolmBonferroni
+                    ("holm_bonferroni", "HolmBonferroni")
                 }
                 "bh" | "benjamini_hochberg" | "fdr_bh" => {
-                    greeners::multipletests::MultiTestMethod::BenjaminiHochberg
+                    ("benjamini_hochberg", "BenjaminiHochberg")
                 }
                 "by" | "benjamini_yekutieli" | "fdr_by" => {
-                    greeners::multipletests::MultiTestMethod::BenjaminiYekutieli
+                    ("benjamini_yekutieli", "BenjaminiYekutieli")
                 }
                 other => {
                     return Err(HayashiError::Runtime(format!(
@@ -2943,13 +3198,20 @@ impl Interpreter {
                     )))
                 }
             },
-            _ => greeners::multipletests::MultiTestMethod::Bonferroni,
+            _ => ("bonferroni", "Bonferroni"),
         };
 
-        let method_name = format!("{:?}", method);
-        let (rejects, pvals_adj) =
-            greeners::multipletests::MultipleTests::multipletests(&pvals, alpha, method)
-                .map_err(|e| self.rt_err(format!("multipletests: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&pvals),
+                Value::Float(alpha),
+                Value::Str(method_key.into()),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("multipletests".into()))]),
+        )?;
+        let rejects = Self::helper_bool_vec(&helper, "rejects")?;
+        let pvals_adj = Self::helper_vec_f64(&helper, "pvals_adj")?;
 
         let sep = "─".repeat(64);
         let mut display = String::new();
@@ -2998,7 +3260,7 @@ impl Interpreter {
             (
                 "fit".into(),
                 model_expansion::fit_dict(&[
-                    ("method", Value::Str(method_name)),
+                    ("method", Value::Str(method_name.into())),
                     ("alpha", Value::Float(alpha)),
                 ]),
             ),
@@ -3544,8 +3806,15 @@ impl Interpreter {
         };
         let data = get_col_f64(&df, &var_name)?;
 
-        let r = greeners::Diagnostics::anderson_darling(&ndarray::Array1::from(data))
-            .map_err(|e| self.rt_err(format!("adtest: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&data.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("anderson_darling".into()))]),
+        )?;
+        let r_statistic = Self::helper_f64(&helper, "statistic")?;
+        let r_n_obs = Self::helper_i64(&helper, "n_obs")? as usize;
+        let critical_values = Self::helper_vec_f64(&helper, "critical_values")?;
+        let significance_levels = Self::helper_vec_f64(&helper, "significance_levels")?;
 
         let sep = "─".repeat(56);
         let mut display = String::new();
@@ -3554,22 +3823,20 @@ impl Interpreter {
         display.push_str("  H₀: data come from normal distribution\n");
         display.push_str(&format!(
             "  A² (adjusted) = {:.4}  (n={})\n",
-            r.statistic, r.n_obs
+            r_statistic, r_n_obs
         ));
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!("{:<12} {:>10}\n", "α", "A²*_critical"));
         display.push_str(&format!("{sep}\n"));
-        for (&sig, &cv) in r.significance_levels.iter().zip(r.critical_values.iter()) {
-            let mark = if r.statistic > cv { " ← REJECT" } else { "" };
+        for (&sig, &cv) in significance_levels.iter().zip(critical_values.iter()) {
+            let mark = if r_statistic > cv { " ← REJECT" } else { "" };
             display.push_str(&format!("{:<12.3} {:>10.3}{mark}\n", sig, cv));
         }
         display.push_str(&format!("{sep}\n"));
         display.push_str("(Reject H₀ when A²* > critical value)\n");
         display.push('\n');
 
-        let critical_values: Vec<f64> = r.critical_values.to_vec();
-        let significance_levels: Vec<f64> = r.significance_levels.to_vec();
-        let summary = format!("Anderson-Darling(n={}), A2={:.4}", r.n_obs, r.statistic);
+        let summary = format!("Anderson-Darling(n={}), A2={:.4}", r_n_obs, r_statistic);
         let fields: Vec<(String, Value)> = vec![
             (
                 "critical_values".into(),
@@ -3582,8 +3849,8 @@ impl Interpreter {
             (
                 "fit".into(),
                 model_expansion::fit_dict(&[
-                    ("statistic", Value::Float(r.statistic)),
-                    ("n_obs", Value::Int(r.n_obs as i64)),
+                    ("statistic", Value::Float(r_statistic)),
+                    ("n_obs", Value::Int(r_n_obs as i64)),
                 ]),
             ),
         ];
@@ -3628,8 +3895,13 @@ impl Interpreter {
         };
         let data = get_col_f64(&df, &var_name)?;
 
-        let (stat, p) = greeners::Diagnostics::lilliefors(&ndarray::Array1::from(data))
-            .map_err(|e| self.rt_err(format!("lilliefors: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&data.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("lilliefors".into()))]),
+        )?;
+        let stat = Self::helper_f64(&helper, "statistic")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
         let sig = if p < 0.01 {
             "***"
         } else if p < 0.05 {
@@ -3697,8 +3969,13 @@ impl Interpreter {
             }
         };
 
-        let (k2, p) = greeners::Diagnostics::omnibus(&ndarray::Array1::from(resids))
-            .map_err(|e| self.rt_err(format!("omnibus: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&resids)],
+            HashMap::from([("op".to_string(), Value::Str("omnibus".into()))]),
+        )?;
+        let k2 = Self::helper_f64(&helper, "statistic")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
         let sig = if p < 0.01 {
             "***"
         } else if p < 0.05 {
@@ -3777,13 +4054,19 @@ impl Interpreter {
         };
         let data = get_col_f64(&df, &var_name)?;
 
-        let res = greeners::Diagnostics::shapiro_wilk(&ndarray::Array1::from(data))
-            .map_err(|e| self.rt_err(format!("swilk: {e}")))?;
-        let sig = if res.p_value < 0.01 {
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&data.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("shapiro_wilk".into()))]),
+        )?;
+        let res_w = Self::helper_f64(&helper, "w")?;
+        let res_p_value = Self::helper_f64(&helper, "p_value")?;
+        let res_n_obs = Self::helper_i64(&helper, "n_obs")? as usize;
+        let sig = if res_p_value < 0.01 {
             "***"
-        } else if res.p_value < 0.05 {
+        } else if res_p_value < 0.05 {
             "**"
-        } else if res.p_value < 0.10 {
+        } else if res_p_value < 0.10 {
             "*"
         } else {
             ""
@@ -3793,7 +4076,7 @@ impl Interpreter {
         display.push_str("\nShapiro-Wilk Test for Normality\n");
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!("  H₀: {var_name} is normally distributed\n"));
-        display.push_str(&format!("  n = {}\n", res.n_obs));
+        display.push_str(&format!("  n = {}\n", res_n_obs));
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "{:<26} {:>10} {:>10} {:>4}\n",
@@ -3802,7 +4085,7 @@ impl Interpreter {
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "{:<26} {:>10.6} {:>10.4} {:>4}\n",
-            "Shapiro-Wilk", res.w, res.p_value, sig
+            "Shapiro-Wilk", res_w, res_p_value, sig
         ));
         display.push_str(&format!("{sep}\n"));
         display.push_str("(*** p<0.01  ** p<0.05  * p<0.10)\n");
@@ -3810,14 +4093,14 @@ impl Interpreter {
 
         let summary = format!(
             "Shapiro-Wilk(n={}), W={:.6}, p={:.4}",
-            res.n_obs, res.w, res.p_value
+            res_n_obs, res_w, res_p_value
         );
         let fields = vec![(
             "fit".into(),
             model_expansion::fit_dict(&[
-                ("statistic", Value::Float(res.w)),
-                ("p_value", Value::Float(res.p_value)),
-                ("n_obs", Value::Int(res.n_obs as i64)),
+                ("statistic", Value::Float(res_w)),
+                ("p_value", Value::Float(res_p_value)),
+                ("n_obs", Value::Int(res_n_obs as i64)),
             ]),
         )];
         Ok(model_expansion::model_result(
@@ -3861,13 +4144,19 @@ impl Interpreter {
         };
         let data = get_col_f64(&df, &var_name)?;
 
-        let res = greeners::Diagnostics::shapiro_francia(&ndarray::Array1::from(data))
-            .map_err(|e| self.rt_err(format!("sfrancia: {e}")))?;
-        let sig = if res.p_value < 0.01 {
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&data.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("shapiro_francia".into()))]),
+        )?;
+        let res_w_prime = Self::helper_f64(&helper, "w_prime")?;
+        let res_p_value = Self::helper_f64(&helper, "p_value")?;
+        let res_n_obs = Self::helper_i64(&helper, "n_obs")? as usize;
+        let sig = if res_p_value < 0.01 {
             "***"
-        } else if res.p_value < 0.05 {
+        } else if res_p_value < 0.05 {
             "**"
-        } else if res.p_value < 0.10 {
+        } else if res_p_value < 0.10 {
             "*"
         } else {
             ""
@@ -3877,7 +4166,7 @@ impl Interpreter {
         display.push_str("\nShapiro-Francia Test for Normality\n");
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!("  H₀: {var_name} is normally distributed\n"));
-        display.push_str(&format!("  n = {}\n", res.n_obs));
+        display.push_str(&format!("  n = {}\n", res_n_obs));
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "{:<26} {:>10} {:>10} {:>4}\n",
@@ -3886,7 +4175,7 @@ impl Interpreter {
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
             "{:<26} {:>10.6} {:>10.4} {:>4}\n",
-            "Shapiro-Francia", res.w_prime, res.p_value, sig
+            "Shapiro-Francia", res_w_prime, res_p_value, sig
         ));
         display.push_str(&format!("{sep}\n"));
         display.push_str("(*** p<0.01  ** p<0.05  * p<0.10)\n");
@@ -3894,14 +4183,14 @@ impl Interpreter {
 
         let summary = format!(
             "Shapiro-Francia(n={}), W'={:.6}, p={:.4}",
-            res.n_obs, res.w_prime, res.p_value
+            res_n_obs, res_w_prime, res_p_value
         );
         let fields = vec![(
             "fit".into(),
             model_expansion::fit_dict(&[
-                ("statistic", Value::Float(res.w_prime)),
-                ("p_value", Value::Float(res.p_value)),
-                ("n_obs", Value::Int(res.n_obs as i64)),
+                ("statistic", Value::Float(res_w_prime)),
+                ("p_value", Value::Float(res_p_value)),
+                ("n_obs", Value::Int(res_n_obs as i64)),
             ]),
         )];
         Ok(model_expansion::model_result(
@@ -3943,12 +4232,17 @@ impl Interpreter {
             }
         };
         let data = get_col_f64(&df, &var_name)?;
-        let slice = data.as_slice().unwrap();
-
-        let skew = greeners::moment_helpers::MomentHelpers::skewness(slice);
-        let kurt = greeners::moment_helpers::MomentHelpers::kurtosis(slice);
-        let (jb, jb_p) = greeners::moment_helpers::MomentHelpers::jarque_bera(slice);
-        let (k2, k2_p) = greeners::moment_helpers::MomentHelpers::dagostino(slice);
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![Self::f64_value_list(&data.to_vec())],
+            HashMap::from([("op".to_string(), Value::Str("moments".into()))]),
+        )?;
+        let skew = Self::helper_f64(&helper, "skewness")?;
+        let kurt = Self::helper_f64(&helper, "kurtosis")?;
+        let jb = Self::helper_f64(&helper, "jb")?;
+        let jb_p = Self::helper_f64(&helper, "jb_p")?;
+        let k2 = Self::helper_f64(&helper, "k2")?;
+        let k2_p = Self::helper_f64(&helper, "k2_p")?;
         let n = data.len();
         let sep = "─".repeat(66);
         let mut display = String::new();
@@ -4044,8 +4338,16 @@ impl Interpreter {
         // reconstruct y = ŷ + residuals (OlsModel does not store y directly)
         let y_obs = ols.y_obs();
 
-        let (t, p) = greeners::Diagnostics::harvey_collier(&y_obs, &ols.x)
-            .map_err(|e| self.rt_err(format!("harveycollier: {e}")))?;
+        let helper = self.call_greeners_helper(
+            "ts_diag",
+            vec![
+                Self::f64_value_list(&y_obs.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+            ],
+            HashMap::from([("op".to_string(), Value::Str("harvey_collier".into()))]),
+        )?;
+        let t = Self::helper_f64(&helper, "statistic")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
         let sig = if p < 0.01 {
             "***"
         } else if p < 0.05 {

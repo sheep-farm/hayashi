@@ -1,0 +1,865 @@
+use super::*;
+use greeners::linalg::{LinalgEigh as _, UPLO};
+
+fn matrix_arg(args: &[PluginValue], index: usize, name: &str) -> Result<Array2<f64>, PluginError> {
+    match arg(args, index, name)? {
+        PluginValue::Table(table) => table_all_f64_matrix(table, name),
+        _ => Err(PluginError::new(format!(
+            "{name}: argument must be a matrix table"
+        ))),
+    }
+}
+
+pub(super) fn handle_stats_helper(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let op = option_string(options, "op")?
+        .ok_or_else(|| PluginError::new("stats_helper: op option is required"))?;
+    match op.as_str() {
+        "ttest_paired" => {
+            let a = Array1::from(plugin_value_f64_vec(arg(args, 0, "a")?, "a")?);
+            let b = Array1::from(plugin_value_f64_vec(arg(args, 1, "b")?, "b")?);
+            let res = greeners::Stats::ttest_paired_full(&a, &b)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("n", PluginValue::Int(res.n as i64)),
+                ("mean", PluginValue::Float(res.mean)),
+                ("std_dev", PluginValue::Float(res.std_dev)),
+                ("std_err", PluginValue::Float(res.std_err)),
+                ("ci_lower", PluginValue::Float(res.ci_lower)),
+                ("ci_upper", PluginValue::Float(res.ci_upper)),
+                ("t_stat", PluginValue::Float(res.t_statistic)),
+                ("df", PluginValue::Float(res.df)),
+                ("p_value", PluginValue::Float(res.p_value)),
+            ]))
+        }
+        "ttest_two_sample" => {
+            let a = Array1::from(plugin_value_f64_vec(arg(args, 0, "a")?, "a")?);
+            let b = Array1::from(plugin_value_f64_vec(arg(args, 1, "b")?, "b")?);
+            let equal_var = parse_bool_option(options, "equal_var", false)?;
+            let res = greeners::Stats::compare_means(&a, &b, equal_var)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("mean1", PluginValue::Float(res.mean1)),
+                ("mean2", PluginValue::Float(res.mean2)),
+                ("diff", PluginValue::Float(res.diff)),
+                ("n1", PluginValue::Int(res.n1 as i64)),
+                ("n2", PluginValue::Int(res.n2 as i64)),
+                ("std_dev1", PluginValue::Float(res.std_dev1)),
+                ("std_dev2", PluginValue::Float(res.std_dev2)),
+                ("std_err1", PluginValue::Float(res.std_err1)),
+                ("std_err2", PluginValue::Float(res.std_err2)),
+                ("t_stat", PluginValue::Float(res.t_statistic)),
+                ("df", PluginValue::Float(res.df)),
+                ("p_value", PluginValue::Float(res.p_value)),
+                ("ci_lower", PluginValue::Float(res.ci_lower)),
+                ("ci_upper", PluginValue::Float(res.ci_upper)),
+                ("cohens_d", PluginValue::Float(res.cohens_d)),
+            ]))
+        }
+        "ttest_one_sample" => {
+            let data = Array1::from(plugin_value_f64_vec(arg(args, 0, "data")?, "data")?);
+            let mu = arg(args, 1, "mu")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("ttest_one_sample: mu must be numeric"))?;
+            let res = greeners::Stats::ttest_1samp_full(&data, mu)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("n", PluginValue::Int(res.n as i64)),
+                ("mean", PluginValue::Float(res.mean)),
+                ("std_dev", PluginValue::Float(res.std_dev)),
+                ("std_err", PluginValue::Float(res.std_err)),
+                ("ci_lower", PluginValue::Float(res.ci_lower)),
+                ("ci_upper", PluginValue::Float(res.ci_upper)),
+                ("t_stat", PluginValue::Float(res.t_statistic)),
+                ("df", PluginValue::Float(res.df)),
+                ("p_value", PluginValue::Float(res.p_value)),
+            ]))
+        }
+        "anova_oneway" => {
+            let outcome = Array1::from(plugin_value_f64_vec(arg(args, 0, "outcome")?, "outcome")?);
+            let groups: Vec<usize> = plugin_value_i64_vec(arg(args, 1, "groups")?, "groups")?
+                .into_iter()
+                .map(|g| g.max(0) as usize)
+                .collect();
+            let result = greeners::Stats::anova_oneway(&outcome, &Array1::from(groups))
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("ss_between", PluginValue::Float(result.ss_between)),
+                ("ss_within", PluginValue::Float(result.ss_within)),
+                ("ss_total", PluginValue::Float(result.ss_total)),
+                ("df_between", PluginValue::Int(result.df_between as i64)),
+                ("df_within", PluginValue::Int(result.df_within as i64)),
+                ("ms_between", PluginValue::Float(result.ms_between)),
+                ("ms_within", PluginValue::Float(result.ms_within)),
+                ("f_stat", PluginValue::Float(result.f_statistic)),
+                ("p_value", PluginValue::Float(result.p_value)),
+                ("n_groups", PluginValue::Int(result.n_groups as i64)),
+                ("n_obs", PluginValue::Int(result.n_obs as i64)),
+                ("display", PluginValue::Text(result.to_string())),
+            ]))
+        }
+        "manova" => {
+            let y = matrix_arg(args, 0, "y")?;
+            let groups: Vec<usize> = plugin_value_i64_vec(arg(args, 1, "groups")?, "groups")?
+                .into_iter()
+                .map(|g| g.max(0) as usize)
+                .collect();
+            let result = greeners::MANOVA::fit(&y, &Array1::from(groups))
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("n_obs", PluginValue::Int(result.n_obs as i64)),
+                ("n_groups", PluginValue::Int(result.n_groups as i64)),
+                ("n_vars", PluginValue::Int(result.n_vars as i64)),
+                ("wilks_lambda", PluginValue::Float(result.wilks_lambda)),
+                ("pillai_trace", PluginValue::Float(result.pillai_trace)),
+                (
+                    "hotelling_lawley",
+                    PluginValue::Float(result.hotelling_lawley),
+                ),
+                (
+                    "roys_largest_root",
+                    PluginValue::Float(result.roys_largest_root),
+                ),
+                (
+                    "f_values",
+                    PluginValue::float_array(result.f_values.to_vec()),
+                ),
+                (
+                    "p_values",
+                    PluginValue::float_array(result.p_values.to_vec()),
+                ),
+            ]))
+        }
+        "collinearity" => {
+            let x = matrix_arg(args, 0, "x")?;
+            let tolerance = match options.get("tol") {
+                Some(value) => value
+                    .as_f64()
+                    .ok_or_else(|| PluginError::new("collinearity: tol must be numeric"))?,
+                None => 1e-10,
+            };
+            let (_clean, keep, omit) = greeners::OLS::detect_collinearity(&x, tolerance);
+            Ok(PluginValue::dict(vec![
+                (
+                    "keep",
+                    PluginValue::int_array(keep.into_iter().map(|v| v as i64).collect()),
+                ),
+                (
+                    "omit",
+                    PluginValue::int_array(omit.into_iter().map(|v| v as i64).collect()),
+                ),
+            ]))
+        }
+        "kde" => {
+            let data = Array1::from(plugin_value_f64_vec(arg(args, 0, "data")?, "data")?);
+            let bw = match options.get("bw") {
+                Some(PluginValue::Float(v)) => Some(*v),
+                Some(PluginValue::Int(v)) => Some(*v as f64),
+                _ => None,
+            };
+            let kernel_name =
+                option_string(options, "kernel")?.unwrap_or_else(|| "gaussian".into());
+            let kernel = match kernel_name.as_str() {
+                "epanechnikov" | "epa" => greeners::Kernel::Epanechnikov,
+                "triangular" => greeners::Kernel::Triangular,
+                "uniform" => greeners::Kernel::Uniform,
+                _ => greeners::Kernel::Gaussian,
+            };
+            let result = greeners::KDEUnivariate::fit(&data, bw, kernel)
+                .map_err(|e| PluginError::new(format!("kde: {e}")))?;
+            Ok(PluginValue::dict(vec![
+                ("n_obs", PluginValue::Int(result.n_obs as i64)),
+                ("bandwidth", PluginValue::Float(result.bandwidth)),
+                ("support", PluginValue::float_array(result.support.to_vec())),
+                ("density", PluginValue::float_array(result.density.to_vec())),
+            ]))
+        }
+        other => Err(PluginError::new(format!(
+            "stats_helper: unknown op '{other}'"
+        ))),
+    }
+}
+
+pub(super) fn handle_ts_diag(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let op = option_string(options, "op")?
+        .ok_or_else(|| PluginError::new("ts_diag: op option is required"))?;
+    match op.as_str() {
+        "ljung_box" => {
+            let series = Array1::from(plugin_value_f64_vec(arg(args, 0, "series")?, "series")?);
+            let lags = parse_nonneg_option(options, "lags", 10, "ljung_box")?;
+            let res = greeners::Diagnostics::ljung_box(&series, lags)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("q_stat", PluginValue::Float(res.q_stat)),
+                ("p_value", PluginValue::Float(res.p_value)),
+                ("lags", PluginValue::Int(res.lags as i64)),
+                ("n_obs", PluginValue::Int(res.n_obs as i64)),
+                ("acf", PluginValue::float_array(res.acf)),
+            ]))
+        }
+        "leverage" => {
+            let x = matrix_arg(args, 0, "x")?;
+            let h =
+                greeners::Diagnostics::leverage(&x).map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![(
+                "values",
+                PluginValue::float_array(h.to_vec()),
+            )]))
+        }
+        "cooks_distance" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            let x = matrix_arg(args, 1, "x")?;
+            let mse = arg(args, 2, "mse")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("cooks_distance: mse must be numeric"))?;
+            let d = greeners::Diagnostics::cooks_distance(&residuals, &x, mse)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![(
+                "values",
+                PluginValue::float_array(d.to_vec()),
+            )]))
+        }
+        "vif" => {
+            let x = matrix_arg(args, 0, "x")?;
+            let values =
+                greeners::Diagnostics::vif(&x).map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![(
+                "values",
+                PluginValue::float_array(values.to_vec()),
+            )]))
+        }
+        "condition_number" => {
+            let x = matrix_arg(args, 0, "x")?;
+            let value = greeners::Diagnostics::condition_number(&x)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![(
+                "value",
+                PluginValue::Float(value),
+            )]))
+        }
+        "durbin_watson" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            Ok(PluginValue::dict(vec![(
+                "value",
+                PluginValue::Float(greeners::Diagnostics::durbin_watson(&residuals)),
+            )]))
+        }
+        "white_test" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            let x = matrix_arg(args, 1, "x")?;
+            let (lm_stat, p_value, df) = greeners::SpecificationTests::white_test(&residuals, &x)
+                .map_err(PluginError::new)?;
+            Ok(PluginValue::dict(vec![
+                ("lm_stat", PluginValue::Float(lm_stat)),
+                ("p_value", PluginValue::Float(p_value)),
+                ("df", PluginValue::Int(df as i64)),
+            ]))
+        }
+        "reset_test" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let x = matrix_arg(args, 1, "x")?;
+            let fitted = Array1::from(plugin_value_f64_vec(arg(args, 2, "fitted")?, "fitted")?);
+            let power = parse_nonneg_option(options, "power", 3, "reset_test")?;
+            let (f_stat, p_value, df1, df2) =
+                greeners::SpecificationTests::reset_test(&y, &x, &fitted, power)
+                    .map_err(PluginError::new)?;
+            Ok(PluginValue::dict(vec![
+                ("f_stat", PluginValue::Float(f_stat)),
+                ("p_value", PluginValue::Float(p_value)),
+                ("df1", PluginValue::Int(df1 as i64)),
+                ("df2", PluginValue::Int(df2 as i64)),
+            ]))
+        }
+        "jarque_bera" => {
+            let series = Array1::from(plugin_value_f64_vec(arg(args, 0, "series")?, "series")?);
+            let (stat, p_value) = greeners::Diagnostics::jarque_bera(&series)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("stat", PluginValue::Float(stat)),
+                ("p_value", PluginValue::Float(p_value)),
+            ]))
+        }
+        "breusch_godfrey" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            let x = matrix_arg(args, 1, "x")?;
+            let lags = parse_nonneg_option(options, "lags", 4, "breusch_godfrey")?;
+            let (lm_stat, p_value, df) =
+                greeners::SpecificationTests::breusch_godfrey_test(&residuals, &x, lags)
+                    .map_err(PluginError::new)?;
+            Ok(PluginValue::dict(vec![
+                ("lm_stat", PluginValue::Float(lm_stat)),
+                ("p_value", PluginValue::Float(p_value)),
+                ("df", PluginValue::Int(df as i64)),
+            ]))
+        }
+        "arch_test" => {
+            let series = Array1::from(plugin_value_f64_vec(arg(args, 0, "series")?, "series")?);
+            let lags = parse_nonneg_option(options, "lags", 5, "arch_test")?;
+            let res = greeners::Diagnostics::arch_test(&series, lags)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("lm_stat", PluginValue::Float(res.lm_stat)),
+                ("lm_pvalue", PluginValue::Float(res.lm_pvalue)),
+                ("f_stat", PluginValue::Float(res.f_stat)),
+                ("f_pvalue", PluginValue::Float(res.f_pvalue)),
+                ("lags", PluginValue::Int(res.lags as i64)),
+                ("n_obs", PluginValue::Int(res.n_obs as i64)),
+                ("r_squared", PluginValue::Float(res.r_squared)),
+            ]))
+        }
+        "acf" | "pacf" => {
+            let series = Array1::from(plugin_value_f64_vec(arg(args, 0, "series")?, "series")?);
+            let lags = parse_nonneg_option(options, "lags", 20, &op)?;
+            let values = if op == "acf" {
+                greeners::TimeSeries::acf(&series, lags)
+            } else {
+                greeners::TimeSeries::pacf(&series, lags)
+            }
+            .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::float_array(values.to_vec()))
+        }
+        "cusum_test" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let x = matrix_arg(args, 1, "x")?;
+            let result =
+                greeners::CUSUMTest::test(&y, &x).map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("cusum", PluginValue::float_array(result.cusum.to_vec())),
+                (
+                    "upper_bound",
+                    PluginValue::float_array(result.upper_bound.to_vec()),
+                ),
+                (
+                    "lower_bound",
+                    PluginValue::float_array(result.lower_bound.to_vec()),
+                ),
+                ("is_stable", PluginValue::Bool(result.is_stable)),
+                ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ]))
+        }
+        "anderson_darling" => {
+            let data = Array1::from(plugin_value_f64_vec(arg(args, 0, "data")?, "data")?);
+            let r = greeners::Diagnostics::anderson_darling(&data)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("statistic", PluginValue::Float(r.statistic)),
+                (
+                    "critical_values",
+                    PluginValue::float_array(r.critical_values.to_vec()),
+                ),
+                (
+                    "significance_levels",
+                    PluginValue::float_array(r.significance_levels.to_vec()),
+                ),
+                ("n_obs", PluginValue::Int(r.n_obs as i64)),
+            ]))
+        }
+        "lilliefors" => {
+            let data = Array1::from(plugin_value_f64_vec(arg(args, 0, "data")?, "data")?);
+            let (statistic, p_value) = greeners::Diagnostics::lilliefors(&data)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("statistic", PluginValue::Float(statistic)),
+                ("p_value", PluginValue::Float(p_value)),
+            ]))
+        }
+        "omnibus" => {
+            let data = Array1::from(plugin_value_f64_vec(arg(args, 0, "data")?, "data")?);
+            let (statistic, p_value) = greeners::Diagnostics::omnibus(&data)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("statistic", PluginValue::Float(statistic)),
+                ("p_value", PluginValue::Float(p_value)),
+            ]))
+        }
+        "shapiro_wilk" => {
+            let data = Array1::from(plugin_value_f64_vec(arg(args, 0, "data")?, "data")?);
+            let res = greeners::Diagnostics::shapiro_wilk(&data)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("w", PluginValue::Float(res.w)),
+                ("p_value", PluginValue::Float(res.p_value)),
+                ("n_obs", PluginValue::Int(res.n_obs as i64)),
+            ]))
+        }
+        "shapiro_francia" => {
+            let data = Array1::from(plugin_value_f64_vec(arg(args, 0, "data")?, "data")?);
+            let res = greeners::Diagnostics::shapiro_francia(&data)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("w_prime", PluginValue::Float(res.w_prime)),
+                ("p_value", PluginValue::Float(res.p_value)),
+                ("n_obs", PluginValue::Int(res.n_obs as i64)),
+            ]))
+        }
+        "moments" => {
+            let data = plugin_value_f64_vec(arg(args, 0, "data")?, "data")?;
+            let skewness = greeners::moment_helpers::MomentHelpers::skewness(&data);
+            let kurtosis = greeners::moment_helpers::MomentHelpers::kurtosis(&data);
+            let (jb, jb_p) = greeners::moment_helpers::MomentHelpers::jarque_bera(&data);
+            let (k2, k2_p) = greeners::moment_helpers::MomentHelpers::dagostino(&data);
+            Ok(PluginValue::dict(vec![
+                ("skewness", PluginValue::Float(skewness)),
+                ("kurtosis", PluginValue::Float(kurtosis)),
+                ("jb", PluginValue::Float(jb)),
+                ("jb_p", PluginValue::Float(jb_p)),
+                ("k2", PluginValue::Float(k2)),
+                ("k2_p", PluginValue::Float(k2_p)),
+            ]))
+        }
+        "harvey_collier" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let x = matrix_arg(args, 1, "x")?;
+            let (statistic, p_value) = greeners::Diagnostics::harvey_collier(&y, &x)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("statistic", PluginValue::Float(statistic)),
+                ("p_value", PluginValue::Float(p_value)),
+            ]))
+        }
+        "prop_ztest_1" => {
+            let count = arg(args, 0, "count")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("prop_ztest_1: count must be integer"))?
+                as usize;
+            let n = arg(args, 1, "n")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("prop_ztest_1: n must be integer"))?
+                as usize;
+            let mu = arg(args, 2, "mu")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("prop_ztest_1: mu must be numeric"))?;
+            let (z, p) =
+                greeners::proportion::ProportionTests::proportions_ztest_1samp(count, n, mu)
+                    .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("z", PluginValue::Float(z)),
+                ("p_value", PluginValue::Float(p)),
+            ]))
+        }
+        "prop_ztest_2" => {
+            let get = |i: usize, name: &str| -> Result<usize, PluginError> {
+                Ok(arg(args, i, name)?.as_i64().ok_or_else(|| {
+                    PluginError::new(format!("prop_ztest_2: {name} must be integer"))
+                })? as usize)
+            };
+            let c1 = get(0, "c1")?;
+            let n1 = get(1, "n1")?;
+            let c2 = get(2, "c2")?;
+            let n2 = get(3, "n2")?;
+            let (z, p) =
+                greeners::proportion::ProportionTests::proportions_ztest_2samp(c1, n1, c2, n2)
+                    .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("z", PluginValue::Float(z)),
+                ("p_value", PluginValue::Float(p)),
+            ]))
+        }
+        "prop_confint" => {
+            let count = arg(args, 0, "count")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("prop_confint: count must be integer"))?
+                as usize;
+            let n = arg(args, 1, "n")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("prop_confint: n must be integer"))?
+                as usize;
+            let alpha = arg(args, 2, "alpha")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("prop_confint: alpha must be numeric"))?;
+            let (lo, hi) =
+                greeners::proportion::ProportionTests::proportion_confint(count, n, alpha)
+                    .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("lo", PluginValue::Float(lo)),
+                ("hi", PluginValue::Float(hi)),
+            ]))
+        }
+        "chi2_contingency" => {
+            let get = |i: usize, name: &str| -> Result<usize, PluginError> {
+                Ok(arg(args, i, name)?.as_i64().ok_or_else(|| {
+                    PluginError::new(format!("chi2_contingency: {name} must be integer"))
+                })? as usize)
+            };
+            let table = [[get(0, "a")?, get(1, "b")?], [get(2, "c")?, get(3, "d")?]];
+            let (chi2, p) = greeners::proportion::ProportionTests::chi2_contingency(&table)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("chi2", PluginValue::Float(chi2)),
+                ("p_value", PluginValue::Float(p)),
+            ]))
+        }
+        "multipletests" => {
+            let pvals = plugin_value_f64_vec(arg(args, 0, "pvalues")?, "pvalues")?;
+            let alpha = arg(args, 1, "alpha")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("multipletests: alpha must be numeric"))?;
+            let method_name = arg(args, 2, "method")?
+                .as_str()
+                .ok_or_else(|| PluginError::new("multipletests: method must be text"))?;
+            let method = match method_name.to_lowercase().as_str() {
+                "bonferroni" => greeners::multipletests::MultiTestMethod::Bonferroni,
+                "sidak" => greeners::multipletests::MultiTestMethod::Sidak,
+                "holm" | "holm_bonferroni" | "holmbonferroni" => {
+                    greeners::multipletests::MultiTestMethod::HolmBonferroni
+                }
+                "bh" | "benjamini_hochberg" | "fdr_bh" => {
+                    greeners::multipletests::MultiTestMethod::BenjaminiHochberg
+                }
+                "by" | "benjamini_yekutieli" | "fdr_by" => {
+                    greeners::multipletests::MultiTestMethod::BenjaminiYekutieli
+                }
+                other => {
+                    return Err(PluginError::new(format!(
+                        "multipletests: unknown method '{other}'"
+                    )))
+                }
+            };
+            let (rejects, pvals_adj) =
+                greeners::multipletests::MultipleTests::multipletests(&pvals, alpha, method)
+                    .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                (
+                    "rejects",
+                    PluginValue::List(rejects.into_iter().map(PluginValue::Bool).collect()),
+                ),
+                ("pvals_adj", PluginValue::float_array(pvals_adj)),
+            ]))
+        }
+        "eigvalsh" => {
+            let x = matrix_arg(args, 0, "x")?;
+            let (eigenvalues, _) = x
+                .eigh(UPLO::Lower)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![(
+                "values",
+                PluginValue::float_array(eigenvalues.to_vec()),
+            )]))
+        }
+        other => Err(PluginError::new(format!("ts_diag: unknown op '{other}'"))),
+    }
+}
+
+pub(super) fn handle_micro_diag(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let op = option_string(options, "op")?
+        .ok_or_else(|| PluginError::new("micro_diag: op option is required"))?;
+    match op.as_str() {
+        "sargan" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let x = matrix_arg(args, 1, "x")?;
+            let z = matrix_arg(args, 2, "z")?;
+            let iv_result =
+                greeners::IV::fit_with_names(&y, &x, &z, greeners::CovarianceType::NonRobust, None)
+                    .map_err(|e| PluginError::new(e.to_string()))?;
+            let result = greeners::IV::sargan_test(&y, &x, &z, &iv_result.params)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("j_stat", PluginValue::Float(result.sargan_stat)),
+                ("df", PluginValue::Int(result.df as i64)),
+                ("p_value", PluginValue::Float(result.p_value)),
+                (
+                    "n_instruments",
+                    PluginValue::Int(result.n_instruments as i64),
+                ),
+                ("n_regressors", PluginValue::Int(result.n_regressors as i64)),
+            ]))
+        }
+        "endogeneity" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let x = matrix_arg(args, 1, "x")?;
+            let z = matrix_arg(args, 2, "z")?;
+            let endog_cols: Vec<usize> =
+                plugin_value_i64_vec(arg(args, 3, "endog_cols")?, "endog_cols")?
+                    .into_iter()
+                    .map(|v| v.max(0) as usize)
+                    .collect();
+            let endog_names = plugin_value_string_vec(arg(args, 4, "endog_names")?, "endog_names")?;
+            let result = greeners::IV::endogeneity_test(&y, &x, &z, &endog_cols, endog_names)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("f_stat", PluginValue::Float(result.f_stat)),
+                ("df", PluginValue::Int(result.df as i64)),
+                ("p_value", PluginValue::Float(result.p_value)),
+                (
+                    "endogenous_vars",
+                    PluginValue::List(
+                        result
+                            .endogenous_vars
+                            .into_iter()
+                            .map(PluginValue::Text)
+                            .collect(),
+                    ),
+                ),
+            ]))
+        }
+        "classification" => {
+            let y = plugin_value_f64_vec(arg(args, 0, "y")?, "y")?;
+            let probs = plugin_value_f64_vec(arg(args, 1, "probs")?, "probs")?;
+            let threshold = arg(args, 2, "threshold")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("classification: threshold must be numeric"))?;
+            let result = greeners::BinaryDiagnostics::classification(&y, &probs, threshold)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("threshold", PluginValue::Float(result.threshold)),
+                ("tp", PluginValue::Int(result.tp as i64)),
+                ("tn", PluginValue::Int(result.tn as i64)),
+                ("fp", PluginValue::Int(result.fp as i64)),
+                ("fn", PluginValue::Int(result.fn_count as i64)),
+                ("sensitivity", PluginValue::Float(result.sensitivity)),
+                ("specificity", PluginValue::Float(result.specificity)),
+                ("correct_rate", PluginValue::Float(result.correct_rate)),
+                ("n", PluginValue::Int(result.n as i64)),
+            ]))
+        }
+        "roc" => {
+            let y = plugin_value_f64_vec(arg(args, 0, "y")?, "y")?;
+            let probs = plugin_value_f64_vec(arg(args, 1, "probs")?, "probs")?;
+            let result = greeners::BinaryDiagnostics::roc(&y, &probs)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("auc", PluginValue::Float(result.auc)),
+                ("gini", PluginValue::Float(result.gini)),
+                ("n_thresholds", PluginValue::Int(result.n_thresholds as i64)),
+                ("fpr", PluginValue::float_array(result.fpr)),
+                ("tpr", PluginValue::float_array(result.tpr)),
+            ]))
+        }
+        "hosmer_lemeshow" => {
+            let y = plugin_value_f64_vec(arg(args, 0, "y")?, "y")?;
+            let probs = plugin_value_f64_vec(arg(args, 1, "probs")?, "probs")?;
+            let n_groups = arg(args, 2, "n_groups")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("hosmer_lemeshow: n_groups must be integer"))?
+                as usize;
+            let result = greeners::BinaryDiagnostics::hosmer_lemeshow(&y, &probs, n_groups)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("hl_stat", PluginValue::Float(result.hl_stat)),
+                ("p_value", PluginValue::Float(result.p_value)),
+                ("n_groups", PluginValue::Int(result.n_groups as i64)),
+                ("df", PluginValue::Int(result.df as i64)),
+            ]))
+        }
+        "linktest" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let x = matrix_arg(args, 1, "x")?;
+            let params = Array1::from(plugin_value_f64_vec(arg(args, 2, "params")?, "params")?);
+            let result = greeners::BinaryDiagnostics::linktest(&y, &x, &params)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("n", PluginValue::Int(result.n as i64)),
+                ("hat_coef", PluginValue::Float(result.hat_coef)),
+                ("hat_se", PluginValue::Float(result.hat_se)),
+                ("hat_z", PluginValue::Float(result.hat_z)),
+                ("hat_p", PluginValue::Float(result.hat_p)),
+                ("hatsq_coef", PluginValue::Float(result.hatsq_coef)),
+                ("hatsq_se", PluginValue::Float(result.hatsq_se)),
+                ("hatsq_z", PluginValue::Float(result.hatsq_z)),
+                ("hatsq_p", PluginValue::Float(result.hatsq_p)),
+            ]))
+        }
+        "influence" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            let x = matrix_arg(args, 1, "x")?;
+            let mse = arg(args, 2, "mse")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("influence: mse must be numeric"))?;
+            let result = greeners::Influence::compute(&residuals, &x, mse)
+                .map_err(|e| PluginError::new(e.to_string()))?;
+            let influential = result.influential_dffits();
+            let dfbetas_columns: Vec<PluginValue> = (0..result.dfbetas.ncols())
+                .map(|col| PluginValue::float_array(result.dfbetas.column(col).to_vec()))
+                .collect();
+            Ok(PluginValue::dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("n_obs", PluginValue::Int(result.n_obs as i64)),
+                ("n_params", PluginValue::Int(result.n_params as i64)),
+                (
+                    "dfbetas_threshold",
+                    PluginValue::Float(result.dfbetas_threshold()),
+                ),
+                (
+                    "dffits_threshold",
+                    PluginValue::Float(result.dffits_threshold()),
+                ),
+                (
+                    "influential_dffits",
+                    PluginValue::int_array(influential.into_iter().map(|v| v as i64).collect()),
+                ),
+                ("dffits", PluginValue::float_array(result.dffits.to_vec())),
+                (
+                    "leverage",
+                    PluginValue::float_array(result.leverage.to_vec()),
+                ),
+                (
+                    "student_resid",
+                    PluginValue::float_array(result.student_resid.to_vec()),
+                ),
+                (
+                    "student_resid_external",
+                    PluginValue::float_array(result.student_resid_external.to_vec()),
+                ),
+                ("dfbetas", PluginValue::List(dfbetas_columns)),
+            ]))
+        }
+        other => Err(PluginError::new(format!(
+            "micro_diag: unknown op '{other}'"
+        ))),
+    }
+}
+
+pub(super) fn handle_margins_peer(
+    args: &[PluginValue],
+    _options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let op = arg(args, 0, "op")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("margins: op must be a string"))?;
+    let params = Array1::from(plugin_value_f64_vec(arg(args, 1, "params")?, "params")?);
+    let x = matrix_arg(args, 2, "x")?;
+    let names = plugin_value_string_vec(arg(args, 3, "names")?, "names")?;
+    let vcov = if args.len() > 4 && !matches!(args[4], PluginValue::Nil) {
+        Some(match &args[4] {
+            PluginValue::Table(table) => table_all_f64_matrix(table, "vcov")?,
+            _ => return Err(PluginError::new("margins: vcov must be a matrix table")),
+        })
+    } else {
+        None
+    };
+    let result = match (op, &vcov) {
+        ("ame_logit", Some(v)) => {
+            greeners::margins::Margins::ame_logit_with_vcov(&params, &x, &names, v)
+        }
+        ("ame_logit", None) => greeners::margins::Margins::ame_logit(&params, &x, &names),
+        ("ame_probit", Some(v)) => {
+            greeners::margins::Margins::ame_probit_with_vcov(&params, &x, &names, v)
+        }
+        ("ame_probit", None) => greeners::margins::Margins::ame_probit(&params, &x, &names),
+        ("ame_exponential", Some(v)) => {
+            greeners::margins::Margins::ame_exponential_with_vcov(&params, &x, &names, v)
+        }
+        ("ame_exponential", None) => {
+            greeners::margins::Margins::ame_exponential(&params, &x, &names)
+        }
+        other => {
+            return Err(PluginError::new(format!(
+                "margins: unknown op '{}'",
+                other.0
+            )))
+        }
+    };
+    Ok(PluginValue::dict(vec![
+        (
+            "variable_names",
+            PluginValue::List(
+                result
+                    .variable_names
+                    .into_iter()
+                    .map(PluginValue::Text)
+                    .collect(),
+            ),
+        ),
+        ("effects", PluginValue::float_array(result.effects)),
+        ("std_errors", PluginValue::float_array(result.std_errors)),
+        ("z_values", PluginValue::float_array(result.z_values)),
+        ("p_values", PluginValue::float_array(result.p_values)),
+        ("n_obs", PluginValue::Int(result.n_obs as i64)),
+    ]))
+}
+
+pub(super) fn handle_state_space(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let op = option_string(options, "op")?.unwrap_or_else(|| "llt".into());
+    if op != "llt" {
+        return Err(PluginError::new(format!("state_space: unknown op '{op}'")));
+    }
+    let y = plugin_value_f64_vec(arg(args, 0, "y")?, "y")?;
+    let sigma_obs = arg(args, 1, "sigma_obs")?
+        .as_f64()
+        .ok_or_else(|| PluginError::new("state_space: sigma_obs must be numeric"))?;
+    let sigma_state = arg(args, 2, "sigma_state")?
+        .as_f64()
+        .ok_or_else(|| PluginError::new("state_space: sigma_state must be numeric"))?;
+    let sigma_slope = arg(args, 3, "sigma_slope")?
+        .as_f64()
+        .ok_or_else(|| PluginError::new("state_space: sigma_slope must be numeric"))?;
+    let h = ndarray::array![[1.0_f64, 0.0]];
+    let f = ndarray::array![[1.0_f64, 1.0], [0.0, 1.0]];
+    let r = Array2::<f64>::eye(2);
+    let mut q = Array2::<f64>::zeros((2, 2));
+    q[[0, 0]] = sigma_state.powi(2);
+    q[[1, 1]] = sigma_slope.powi(2);
+    let r_obs = Array2::from_elem((1, 1), sigma_obs.powi(2));
+    let init_slope = if y.len() > 1 { y[1] - y[0] } else { 0.0 };
+    let model = greeners::StateSpaceModel {
+        h,
+        f,
+        r,
+        q,
+        r_obs,
+        s0: Array1::from_vec(vec![y[0], init_slope]),
+        p0: {
+            let mut p = Array2::<f64>::zeros((2, 2));
+            p[[0, 0]] = sigma_obs.powi(2) * 10.0;
+            p[[1, 1]] = sigma_slope.powi(2) * 10.0;
+            p
+        },
+    };
+    let obs: Vec<Array1<f64>> = y.iter().map(|&v| Array1::from_vec(vec![v])).collect();
+    let result = greeners::state_space_estimate(&model, &obs)
+        .map_err(|e| PluginError::new(e.to_string()))?;
+    let filtered_level: Vec<f64> = result.filtered_states.iter().map(|s| s[0]).collect();
+    let filtered_slope: Vec<f64> = result
+        .filtered_states
+        .iter()
+        .map(|s| s.get(1).copied().unwrap_or(f64::NAN))
+        .collect();
+    let smoothed_level: Vec<f64> = result.smoothed_states.iter().map(|s| s[0]).collect();
+    let smoothed_slope: Vec<f64> = result
+        .smoothed_states
+        .iter()
+        .map(|s| s.get(1).copied().unwrap_or(f64::NAN))
+        .collect();
+    Ok(PluginValue::dict(vec![
+        ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+        ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ("filtered_level", PluginValue::float_array(filtered_level)),
+        ("filtered_slope", PluginValue::float_array(filtered_slope)),
+        ("smoothed_level", PluginValue::float_array(smoothed_level)),
+        ("smoothed_slope", PluginValue::float_array(smoothed_slope)),
+    ]))
+}

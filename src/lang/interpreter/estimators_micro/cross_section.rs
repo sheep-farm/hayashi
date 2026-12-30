@@ -377,7 +377,7 @@ impl Interpreter {
         let group_vals = get_col_f64(&df, &by_col)?;
         let mut gmap: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
         let mut next_g = 0usize;
-        let groups: ndarray::Array1<usize> = group_vals
+        let groups: Vec<i64> = group_vals
             .iter()
             .map(|&v| {
                 let key = v as i64;
@@ -385,25 +385,64 @@ impl Interpreter {
                     let g = next_g;
                     next_g += 1;
                     g
-                })
+                }) as i64
             })
             .collect();
-        let result = greeners::Stats::anova_oneway(&outcome, &groups)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        println!("{result}");
+        let helper = self.call_greeners_helper(
+            "stats_helper",
+            vec![
+                Self::f64_value_list(&outcome.to_vec()),
+                Self::i64_list_value(&groups),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("anova_oneway".into()))]),
+        )?;
+        println!("{}", Self::helper_str(&helper, "display")?);
         let mut map = HashMap::new();
         map.insert("test".into(), Value::Str("One-Way ANOVA".into()));
-        map.insert("ss_between".into(), Value::Float(result.ss_between));
-        map.insert("ss_within".into(), Value::Float(result.ss_within));
-        map.insert("ss_total".into(), Value::Float(result.ss_total));
-        map.insert("df_between".into(), Value::Int(result.df_between as i64));
-        map.insert("df_within".into(), Value::Int(result.df_within as i64));
-        map.insert("ms_between".into(), Value::Float(result.ms_between));
-        map.insert("ms_within".into(), Value::Float(result.ms_within));
-        map.insert("f_stat".into(), Value::Float(result.f_statistic));
-        map.insert("p_value".into(), Value::Float(result.p_value));
-        map.insert("n_groups".into(), Value::Int(result.n_groups as i64));
-        map.insert("n_obs".into(), Value::Int(result.n_obs as i64));
+        map.insert(
+            "ss_between".into(),
+            Value::Float(Self::helper_f64(&helper, "ss_between")?),
+        );
+        map.insert(
+            "ss_within".into(),
+            Value::Float(Self::helper_f64(&helper, "ss_within")?),
+        );
+        map.insert(
+            "ss_total".into(),
+            Value::Float(Self::helper_f64(&helper, "ss_total")?),
+        );
+        map.insert(
+            "df_between".into(),
+            Value::Int(Self::helper_i64(&helper, "df_between")?),
+        );
+        map.insert(
+            "df_within".into(),
+            Value::Int(Self::helper_i64(&helper, "df_within")?),
+        );
+        map.insert(
+            "ms_between".into(),
+            Value::Float(Self::helper_f64(&helper, "ms_between")?),
+        );
+        map.insert(
+            "ms_within".into(),
+            Value::Float(Self::helper_f64(&helper, "ms_within")?),
+        );
+        map.insert(
+            "f_stat".into(),
+            Value::Float(Self::helper_f64(&helper, "f_stat")?),
+        );
+        map.insert(
+            "p_value".into(),
+            Value::Float(Self::helper_f64(&helper, "p_value")?),
+        );
+        map.insert(
+            "n_groups".into(),
+            Value::Int(Self::helper_i64(&helper, "n_groups")?),
+        );
+        map.insert(
+            "n_obs".into(),
+            Value::Int(Self::helper_i64(&helper, "n_obs")?),
+        );
         Ok(Value::Dict(Arc::new(map)))
     }
 
@@ -449,25 +488,32 @@ impl Interpreter {
         let group_vals = get_col_f64(&df, &group_col)?;
         let mut gmap: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
         let mut gnext = 0usize;
-        let groups: ndarray::Array1<usize> = ndarray::Array1::from(
-            group_vals
-                .iter()
-                .map(|&v| {
-                    let key = v as i64;
-                    *gmap.entry(key).or_insert_with(|| {
-                        let g = gnext;
-                        gnext += 1;
-                        g
-                    })
-                })
-                .collect::<Vec<_>>(),
-        );
-        let result = greeners::MANOVA::fit(&y_mat, &groups)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
+        let groups: Vec<i64> = group_vals
+            .iter()
+            .map(|&v| {
+                let key = v as i64;
+                *gmap.entry(key).or_insert_with(|| {
+                    let g = gnext;
+                    gnext += 1;
+                    g
+                }) as i64
+            })
+            .collect();
+        let helper = self.call_greeners_helper(
+            "stats_helper",
+            vec![
+                self.matrix_value_table("y", &y_mat)?,
+                Self::i64_list_value(&groups),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("manova".into()))]),
+        )?;
+        let n_obs = Self::helper_i64(&helper, "n_obs")?;
+        let n_groups = Self::helper_i64(&helper, "n_groups")?;
+        let n_vars = Self::helper_i64(&helper, "n_vars")?;
+        let wilks_lambda = Self::helper_f64(&helper, "wilks_lambda")?;
+        let pillai_trace = Self::helper_f64(&helper, "pillai_trace")?;
         let summary = format!(
-            "MANOVA(groups={}, vars={}, n={}), Wilks={:.4}, Pillai={:.4}",
-            result.n_groups, result.n_vars, result.n_obs, result.wilks_lambda, result.pillai_trace
+            "MANOVA(groups={n_groups}, vars={n_vars}, n={n_obs}), Wilks={wilks_lambda:.4}, Pillai={pillai_trace:.4}"
         );
         let test_names: Vec<String> = vec![
             "Wilks' Lambda".into(),
@@ -475,17 +521,25 @@ impl Interpreter {
             "Hotelling-Lawley".into(),
             "Roy's largest root".into(),
         ];
+        let f_values = Self::helper_vec_f64(&helper, "f_values")?;
+        let p_values = Self::helper_vec_f64(&helper, "p_values")?;
         let fields = vec![
             (
                 "fit".into(),
                 model_expansion::fit_dict(&[
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_groups", Value::Int(result.n_groups as i64)),
-                    ("n_vars", Value::Int(result.n_vars as i64)),
-                    ("wilks_lambda", Value::Float(result.wilks_lambda)),
-                    ("pillai_trace", Value::Float(result.pillai_trace)),
-                    ("hotelling_lawley", Value::Float(result.hotelling_lawley)),
-                    ("roys_largest_root", Value::Float(result.roys_largest_root)),
+                    ("n_obs", Value::Int(n_obs)),
+                    ("n_groups", Value::Int(n_groups)),
+                    ("n_vars", Value::Int(n_vars)),
+                    ("wilks_lambda", Value::Float(wilks_lambda)),
+                    ("pillai_trace", Value::Float(pillai_trace)),
+                    (
+                        "hotelling_lawley",
+                        Value::Float(Self::helper_f64(&helper, "hotelling_lawley")?),
+                    ),
+                    (
+                        "roys_largest_root",
+                        Value::Float(Self::helper_f64(&helper, "roys_largest_root")?),
+                    ),
                 ]),
             ),
             (
@@ -494,15 +548,15 @@ impl Interpreter {
             ),
             (
                 "f_values".into(),
-                model_expansion::series_from_vec("f_values", &result.f_values[..]),
+                model_expansion::series_from_vec("f_values", &f_values),
             ),
             (
                 "p_values".into(),
-                model_expansion::series_from_vec("p_values", &result.p_values[..]),
+                model_expansion::series_from_vec("p_values", &p_values),
             ),
         ];
         Ok(model_expansion::model_result(
-            result.to_string(),
+            Self::helper_str(&helper, "display")?,
             summary,
             "ManovaResult",
             fields,

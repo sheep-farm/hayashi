@@ -8,9 +8,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PATTERN='greeners::(DataFrame|Column|Formula|ColumnType|TypeInferenceConfig|dataframe)'
+PATTERN='(^|[^A-Za-z0-9_])greeners::|use[[:space:]]+greeners::'
 if grep -rnE "$PATTERN" "$ROOT/src" --include='*.rs'; then
-    echo "error: core references Greeners data/formula types directly" >&2
+    echo "error: core references Greeners directly (use the hay-greeners plugin)" >&2
     exit 1
 fi
-echo "ok: core data/formula types are neutral"
+echo "ok: core has no direct Greeners references"

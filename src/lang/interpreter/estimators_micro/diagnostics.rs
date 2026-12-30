@@ -138,13 +138,9 @@ impl Interpreter {
         let xtx_exog_inv = if k_exog == 0 {
             None
         } else {
-            Some(
-                x_exog
-                    .t()
-                    .dot(&x_exog)
-                    .inv()
-                    .map_err(|e| HayashiError::Runtime(e.to_string()))?,
-            )
+            Some(invert_matrix(&x_exog.t().dot(&x_exog)).ok_or_else(|| {
+                HayashiError::Runtime("weak_iv: singular exogenous matrix".into())
+            })?)
         };
         // P_exog aplicado a qualquer matriz A: P_exog A = X_exog (X_exog'X_exog)⁻¹ X_exog' A
         let proj_exog = |a: &Array2<f64>| -> Array2<f64> {
@@ -160,9 +156,8 @@ impl Interpreter {
 
         // ── First stage: regress X_endog on W_full ──
         let wtw = w_full.t().dot(&w_full);
-        let wtw_inv = wtw
-            .inv()
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let wtw_inv = invert_matrix(&wtw)
+            .ok_or_else(|| HayashiError::Runtime("weak_iv: singular first-stage matrix".into()))?;
         let pi_hat = wtw_inv.dot(&w_full.t().dot(&x_endog_mat)); // (k_exog+L) × k_endog
         let x_hat = w_full.dot(&pi_hat); // n × k_endog
         let v_hat = &x_endog_mat - &x_hat; // 1st stage residuals
@@ -209,18 +204,20 @@ impl Interpreter {
         }
 
         // ── Cragg-Donald Wald F ──
-        let sigma_v_inv = sigma_v
-            .inv()
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let sigma_v_inv = invert_matrix(&sigma_v)
+            .ok_or_else(|| HayashiError::Runtime("weak_iv: singular residual covariance".into()))?;
         let cd_core = sigma_v_inv.dot(&cd_mat); // k_endog × k_endog
 
         let cd_stat = if k_endog == 1 {
             cd_core[[0, 0]] / l as f64
         } else {
             // λ_min of cd_core / L
-            let (eigenvalues, _) = cd_core
-                .eigh(UPLO::Lower)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+            let helper = self.call_greeners_helper(
+                "ts_diag",
+                vec![self.matrix_value_table("x", &cd_core)?],
+                HashMap::from([("op".to_string(), Value::Str("eigvalsh".into()))]),
+            )?;
+            let eigenvalues = Self::helper_vec_f64(&helper, "values")?;
             eigenvalues[0] / l as f64 // eigenvalues in ascending order
         };
 
@@ -342,27 +339,37 @@ impl Interpreter {
         let (_, z) = df_endog
             .to_design_matrix(&instr_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        // Fit IV to get beta
-        let iv_result = IV::fit_with_names(&y, &x, &z, CovarianceType::NonRobust, None)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let result = IV::sargan_test(&y, &x, &z, &iv_result.params)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        print!("{result}");
+        let helper = self.call_greeners_helper(
+            "micro_diag",
+            vec![
+                Self::f64_value_list(&y.to_vec()),
+                self.matrix_value_table("x", &x)?,
+                self.matrix_value_table("z", &z)?,
+            ],
+            HashMap::from([("op".to_string(), Value::Str("sargan".into()))]),
+        )?;
+        print!("{}", Self::helper_str(&helper, "display")?);
         let mut map = HashMap::new();
         map.insert(
             "test".into(),
             Value::Str("Sargan / Hansen J Overidentification Test".into()),
         );
-        map.insert("j_stat".into(), Value::Float(result.sargan_stat));
-        map.insert("df".into(), Value::Int(result.df as i64));
-        map.insert("p_value".into(), Value::Float(result.p_value));
+        map.insert(
+            "j_stat".into(),
+            Value::Float(Self::helper_f64(&helper, "j_stat")?),
+        );
+        map.insert("df".into(), Value::Int(Self::helper_i64(&helper, "df")?));
+        map.insert(
+            "p_value".into(),
+            Value::Float(Self::helper_f64(&helper, "p_value")?),
+        );
         map.insert(
             "n_instruments".into(),
-            Value::Int(result.n_instruments as i64),
+            Value::Int(Self::helper_i64(&helper, "n_instruments")?),
         );
         map.insert(
             "n_regressors".into(),
-            Value::Int(result.n_regressors as i64),
+            Value::Int(Self::helper_i64(&helper, "n_regressors")?),
         );
         Ok(Value::Dict(Arc::new(map)))
     }
@@ -448,24 +455,40 @@ impl Interpreter {
             .map(|(i, _)| i)
             .collect();
 
-        let result = IV::endogeneity_test(&y, &x, &z, &endog_cols, endog_var_names)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        print!("{result}");
+        let helper = self.call_greeners_helper(
+            "micro_diag",
+            vec![
+                Self::f64_value_list(&y.to_vec()),
+                self.matrix_value_table("x", &x)?,
+                self.matrix_value_table("z", &z)?,
+                Self::i64_list_value(&endog_cols.iter().map(|&c| c as i64).collect::<Vec<_>>()),
+                Self::string_value_list(&endog_var_names),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("endogeneity".into()))]),
+        )?;
+        print!("{}", Self::helper_str(&helper, "display")?);
+        let p_value = Self::helper_f64(&helper, "p_value")?;
         let mut map = HashMap::new();
         map.insert(
             "test".into(),
             Value::Str("Durbin-Wu-Hausman Endogeneity Test".into()),
         );
-        map.insert("f_stat".into(), Value::Float(result.f_stat));
-        map.insert("df".into(), Value::Int(result.df as i64));
-        map.insert("p_value".into(), Value::Float(result.p_value));
+        map.insert(
+            "f_stat".into(),
+            Value::Float(Self::helper_f64(&helper, "f_stat")?),
+        );
+        map.insert("df".into(), Value::Int(Self::helper_i64(&helper, "df")?));
+        map.insert("p_value".into(), Value::Float(p_value));
         map.insert(
             "endogenous_vars".into(),
             Value::List(Arc::new(
-                result.endogenous_vars.into_iter().map(Value::Str).collect(),
+                Self::helper_string_vec(&helper, "endogenous_vars")?
+                    .into_iter()
+                    .map(Value::Str)
+                    .collect(),
             )),
         );
-        let conclusion = if result.p_value < 0.05 {
+        let conclusion = if p_value < 0.05 {
             "reject H0 -> endogeneity present, IV/2SLS preferred"
         } else {
             "do not reject H0 -> OLS consistent"
@@ -496,20 +519,39 @@ impl Interpreter {
         let probs = model.probabilities();
         let y_slice: Vec<f64> = model.y.to_vec();
         let probs_slice: Vec<f64> = probs.to_vec();
-        let result = BinaryDiagnostics::classification(&y_slice, &probs_slice, threshold)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        print!("{result}");
+        let helper = self.call_greeners_helper(
+            "micro_diag",
+            vec![
+                Self::f64_value_list(&y_slice),
+                Self::f64_value_list(&probs_slice),
+                Value::Float(threshold),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("classification".into()))]),
+        )?;
+        print!("{}", Self::helper_str(&helper, "display")?);
         let mut map = HashMap::new();
         map.insert("test".into(), Value::Str("Classification Table".into()));
-        map.insert("threshold".into(), Value::Float(result.threshold));
-        map.insert("tp".into(), Value::Int(result.tp as i64));
-        map.insert("tn".into(), Value::Int(result.tn as i64));
-        map.insert("fp".into(), Value::Int(result.fp as i64));
-        map.insert("fn".into(), Value::Int(result.fn_count as i64));
-        map.insert("sensitivity".into(), Value::Float(result.sensitivity));
-        map.insert("specificity".into(), Value::Float(result.specificity));
-        map.insert("correct_rate".into(), Value::Float(result.correct_rate));
-        map.insert("n".into(), Value::Int(result.n as i64));
+        map.insert(
+            "threshold".into(),
+            Value::Float(Self::helper_f64(&helper, "threshold")?),
+        );
+        map.insert("tp".into(), Value::Int(Self::helper_i64(&helper, "tp")?));
+        map.insert("tn".into(), Value::Int(Self::helper_i64(&helper, "tn")?));
+        map.insert("fp".into(), Value::Int(Self::helper_i64(&helper, "fp")?));
+        map.insert("fn".into(), Value::Int(Self::helper_i64(&helper, "fn")?));
+        map.insert(
+            "sensitivity".into(),
+            Value::Float(Self::helper_f64(&helper, "sensitivity")?),
+        );
+        map.insert(
+            "specificity".into(),
+            Value::Float(Self::helper_f64(&helper, "specificity")?),
+        );
+        map.insert(
+            "correct_rate".into(),
+            Value::Float(Self::helper_f64(&helper, "correct_rate")?),
+        );
+        map.insert("n".into(), Value::Int(Self::helper_i64(&helper, "n")?));
         Ok(Value::Dict(Arc::new(map)))
     }
 
@@ -530,24 +572,46 @@ impl Interpreter {
         let probs = model.probabilities();
         let y_slice: Vec<f64> = model.y.to_vec();
         let probs_slice: Vec<f64> = probs.to_vec();
-        let result = BinaryDiagnostics::roc(&y_slice, &probs_slice)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        print!("{result}");
+        let helper = self.call_greeners_helper(
+            "micro_diag",
+            vec![
+                Self::f64_value_list(&y_slice),
+                Self::f64_value_list(&probs_slice),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("roc".into()))]),
+        )?;
+        print!("{}", Self::helper_str(&helper, "display")?);
         let mut map = HashMap::new();
         map.insert("test".into(), Value::Str("ROC / AUC".into()));
-        map.insert("auc".into(), Value::Float(result.auc));
-        map.insert("gini".into(), Value::Float(result.gini));
+        map.insert(
+            "auc".into(),
+            Value::Float(Self::helper_f64(&helper, "auc")?),
+        );
+        map.insert(
+            "gini".into(),
+            Value::Float(Self::helper_f64(&helper, "gini")?),
+        );
         map.insert(
             "n_thresholds".into(),
-            Value::Int(result.n_thresholds as i64),
+            Value::Int(Self::helper_i64(&helper, "n_thresholds")?),
         );
         map.insert(
             "fpr".into(),
-            Value::List(Arc::new(result.fpr.into_iter().map(Value::Float).collect())),
+            Value::List(Arc::new(
+                Self::helper_vec_f64(&helper, "fpr")?
+                    .into_iter()
+                    .map(Value::Float)
+                    .collect(),
+            )),
         );
         map.insert(
             "tpr".into(),
-            Value::List(Arc::new(result.tpr.into_iter().map(Value::Float).collect())),
+            Value::List(Arc::new(
+                Self::helper_vec_f64(&helper, "tpr")?
+                    .into_iter()
+                    .map(Value::Float)
+                    .collect(),
+            )),
         );
         Ok(Value::Dict(Arc::new(map)))
     }
@@ -574,19 +638,33 @@ impl Interpreter {
         let probs = model.probabilities();
         let y_slice: Vec<f64> = model.y.to_vec();
         let probs_slice: Vec<f64> = probs.to_vec();
-        let result = BinaryDiagnostics::hosmer_lemeshow(&y_slice, &probs_slice, n_groups)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        print!("{result}");
+        let helper = self.call_greeners_helper(
+            "micro_diag",
+            vec![
+                Self::f64_value_list(&y_slice),
+                Self::f64_value_list(&probs_slice),
+                Value::Int(n_groups as i64),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("hosmer_lemeshow".into()))]),
+        )?;
+        print!("{}", Self::helper_str(&helper, "display")?);
+        let p_value = Self::helper_f64(&helper, "p_value")?;
         let mut map = HashMap::new();
         map.insert(
             "test".into(),
             Value::Str("Hosmer-Lemeshow Goodness-of-Fit".into()),
         );
-        map.insert("hl_stat".into(), Value::Float(result.hl_stat));
-        map.insert("p_value".into(), Value::Float(result.p_value));
-        map.insert("n_groups".into(), Value::Int(result.n_groups as i64));
-        map.insert("df".into(), Value::Int(result.df as i64));
-        let conclusion = if result.p_value < 0.05 {
+        map.insert(
+            "hl_stat".into(),
+            Value::Float(Self::helper_f64(&helper, "hl_stat")?),
+        );
+        map.insert("p_value".into(), Value::Float(p_value));
+        map.insert(
+            "n_groups".into(),
+            Value::Int(Self::helper_i64(&helper, "n_groups")?),
+        );
+        map.insert("df".into(), Value::Int(Self::helper_i64(&helper, "df")?));
+        let conclusion = if p_value < 0.05 {
             "reject H0 -> model does not fit adequately"
         } else {
             "do not reject H0 -> model fits adequately"
@@ -609,24 +687,53 @@ impl Interpreter {
         let v = self.eval_expr(&args[0])?;
         let model = crate::lang::interpreter::binary_view::BinaryView::from_value(&v)
             .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?;
-        let result = BinaryDiagnostics::linktest(&model.y, &model.x, &model.params)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        print!("{result}");
+        let helper = self.call_greeners_helper(
+            "micro_diag",
+            vec![
+                Self::f64_value_list(&model.y.to_vec()),
+                self.matrix_value_table("x", &model.x)?,
+                Self::f64_value_list(&model.params.to_vec()),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("linktest".into()))]),
+        )?;
+        print!("{}", Self::helper_str(&helper, "display")?);
         let mut map = HashMap::new();
         map.insert(
             "test".into(),
             Value::Str("Linktest (Specification Test)".into()),
         );
-        map.insert("n".into(), Value::Int(result.n as i64));
-        map.insert("hat_coef".into(), Value::Float(result.hat_coef));
-        map.insert("hat_se".into(), Value::Float(result.hat_se));
-        map.insert("hat_z".into(), Value::Float(result.hat_z));
-        map.insert("hat_p".into(), Value::Float(result.hat_p));
-        map.insert("hatsq_coef".into(), Value::Float(result.hatsq_coef));
-        map.insert("hatsq_se".into(), Value::Float(result.hatsq_se));
-        map.insert("hatsq_z".into(), Value::Float(result.hatsq_z));
-        map.insert("hatsq_p".into(), Value::Float(result.hatsq_p));
-        let conclusion = if result.hatsq_p < 0.05 {
+        map.insert("n".into(), Value::Int(Self::helper_i64(&helper, "n")?));
+        map.insert(
+            "hat_coef".into(),
+            Value::Float(Self::helper_f64(&helper, "hat_coef")?),
+        );
+        map.insert(
+            "hat_se".into(),
+            Value::Float(Self::helper_f64(&helper, "hat_se")?),
+        );
+        map.insert(
+            "hat_z".into(),
+            Value::Float(Self::helper_f64(&helper, "hat_z")?),
+        );
+        map.insert(
+            "hat_p".into(),
+            Value::Float(Self::helper_f64(&helper, "hat_p")?),
+        );
+        map.insert(
+            "hatsq_coef".into(),
+            Value::Float(Self::helper_f64(&helper, "hatsq_coef")?),
+        );
+        map.insert(
+            "hatsq_se".into(),
+            Value::Float(Self::helper_f64(&helper, "hatsq_se")?),
+        );
+        map.insert(
+            "hatsq_z".into(),
+            Value::Float(Self::helper_f64(&helper, "hatsq_z")?),
+        );
+        let hatsq_p = Self::helper_f64(&helper, "hatsq_p")?;
+        map.insert("hatsq_p".into(), Value::Float(hatsq_p));
+        let conclusion = if hatsq_p < 0.05 {
             "reject H0 -> possible specification error (hatsq significant)"
         } else {
             "do not reject H0 -> model appears correctly specified"
@@ -649,51 +756,78 @@ impl Interpreter {
         let model_val = self.eval_expr(&args[0])?;
         let ols = crate::lang::interpreter::ols_view::OlsView::require(&model_val, "influence")?;
         let mse = ols.sigma * ols.sigma;
-        let result = greeners::Influence::compute(&ols.residuals, &ols.x, mse)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
+        let helper = self.call_greeners_helper(
+            "micro_diag",
+            vec![
+                Self::f64_value_list(&ols.residuals.to_vec()),
+                self.matrix_value_table("x", &ols.x)?,
+                Value::Float(mse),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("influence".into()))]),
+        )?;
+        let n_obs = Self::helper_i64(&helper, "n_obs")?;
+        let n_params = Self::helper_i64(&helper, "n_params")?;
+        let influential: Vec<usize> = Self::helper_i64_vec(&helper, "influential_dffits")?
+            .into_iter()
+            .map(|v| v as usize)
+            .collect();
         let summary = format!(
             "Influence(n={}, k={}, influential={})",
-            result.n_obs,
-            result.n_params,
-            result.influential_dffits().len()
+            n_obs,
+            n_params,
+            influential.len()
         );
         let coef_names = ols.variable_names.as_slice();
-        let influential = result.influential_dffits();
+        let dfbetas = Self::helper_matrix(&helper, "dfbetas")?;
         let fields = vec![
             (
                 "dffits".into(),
-                model_expansion::array1_to_series("dffits", &result.dffits),
+                model_expansion::array1_to_series(
+                    "dffits",
+                    &ndarray::Array1::from(Self::helper_vec_f64(&helper, "dffits")?),
+                ),
             ),
             (
                 "leverage".into(),
-                model_expansion::array1_to_series("leverage", &result.leverage),
+                model_expansion::array1_to_series(
+                    "leverage",
+                    &ndarray::Array1::from(Self::helper_vec_f64(&helper, "leverage")?),
+                ),
             ),
             (
                 "student_resid".into(),
-                model_expansion::array1_to_series("student_resid", &result.student_resid),
+                model_expansion::array1_to_series(
+                    "student_resid",
+                    &ndarray::Array1::from(Self::helper_vec_f64(&helper, "student_resid")?),
+                ),
             ),
             (
                 "student_resid_external".into(),
                 model_expansion::array1_to_series(
                     "student_resid_external",
-                    &result.student_resid_external,
+                    &ndarray::Array1::from(Self::helper_vec_f64(
+                        &helper,
+                        "student_resid_external",
+                    )?),
                 ),
             ),
             (
                 "dfbetas".into(),
-                model_expansion::array2_to_dataframe_named(&result.dfbetas, coef_names),
+                model_expansion::array2_to_dataframe_named(&dfbetas, coef_names),
             ),
             (
                 "fit".into(),
                 model_expansion::fit_dict(&[
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_params", Value::Int(result.n_params as i64)),
+                    ("n_obs", Value::Int(n_obs)),
+                    ("n_params", Value::Int(n_params)),
                     (
                         "dfbetas_threshold",
-                        Value::Float(result.dfbetas_threshold()),
+                        Value::Float(Self::helper_f64(&helper, "dfbetas_threshold")?),
                     ),
-                    ("dffits_threshold", Value::Float(result.dffits_threshold())),
+                    (
+                        "dffits_threshold",
+                        Value::Float(Self::helper_f64(&helper, "dffits_threshold")?),
+                    ),
                     (
                         "influential_dffits",
                         model_expansion::int_series("influential_dffits", &influential),
@@ -702,7 +836,7 @@ impl Interpreter {
             ),
         ];
         Ok(model_expansion::model_result(
-            result.to_string(),
+            Self::helper_str(&helper, "display")?,
             summary,
             "InfluenceResult",
             fields,

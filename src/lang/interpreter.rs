@@ -4,22 +4,12 @@ use crate::lang::dap::protocol::*;
 use crate::lang::error::{HayashiError, Result};
 use crate::lang::lexer::Lexer;
 use crate::lang::parser::{parse_formula_text, Parser};
-#[cfg(feature = "greeners-diagnostics")]
-use greeners::diagnostics::Diagnostics;
 
 use crate::lang::interpreter::helpers::{chi2_pvalue, logistic, norm_pdf, t_quantile};
-use greeners::linalg::UPLO;
-use greeners::linalg::{LinalgEigh as _, LinalgInverse as _};
-#[cfg(feature = "greeners-diagnostics")]
-use greeners::specification_tests::SpecificationTests;
-#[cfg(feature = "greeners-diagnostics")]
-use greeners::BinaryDiagnostics;
-use greeners::CovarianceType;
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-panel")]
 #[cfg(feature = "greeners-ols")]
-use greeners::IV;
 use hay_data::DataFrame;
 use hay_data::Formula as GFormula;
 use ndarray::{Array1, Array2, Array3, Axis};
@@ -830,7 +820,7 @@ impl Interpreter {
             row *= weight;
         }
 
-        x.t().dot(&x_weighted).inv().ok()
+        invert_matrix(&x.t().dot(&x_weighted))
     }
 
     pub(super) fn eval_as_int(&mut self, expr: &Expr, ctx: &str) -> Result<i64> {
@@ -1276,6 +1266,185 @@ impl Interpreter {
             _ => None,
         };
         Ok((tensor, k, names, lags, identification))
+    }
+
+    pub(super) fn call_greeners_helper(
+        &mut self,
+        function: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Value> {
+        self.call_builtin_peer("ols", function, args, options)?
+            .ok_or_else(|| {
+                HayashiError::Runtime(format!(
+                    "{function}: no plugin registered for builtin 'ols' (register GreenersPlugin as 'greeners')"
+                ))
+            })
+    }
+
+    pub(super) fn helper_bool(value: &Value, key: &str) -> Result<bool> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::Bool(flag)) => Ok(*flag),
+                _ => Err(HayashiError::Runtime(format!(
+                    "helper response missing boolean '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "helper returned a non-dict value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn helper_bool_vec(value: &Value, key: &str) -> Result<Vec<bool>> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::List(items)) => items
+                    .iter()
+                    .map(|item| match item {
+                        Value::Bool(flag) => Ok(*flag),
+                        _ => Err(HayashiError::Runtime(format!(
+                            "helper '{key}' contains non-boolean values"
+                        ))),
+                    })
+                    .collect(),
+                _ => Err(HayashiError::Runtime(format!(
+                    "helper response missing boolean array '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "helper returned a non-dict value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn helper_i64_vec(value: &Value, key: &str) -> Result<Vec<i64>> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::List(items)) => items
+                    .iter()
+                    .map(|item| match item {
+                        Value::Int(v) => Ok(*v),
+                        Value::Float(v) => Ok(*v as i64),
+                        _ => Err(HayashiError::Runtime(format!(
+                            "helper '{key}' contains non-integer values"
+                        ))),
+                    })
+                    .collect(),
+                Some(Value::Series(series)) => series
+                    .values
+                    .iter()
+                    .map(|item| match item {
+                        Value::Int(v) => Ok(*v),
+                        Value::Float(v) => Ok(*v as i64),
+                        _ => Err(HayashiError::Runtime(format!(
+                            "helper '{key}' contains non-integer values"
+                        ))),
+                    })
+                    .collect(),
+                _ => Err(HayashiError::Runtime(format!(
+                    "helper response missing integer array '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "helper returned a non-dict value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn helper_string_vec(value: &Value, key: &str) -> Result<Vec<String>> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::List(items)) => items
+                    .iter()
+                    .map(|item| match item {
+                        Value::Str(text) => Ok(text.clone()),
+                        _ => Err(HayashiError::Runtime(format!(
+                            "helper '{key}' contains non-string values"
+                        ))),
+                    })
+                    .collect(),
+                Some(Value::Series(series)) => series
+                    .values
+                    .iter()
+                    .map(|item| match item {
+                        Value::Str(text) => Ok(text.clone()),
+                        _ => Err(HayashiError::Runtime(format!(
+                            "helper '{key}' contains non-string values"
+                        ))),
+                    })
+                    .collect(),
+                _ => Err(HayashiError::Runtime(format!(
+                    "helper response missing string array '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "helper returned a non-dict value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn helper_matrix(value: &Value, key: &str) -> Result<Array2<f64>> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::DataFrame(df)) => {
+                    let names = df.column_names();
+                    let mut cols = Vec::with_capacity(names.len());
+                    for name in names {
+                        let col = df
+                            .get(&name)
+                            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+                        cols.push(col.to_vec());
+                    }
+                    numeric_columns_to_matrix(&cols).ok_or_else(|| {
+                        HayashiError::Runtime(format!("helper '{key}' has invalid shape"))
+                    })
+                }
+                Some(Value::List(columns)) => {
+                    let mut parsed = Vec::with_capacity(columns.len());
+                    for col in columns.iter() {
+                        let values = match col {
+                            Value::List(items) => items
+                                .iter()
+                                .map(|item| match item {
+                                    Value::Float(v) => Ok(*v),
+                                    Value::Int(v) => Ok(*v as f64),
+                                    _ => Err(HayashiError::Runtime(format!(
+                                        "helper '{key}' contains non-numeric values"
+                                    ))),
+                                })
+                                .collect::<Result<Vec<_>>>()?,
+                            Value::Series(series) => series
+                                .values
+                                .iter()
+                                .map(|item| match item {
+                                    Value::Float(v) => Ok(*v),
+                                    Value::Int(v) => Ok(*v as f64),
+                                    _ => Err(HayashiError::Runtime(format!(
+                                        "helper '{key}' contains non-numeric values"
+                                    ))),
+                                })
+                                .collect::<Result<Vec<_>>>()?,
+                            _ => {
+                                return Err(HayashiError::Runtime(format!(
+                                    "helper '{key}' columns must be numeric arrays"
+                                )))
+                            }
+                        };
+                        parsed.push(values);
+                    }
+                    numeric_columns_to_matrix(&parsed).ok_or_else(|| {
+                        HayashiError::Runtime(format!("helper '{key}' has invalid shape"))
+                    })
+                }
+                _ => Err(HayashiError::Runtime(format!(
+                    "helper response missing matrix '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "helper returned a non-dict value".into(),
+            )),
+        }
     }
 
     pub(super) fn call_transform_plugin(&mut self, op: &str, args: Vec<Value>) -> Result<Value> {
