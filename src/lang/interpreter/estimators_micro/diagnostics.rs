@@ -133,93 +133,34 @@ impl Interpreter {
             }
         }
 
-        // ── M_exog = I - X_exog (X_exog'X_exog)⁻¹ X_exog' ──
-        // to partial out included exogenous
-        let xtx_exog_inv = if k_exog == 0 {
-            None
+        let x_exog_value = if k_exog == 0 {
+            Value::Nil
         } else {
-            Some(invert_matrix(&x_exog.t().dot(&x_exog)).ok_or_else(|| {
-                HayashiError::Runtime("weak_iv: singular exogenous matrix".into())
-            })?)
+            self.matrix_value_table("x", &x_exog)?
         };
-        // P_exog aplicado a qualquer matriz A: P_exog A = X_exog (X_exog'X_exog)⁻¹ X_exog' A
-        let proj_exog = |a: &Array2<f64>| -> Array2<f64> {
-            match &xtx_exog_inv {
-                Some(inv) => x_exog.dot(&inv.dot(&x_exog.t().dot(a))),
-                None => Array2::zeros(a.raw_dim()),
-            }
-        };
-        // M_exog Z_excl (partialling out exog from Z_excl)
-        let mz = &z_excl - &proj_exog(&z_excl); // n × L
-                                                // M_exog X_endog
-        let _mx = &x_endog_mat - &proj_exog(&x_endog_mat); // n × k_endog
-
-        // ── First stage: regress X_endog on W_full ──
-        let wtw = w_full.t().dot(&w_full);
-        let wtw_inv = invert_matrix(&wtw)
-            .ok_or_else(|| HayashiError::Runtime("weak_iv: singular first-stage matrix".into()))?;
-        let pi_hat = wtw_inv.dot(&w_full.t().dot(&x_endog_mat)); // (k_exog+L) × k_endog
-        let x_hat = w_full.dot(&pi_hat); // n × k_endog
-        let v_hat = &x_endog_mat - &x_hat; // 1st stage residuals
-
-        // ── Π̂_Z: rows of pi_hat corresponding to Z_excl ──
-        let pi_z = pi_hat.slice(ndarray::s![k_exog.., ..]).to_owned(); // L × k_endog
-
-        // ── Σ̂_v = v̂'v̂ / (n - k_exog - L) ──
-        let df_fs = n - k_exog - l;
-        let vtv = v_hat.t().dot(&v_hat); // k_endog × k_endog
-        let sigma_v = &vtv / df_fs as f64;
-
-        // ── Matriz de Cragg-Donald: A = Π̂_Z' (Z'M_exog Z) Π̂_Z ──
-        let zmz = mz.t().dot(&mz); // L × L  (= Z'M_exog Z)
-        let cd_mat = pi_z.t().dot(&zmz.dot(&pi_z)); // k_endog × k_endog
-
-        // ── 1st Stage F by endogenous variable (partial F on Z_excl) ──
+        let helper = self.call_greeners_helper(
+            "micro_diag",
+            vec![
+                x_exog_value,
+                self.matrix_value_table("z", &z_excl)?,
+                self.matrix_value_table("e", &x_endog_mat)?,
+                Value::Int(n as i64),
+                Self::string_value_list(&x_endog_names),
+            ],
+            HashMap::from([("op".to_string(), Value::Str("weak_iv".into()))]),
+        )?;
+        let first_stage_names = Self::helper_string_vec(&helper, "first_stage_names")?;
+        let first_stage_f = Self::helper_vec_f64(&helper, "first_stage_f")?;
+        let first_stage_p = Self::helper_vec_f64(&helper, "first_stage_p")?;
+        let cd_stat = Self::helper_f64(&helper, "cragg_donald_f")?;
+        let df_fs = Self::helper_i64(&helper, "df_first_stage")? as usize;
         let mut first_stage_lines = String::new();
-        let mut first_stage_f = Vec::new();
-        let mut first_stage_p = Vec::new();
-        let mut first_stage_names = Vec::new();
         for j in 0..k_endog {
-            // partial F = (Π̂_Zj' Z'M Z Π̂_Zj / L) / Σ̂_vj
-            let pi_zj = pi_z.column(j);
-            let numerator = pi_zj.dot(&zmz.dot(&pi_zj)) / l as f64;
-            let sigma_vj = sigma_v[[j, j]];
-            let f_j = if sigma_vj > 1e-15 {
-                numerator / sigma_vj
-            } else {
-                f64::NAN
-            };
-            let p_j = if f_j.is_finite() {
-                f_pvalue(f_j, l as f64, df_fs as f64)
-            } else {
-                f64::NAN
-            };
-            first_stage_f.push(f_j);
-            first_stage_p.push(p_j);
-            first_stage_names.push(x_endog_names[j].clone());
             first_stage_lines.push_str(&format!(
                 "   {:<20} F({},{}) = {:>10.3}   p = {:.4}\n",
-                x_endog_names[j], l, df_fs, f_j, p_j
+                first_stage_names[j], l, df_fs, first_stage_f[j], first_stage_p[j]
             ));
         }
-
-        // ── Cragg-Donald Wald F ──
-        let sigma_v_inv = invert_matrix(&sigma_v)
-            .ok_or_else(|| HayashiError::Runtime("weak_iv: singular residual covariance".into()))?;
-        let cd_core = sigma_v_inv.dot(&cd_mat); // k_endog × k_endog
-
-        let cd_stat = if k_endog == 1 {
-            cd_core[[0, 0]] / l as f64
-        } else {
-            // λ_min of cd_core / L
-            let helper = self.call_greeners_helper(
-                "ts_diag",
-                vec![self.matrix_value_table("x", &cd_core)?],
-                HashMap::from([("op".to_string(), Value::Str("eigvalsh".into()))]),
-            )?;
-            let eigenvalues = Self::helper_vec_f64(&helper, "values")?;
-            eigenvalues[0] / l as f64 // eigenvalues in ascending order
-        };
 
         // ── Stock & Yogo (2005) critical values (k_endog=1, TSLS bias) ──
         let sy_table: Vec<(usize, [f64; 4])> = vec![

@@ -687,6 +687,7 @@ pub(super) fn handle_micro_diag(
                 ("hatsq_p", PluginValue::Float(result.hatsq_p)),
             ]))
         }
+        "weak_iv" => handle_weak_iv(args),
         "influence" => {
             let residuals = Array1::from(plugin_value_f64_vec(
                 arg(args, 0, "residuals")?,
@@ -872,6 +873,123 @@ pub(super) fn handle_ols_inference(
             "ols_inference: unknown op '{other}'"
         ))),
     }
+}
+
+fn handle_weak_iv(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+    use greeners::linalg::{LinalgEigh as _, LinalgInverse as _, UPLO};
+
+    let n = arg(args, 3, "n")?
+        .as_i64()
+        .ok_or_else(|| PluginError::new("weak_iv: n must be integer"))?;
+    if n <= 0 {
+        return Err(PluginError::new("weak_iv: n must be positive"));
+    }
+    let n = n as usize;
+    let x_exog = match arg(args, 0, "x_exog")? {
+        PluginValue::Nil => Array2::<f64>::zeros((n, 0)),
+        PluginValue::Table(table) => table_all_f64_matrix(table, "weak_iv")?,
+        _ => {
+            return Err(PluginError::new(
+                "weak_iv: x_exog must be a matrix table or nil",
+            ))
+        }
+    };
+    let z_excl = matrix_arg(args, 1, "z_excl")?;
+    let x_endog = matrix_arg(args, 2, "x_endog")?;
+    let endog_names = plugin_value_string_vec(arg(args, 4, "endog_names")?, "endog_names")?;
+    let k_endog = x_endog.ncols();
+    let l = z_excl.ncols();
+    let k_exog = x_exog.ncols();
+    if x_endog.nrows() != n || z_excl.nrows() != n || x_exog.nrows() != n {
+        return Err(PluginError::new(
+            "weak_iv: matrices must have the same number of observations",
+        ));
+    }
+    if k_endog == 0 || l == 0 || endog_names.len() != k_endog {
+        return Err(PluginError::new(
+            "weak_iv: invalid endogenous/instrument dimensions",
+        ));
+    }
+    if n <= k_exog + l + 1 {
+        return Err(PluginError::new(format!(
+            "weak_iv: requires more observations than first-stage regressors (n={n}, regressors={})",
+            k_exog + l
+        )));
+    }
+    let xtx_exog_inv = if k_exog == 0 {
+        None
+    } else {
+        Some(x_exog.t().dot(&x_exog).inv().map_err(|error| {
+            PluginError::new(format!("weak_iv: singular exogenous matrix: {error}"))
+        })?)
+    };
+    let proj_exog = |a: &Array2<f64>| -> Array2<f64> {
+        match &xtx_exog_inv {
+            Some(inv) => x_exog.dot(&inv.dot(&x_exog.t().dot(a))),
+            None => Array2::zeros(a.raw_dim()),
+        }
+    };
+    let mz = &z_excl - &proj_exog(&z_excl);
+    let mut w_full = Array2::<f64>::zeros((n, k_exog + l));
+    w_full.slice_mut(ndarray::s![.., ..k_exog]).assign(&x_exog);
+    w_full.slice_mut(ndarray::s![.., k_exog..]).assign(&z_excl);
+    let wtw = w_full.t().dot(&w_full);
+    let wtw_inv = wtw.inv().map_err(|error| {
+        PluginError::new(format!("weak_iv: singular first-stage matrix: {error}"))
+    })?;
+    let pi_hat = wtw_inv.dot(&w_full.t().dot(&x_endog));
+    let x_hat = w_full.dot(&pi_hat);
+    let v_hat = &x_endog - &x_hat;
+    let pi_z = pi_hat.slice(ndarray::s![k_exog.., ..]).to_owned();
+    let df_fs = n - k_exog - l;
+    let vtv = v_hat.t().dot(&v_hat);
+    let sigma_v = &vtv / df_fs as f64;
+    let zmz = mz.t().dot(&mz);
+    let cd_mat = pi_z.t().dot(&zmz.dot(&pi_z));
+    let mut first_stage_f = Vec::with_capacity(k_endog);
+    let mut first_stage_p = Vec::with_capacity(k_endog);
+    for j in 0..k_endog {
+        let pi_zj = pi_z.column(j);
+        let numerator = pi_zj.dot(&zmz.dot(&pi_zj)) / l as f64;
+        let sigma_vj = sigma_v[[j, j]];
+        let f_j = if sigma_vj > 1e-15 {
+            numerator / sigma_vj
+        } else {
+            f64::NAN
+        };
+        let p_j = if f_j.is_finite() {
+            greeners::distributions::f_pvalue(f_j, l as f64, df_fs as f64)
+        } else {
+            f64::NAN
+        };
+        first_stage_f.push(f_j);
+        first_stage_p.push(p_j);
+    }
+    let sigma_v_inv = sigma_v.inv().map_err(|error| {
+        PluginError::new(format!("weak_iv: singular residual covariance: {error}"))
+    })?;
+    let cd_core = sigma_v_inv.dot(&cd_mat);
+    let cd_stat = if k_endog == 1 {
+        cd_core[[0, 0]] / l as f64
+    } else {
+        let (eigenvalues, _) = cd_core
+            .eigh(UPLO::Lower)
+            .map_err(|error| PluginError::new(format!("weak_iv: eigvalsh: {error}")))?;
+        eigenvalues[0] / l as f64
+    };
+    Ok(PluginValue::dict(vec![
+        ("n", PluginValue::Int(n as i64)),
+        ("k_endog", PluginValue::Int(k_endog as i64)),
+        ("n_instruments", PluginValue::Int(l as i64)),
+        ("df_first_stage", PluginValue::Int(df_fs as i64)),
+        ("cragg_donald_f", PluginValue::Float(cd_stat)),
+        (
+            "first_stage_names",
+            PluginValue::List(endog_names.into_iter().map(PluginValue::Text).collect()),
+        ),
+        ("first_stage_f", PluginValue::float_array(first_stage_f)),
+        ("first_stage_p", PluginValue::float_array(first_stage_p)),
+    ]))
 }
 
 pub(super) fn handle_margins_peer(

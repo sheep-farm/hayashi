@@ -534,6 +534,9 @@ kernels instead of requiring interpreted loops in Hayashi scripts:
 
 - `greeners::rolling_covariance(data, window_start, window_len, lambda=0.94, annualization=252.0)`
   returns `sample` and `ewma` covariance matrices (list of numeric columns).
+- `GreenersPlugin` peer operation `micro_diag` op `weak_iv` performs the
+  first-stage partial F tests and Cragg-Donald Wald F from neutral matrices;
+  the host keeps formula parsing, Stock-Yogo table and display formatting.
 - `GreenersPlugin` peer operation `ols_inference` (`t_test`, `f_test`,
   `wald_test`, `delta`) performs OLS homoskedastic covariance and Wald/t/F/
   delta-method inference using neutral arrays; the core `OlsView` only exposes

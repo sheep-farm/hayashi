@@ -79,6 +79,19 @@ pub const PEER_RECORD_SPECS: &[RecordSpec] = &[
         shape: RecordShape::Record(&["df", "display", "hl_stat", "n_groups", "p_value"]),
     },
     RecordSpec {
+        id: "micro_diag.weak_iv",
+        shape: RecordShape::Record(&[
+            "n",
+            "k_endog",
+            "n_instruments",
+            "df_first_stage",
+            "cragg_donald_f",
+            "first_stage_names",
+            "first_stage_f",
+            "first_stage_p",
+        ]),
+    },
+    RecordSpec {
         id: "micro_diag.influence",
         shape: RecordShape::Record(&[
             "dfbetas",

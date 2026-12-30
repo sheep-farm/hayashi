@@ -1257,6 +1257,11 @@ chisq2x2(4, 2, 3, 5)
 multipletests([0.01, 0.2], method="bh", alpha=0.05)
 kalman(df, y, model="llt")
 
+let wiv = weak_iv(y ~ x, ~ x2, df)
+assert(wiv["k_endog"] == 1, "weak_iv k_endog")
+assert(wiv["first_stage_f"][0] > 0.0, "weak_iv first-stage F")
+assert(abs(wiv["cragg_donald_f"] - wiv["first_stage_f"][0]) < 1e-8, "weak_iv Cragg-Donald")
+
 let ret = [[1.0, 2.0, 3.0, 4.0], [2.0, 4.0, 6.0, 8.0]]
 let cov = greeners::rolling_covariance(ret, 0, 4, 0.5, 252.0)
 assert(len(cov["sample"]) == 2, "rolling covariance dims")
