@@ -353,6 +353,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `walk_forward_markowitz`) and report outputs are covered by the contract
   module; plugin-private extras remain allowed outside declared host fields.
 
+- **Generic kernels promoted to Greeners/Frenchrs:** Greeners gained
+  `greeners::covariance::CovarianceEstimator` (sample/EWMA covariance and
+  correlation, windowed and rolling estimators over observations×assets
+  panels). Frenchrs gained `RollingCAPM` (windowed/rolling CAPM betas and
+  expected returns) and `PortfolioMechanics` (weight drift in log/simple
+  returns, turnover and transaction costs). The Hayashi plugins now delegate
+  `rolling_covariance`, `rolling_capm_expected_returns` and the walk-forward
+  plugin internals to these library APIs; project-specific walk-forward
+  orchestration stays in the plugin, not in Frenchrs. `hay-frenchrs` tracks
+  Frenchrs `main` pinned in `Cargo.lock` (commit `707b870`) and `hay-greeners`
+  tracks Greeners `dev` (commit `f3234ea`).
+
 ### Changed
 
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`

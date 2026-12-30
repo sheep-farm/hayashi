@@ -545,6 +545,23 @@ kernels instead of requiring interpreted loops in Hayashi scripts:
 All accept neutral numeric columns/tables and return neutral lists/tables
 without C ABI/JSON boundaries.
 
+## Library kernels
+
+Generic project primitives live in the domain libraries, not in the plugin
+or project JSON:
+
+- Greeners: `greeners::covariance::CovarianceEstimator` — sample/EWMA
+  covariance and correlation, windowed and rolling, over observations×assets
+  panels.
+- Frenchrs: `frenchrs::RollingCAPM` — windowed/rolling CAPM betas and expected
+  returns; `frenchrs::PortfolioMechanics` — weight drift (log/simple returns),
+  turnover and transaction costs.
+
+`hay-greeners` and `hay-frenchrs` only adapt neutral Hayashi tables/values to
+these Rust APIs. Higher-level orchestration such as a specific walk-forward
+Markowitz workflow remains a plugin/example composition rather than a Frenchrs
+library API.
+
 ## Formal contracts
 
 `hay_plugin_api::contracts` is the single source of truth for the boundary

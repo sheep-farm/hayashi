@@ -113,32 +113,14 @@ fn rolling_mu(
 ) -> Result<Vec<f64>, PluginError> {
     let mut expected = Vec::with_capacity(data.len());
     if mode == "capm" {
-        let market_excess: Vec<f64> = (0..window_len)
-            .map(|k| benchmark[start + k] - risk_free[start + k])
-            .collect();
-        let market_mean = market_excess.iter().sum::<f64>() / window_len as f64;
-        let market_ss: f64 = market_excess
-            .iter()
-            .map(|value| (value - market_mean).powi(2))
-            .sum();
-        if market_ss <= 1e-30 {
-            return Err(PluginError::new(
-                "walk_forward_markowitz: market excess return window has zero variance",
-            ));
-        }
-        for asset in data {
-            let mut asset_mean = 0.0;
-            for k in 0..window_len {
-                asset_mean += asset[start + k] - risk_free[start + k];
-            }
-            asset_mean /= window_len as f64;
-            let mut covariance = 0.0;
-            for k in 0..window_len {
-                let asset_ex = asset[start + k] - risk_free[start + k];
-                covariance += (asset_ex - asset_mean) * (market_excess[k] - market_mean);
-            }
-            expected.push(rf_form + (covariance / market_ss) * erp);
-        }
+        let n_obs = data[0].len();
+        let panel = Array2::from_shape_fn((n_obs, data.len()), |(t, asset)| data[asset][t]);
+        let market = Array1::from(benchmark.to_vec());
+        let rf = Array1::from(risk_free.to_vec());
+        let mu =
+            RollingCAPM::expected_returns(&panel, &market, &rf, start, window_len, rf_form, erp)
+                .map_err(|e| PluginError::new(format!("walk-forward CAPM failed: {e}")))?;
+        expected.extend(mu.iter().copied());
     } else if mode == "historical" {
         for asset in data {
             let sum: f64 = asset[start..start + window_len].iter().sum();
@@ -152,24 +134,24 @@ fn rolling_mu(
     Ok(expected)
 }
 
-fn step_weights(weights: &[f64], data: &[Vec<f64>], t: usize) -> (f64, Vec<f64>) {
+fn step_weights(
+    weights: &[f64],
+    data: &[Vec<f64>],
+    t: usize,
+) -> Result<(f64, Vec<f64>), PluginError> {
     let n = weights.len();
-    let mut growth = Vec::with_capacity(n);
-    let mut gross = 0.0;
-    for i in 0..n {
-        let g = data[i][t].exp();
-        growth.push(g);
-        gross += weights[i] * g;
-    }
-    let next = (0..n)
-        .map(|i| weights[i] * growth[i] / gross)
-        .collect::<Vec<_>>();
-    (gross.ln(), next)
+    let w = Array1::from(weights.to_vec());
+    let returns = Array1::from_iter((0..n).map(|i| data[i][t]));
+    let step = PortfolioMechanics::drift_log_returns(&w, &returns)
+        .map_err(|error| PluginError::new(format!("portfolio drift failed: {error}")))?;
+    Ok((step.log_return, step.weights.to_vec()))
 }
 
-fn turnover(new: &[f64], old: &[f64]) -> f64 {
-    let sum: f64 = new.iter().zip(old.iter()).map(|(a, b)| (a - b).abs()).sum();
-    0.5 * sum
+fn turnover(new: &[f64], old: &[f64]) -> Result<f64, PluginError> {
+    let new = Array1::from(new.to_vec());
+    let old = Array1::from(old.to_vec());
+    PortfolioMechanics::turnover(&old, &new)
+        .map_err(|error| PluginError::new(format!("portfolio turnover failed: {error}")))
 }
 
 fn count_pos(weights: &[f64]) -> i64 {
@@ -398,11 +380,13 @@ pub(super) fn handle_walk_forward_markowitz(
                 w_sample = new_sample.clone();
                 w_equal = new_equal.clone();
             } else {
-                turn[0] = turnover(&new_ewma, &w_ewma);
-                turn[1] = turnover(&new_sample, &w_sample);
-                turn[2] = turnover(&new_equal, &w_equal);
+                turn[0] = turnover(&new_ewma, &w_ewma)?;
+                turn[1] = turnover(&new_sample, &w_sample)?;
+                turn[2] = turnover(&new_equal, &w_equal)?;
                 for s in 0..3 {
-                    cost[s] = turn[s] * cost_bps / 10000.0;
+                    cost[s] = PortfolioMechanics::transaction_cost(turn[s], cost_bps).map_err(
+                        |error| PluginError::new(format!("portfolio cost failed: {error}")),
+                    )?;
                     total_turn[s] += turn[s];
                     total_cost[s] += cost[s];
                     n_turn[s] += 1;
@@ -449,13 +433,13 @@ pub(super) fn handle_walk_forward_markowitz(
             }
             rb_ptr += 1;
         }
-        let (log_ret, next_w) = step_weights(&w_ewma, &data, t);
+        let (log_ret, next_w) = step_weights(&w_ewma, &data, t)?;
         let r_ewma = log_ret - cost[0];
         w_ewma = next_w;
-        let (log_ret, next_w) = step_weights(&w_sample, &data, t);
+        let (log_ret, next_w) = step_weights(&w_sample, &data, t)?;
         let r_sample = log_ret - cost[1];
         w_sample = next_w;
-        let (log_ret, next_w) = step_weights(&w_equal, &data, t);
+        let (log_ret, next_w) = step_weights(&w_equal, &data, t)?;
         let r_equal = log_ret - cost[2];
         w_equal = next_w;
         let r_bm = benchmark[t];

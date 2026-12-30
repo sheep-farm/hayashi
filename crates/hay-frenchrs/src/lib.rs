@@ -6,7 +6,8 @@
 
 use arrow::array::{ArrayRef, Float64Array, StringArray};
 use frenchrs::{
-    CovarianceType, Markowitz, MarkowitzResult, PortfolioConstraints, PortfolioRisk, CAPM,
+    CovarianceType, Markowitz, MarkowitzResult, PortfolioConstraints, PortfolioMechanics,
+    PortfolioRisk, RollingCAPM, CAPM,
 };
 use hay_plugin_api::{Plugin, PluginError, PluginModel, PluginTable, PluginValue};
 use ndarray::{Array1, Array2};
@@ -871,34 +872,20 @@ fn handle_rolling_capm_expected_returns(args: &[PluginValue]) -> Result<PluginVa
     }
     let mut expected = Vec::with_capacity(data.len());
     if mode == "capm" {
-        let market_excess: Vec<f64> = (0..window_len)
-            .map(|k| benchmark[window_start + k] - risk_free[window_start + k])
-            .collect();
-        let market_mean = market_excess.iter().sum::<f64>() / window_len as f64;
-        let market_ss: f64 = market_excess
-            .iter()
-            .map(|value| (value - market_mean).powi(2))
-            .sum();
-        if market_ss <= 1e-30 {
-            return Err(PluginError::new(
-                "rolling CAPM: market excess return window has zero variance",
-            ));
-        }
-        // Single-regressor OLS slope, identical to CAPM::fit beta.
-        for asset in &data {
-            let mut asset_mean = 0.0;
-            for k in 0..window_len {
-                asset_mean += asset[window_start + k] - risk_free[window_start + k];
-            }
-            asset_mean /= window_len as f64;
-            let mut covariance = 0.0;
-            for k in 0..window_len {
-                let asset_ex = asset[window_start + k] - risk_free[window_start + k];
-                covariance += (asset_ex - asset_mean) * (market_excess[k] - market_mean);
-            }
-            let beta = covariance / market_ss;
-            expected.push(rf_form + beta * erp);
-        }
+        let panel = Array2::from_shape_fn((n_obs, data.len()), |(t, asset)| data[asset][t]);
+        let market_arr = Array1::from(benchmark.clone());
+        let rf_arr = Array1::from(risk_free.clone());
+        let mu = RollingCAPM::expected_returns(
+            &panel,
+            &market_arr,
+            &rf_arr,
+            window_start,
+            window_len,
+            rf_form,
+            erp,
+        )
+        .map_err(|e| PluginError::new(format!("rolling CAPM failed: {e}")))?;
+        expected.extend(mu.iter().copied());
     } else if mode == "historical" {
         for asset in &data {
             let sum: f64 = asset[window_start..window_start + window_len].iter().sum();

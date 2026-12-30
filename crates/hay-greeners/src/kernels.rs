@@ -67,56 +67,22 @@ pub(super) fn handle_rolling_covariance(args: &[PluginValue]) -> Result<PluginVa
         )));
     }
     let n_assets = data.len();
-    // Normalized EWMA weights, oldest observation first (matches project scripts).
-    let mut raw = vec![0.0; window_len];
-    let mut current = 1.0;
-    let mut sum = 0.0;
-    for weight in raw.iter_mut() {
-        *weight = current;
-        sum += current;
-        current *= lambda;
-    }
-    let mut ewma_w = vec![0.0; window_len];
-    for k in 0..window_len {
-        ewma_w[k] = raw[window_len - 1 - k] / sum;
-    }
-    let mut sample_means = vec![0.0; n_assets];
-    let mut ewma_means = vec![0.0; n_assets];
-    for i in 0..n_assets {
-        let mut s = 0.0;
-        let mut e = 0.0;
-        for k in 0..window_len {
-            let v = data[i][window_start + k];
-            s += v;
-            e += ewma_w[k] * v;
-        }
-        sample_means[i] = s / window_len as f64;
-        ewma_means[i] = e;
-    }
-    let mut sample = Array2::<f64>::zeros((n_assets, n_assets));
-    let mut ewma = Array2::<f64>::zeros((n_assets, n_assets));
-    for i in 0..n_assets {
-        for j in i..n_assets {
-            let mut ss = 0.0;
-            let mut es = 0.0;
-            for k in 0..window_len {
-                let vi = data[i][window_start + k];
-                let vj = data[j][window_start + k];
-                ss += (vi - sample_means[i]) * (vj - sample_means[j]);
-                es += ewma_w[k] * (vi - ewma_means[i]) * (vj - ewma_means[j]);
-            }
-            let sample_cov = if window_len > 1 {
-                ss / (window_len - 1) as f64 * annualization
-            } else {
-                f64::NAN
-            };
-            let ewma_cov = es * annualization;
-            sample[[i, j]] = sample_cov;
-            sample[[j, i]] = sample_cov;
-            ewma[[i, j]] = ewma_cov;
-            ewma[[j, i]] = ewma_cov;
-        }
-    }
+    let panel = Array2::from_shape_fn((n_obs, n_assets), |(t, asset)| data[asset][t]);
+    let sample = greeners::covariance::CovarianceEstimator::sample_window(
+        &panel,
+        window_start,
+        window_len,
+        annualization,
+    )
+    .map_err(|error| PluginError::new(format!("rolling_covariance sample: {error}")))?;
+    let ewma = greeners::covariance::CovarianceEstimator::ewma_window(
+        &panel,
+        window_start,
+        window_len,
+        lambda,
+        annualization,
+    )
+    .map_err(|error| PluginError::new(format!("rolling_covariance ewma: {error}")))?;
     Ok(PluginValue::dict(vec![
         ("sample", nested_columns(&sample)),
         ("ewma", nested_columns(&ewma)),

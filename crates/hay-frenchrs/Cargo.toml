@@ -7,6 +7,6 @@ description = "In-process Hayashi plugin for Frenchrs finance models"
 
 [dependencies]
 hay-plugin-api = { path = "../hay-plugin-api" }
-frenchrs = "0.2.0"
+frenchrs = { git = "https://github.com/sheep-farm/Frenchrs.git", branch = "main" }
 arrow = { version = "60", default-features = false, features = ["ffi"] }
 ndarray = "0.17"
