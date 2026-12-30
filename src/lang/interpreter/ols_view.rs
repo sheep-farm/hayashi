@@ -49,7 +49,7 @@ impl OlsView {
     pub fn require(value: &Value, context: &str) -> Result<Self> {
         Self::from_value(value).ok_or_else(|| {
             HayashiError::Type(format!(
-                "{context} only supports OLS models with design matrix"
+                "{context}() only supports OLS models with design matrix"
             ))
         })
     }

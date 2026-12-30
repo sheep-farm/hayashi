@@ -366,7 +366,7 @@ impl Interpreter {
             ));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "leverage")?;
 
         let threshold = match opt_map.get("threshold") {
             Some(Value::Float(v)) => *v,
@@ -462,7 +462,7 @@ impl Interpreter {
             ));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "cooks")?;
 
         let mse = ols.sigma * ols.sigma;
 
@@ -554,7 +554,7 @@ impl Interpreter {
             return Err(HayashiError::Runtime("vif() requires an OLS model".into()));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "vif")?;
 
         let vifs =
             greeners::Diagnostics::vif(&ols.x).map_err(|e| self.rt_err(format!("vif: {e}")))?;
@@ -621,7 +621,7 @@ impl Interpreter {
             ));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "condnum")?;
 
         let kappa = greeners::Diagnostics::condition_number(&ols.x)
             .map_err(|e| self.rt_err(format!("condnum: {e}")))?;
@@ -675,7 +675,7 @@ impl Interpreter {
             ));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "durbinwatson")?;
 
         let dw = greeners::Diagnostics::durbin_watson(&ols.residuals);
 
@@ -718,7 +718,7 @@ impl Interpreter {
             ));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "white")?;
 
         let (lm, p, df) = greeners::SpecificationTests::white_test(&ols.residuals, &ols.x)
             .map_err(|e| self.rt_err(format!("white: {e}")))?;
@@ -772,7 +772,7 @@ impl Interpreter {
             ));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "reset")?;
 
         let power = match opt_map.get("power") {
             Some(Value::Int(v)) => (*v as usize).max(2),
@@ -919,7 +919,7 @@ impl Interpreter {
         }
 
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "bgodfrey")?;
 
         let lags = match opt_map.get("lags") {
             Some(Value::Int(v)) => *v as usize,
@@ -1199,7 +1199,7 @@ impl Interpreter {
             return Err(self.rt_err("cusumtest(model) requires an OLS model"));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "cusumtest")?;
         // Reconstruct y from residuals + fitted (x · params)
         let y = ols.y_obs();
 
@@ -4032,7 +4032,7 @@ impl Interpreter {
             return Err(HayashiError::Runtime("harveycollier(model)".into()));
         }
         let model_val = self.eval_expr(&args[0])?;
-        let ols = OlsView::require(&model_val, "this estimator")?;
+        let ols = OlsView::require(&model_val, "harveycollier")?;
         // reconstruct y = ŷ + residuals (OlsModel does not store y directly)
         let y_obs = ols.y_obs();
 
