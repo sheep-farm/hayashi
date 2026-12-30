@@ -376,6 +376,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Binary diagnostic probabilities moved to Greeners plugin:** the `predict`
+  peer operation gained `binary` (logit/probit link evaluation from neutral
+  design matrix and parameters), so classification, ROC/AUC and
+  Hosmer-Lemeshow diagnostics no longer evaluate link functions in the core.
 - **Model-specific predictions moved to Greeners plugin:** ordered,
   beta-regression, zero-inflated and Cox prediction formulas now run through
   the new `predict` peer operation (`ordered`, `beta`, `zero_inflated`, `cox`)

@@ -1206,6 +1206,7 @@ pub(super) fn handle_predict(
         .as_str()
         .ok_or_else(|| PluginError::new("predict: kind must be a string"))?;
     let values = match op.as_str() {
+        "binary" => predict_binary(kind, args)?,
         "ordered" => predict_ordered(kind, args)?,
         "beta" => predict_beta(kind, args)?,
         "zero_inflated" => predict_zero_inflated(kind, args)?,
@@ -1216,6 +1217,31 @@ pub(super) fn handle_predict(
         "values",
         PluginValue::float_array(values),
     )]))
+}
+
+fn predict_binary(kind: &str, args: &[PluginValue]) -> Result<Vec<f64>, PluginError> {
+    use statrs::distribution::{ContinuousCDF, Normal};
+
+    let params = Array1::from(plugin_value_f64_vec(arg(args, 1, "params")?, "params")?);
+    let x = matrix_arg(args, 2, "x")?;
+    if x.ncols() != params.len() {
+        return Err(PluginError::new(
+            "predict Binary: design matrix dimension mismatch",
+        ));
+    }
+    let eta = x.dot(&params);
+    match kind {
+        "logit" => Ok(eta.mapv(greeners::distributions::logistic).to_vec()),
+        "probit" => {
+            let normal = Normal::new(0.0, 1.0).map_err(|e| {
+                PluginError::new(format!("predict Binary: normal distribution: {e}"))
+            })?;
+            Ok(eta.mapv(|value| normal.cdf(value)).to_vec())
+        }
+        other => Err(PluginError::new(format!(
+            "predict Binary: unknown model kind '{other}'"
+        ))),
+    }
 }
 
 fn predict_ordered(kind: &str, args: &[PluginValue]) -> Result<Vec<f64>, PluginError> {

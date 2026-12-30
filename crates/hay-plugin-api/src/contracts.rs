@@ -269,6 +269,10 @@ pub const PEER_RECORD_SPECS: &[RecordSpec] = &[
         ]),
     },
     RecordSpec {
+        id: "predict.binary",
+        shape: RecordShape::Record(&["values"]),
+    },
+    RecordSpec {
         id: "predict.beta",
         shape: RecordShape::Record(&["values"]),
     },

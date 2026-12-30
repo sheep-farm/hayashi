@@ -439,6 +439,27 @@ impl Interpreter {
     }
 
     #[cfg(all(feature = "diagnostics", feature = "glm"))]
+    fn binary_mle_probabilities(
+        &mut self,
+        model: &crate::lang::interpreter::binary_view::BinaryView,
+    ) -> Result<Vec<f64>> {
+        if let Some(values) = &model.view.fitted_values {
+            return Ok(values.to_vec());
+        }
+        let x_table = self.matrix_value_table("x", &model.x)?;
+        let helper = self.call_greeners_helper(
+            "predict",
+            vec![
+                Value::Str(model.kind.clone()),
+                Self::f64_value_list(&model.params.to_vec()),
+                x_table,
+            ],
+            HashMap::from([("op".to_string(), Value::Str("binary".into()))]),
+        )?;
+        Self::helper_vec_f64(&helper, "values")
+    }
+
+    #[cfg(all(feature = "diagnostics", feature = "glm"))]
     pub(super) fn estat_classification(
         &mut self,
         _func: &str,
@@ -457,9 +478,9 @@ impl Interpreter {
             Some(Value::Int(v)) => *v as f64,
             _ => 0.5,
         };
-        let probs = model.probabilities();
+        let probs = self.binary_mle_probabilities(&model)?;
         let y_slice: Vec<f64> = model.y.to_vec();
-        let probs_slice: Vec<f64> = probs.to_vec();
+        let probs_slice: Vec<f64> = probs;
         let helper = self.call_greeners_helper(
             "micro_diag",
             vec![
@@ -510,9 +531,9 @@ impl Interpreter {
         let v = self.eval_expr(&args[0])?;
         let model = crate::lang::interpreter::binary_view::BinaryView::from_value(&v)
             .ok_or_else(|| self.rt_err("expected a logit/probit model".to_string()))?;
-        let probs = model.probabilities();
+        let probs = self.binary_mle_probabilities(&model)?;
         let y_slice: Vec<f64> = model.y.to_vec();
-        let probs_slice: Vec<f64> = probs.to_vec();
+        let probs_slice: Vec<f64> = probs;
         let helper = self.call_greeners_helper(
             "micro_diag",
             vec![
@@ -576,9 +597,9 @@ impl Interpreter {
             Some(Value::Float(v)) => *v as usize,
             _ => 10,
         };
-        let probs = model.probabilities();
+        let probs = self.binary_mle_probabilities(&model)?;
         let y_slice: Vec<f64> = model.y.to_vec();
-        let probs_slice: Vec<f64> = probs.to_vec();
+        let probs_slice: Vec<f64> = probs;
         let helper = self.call_greeners_helper(
             "micro_diag",
             vec![

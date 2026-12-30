@@ -1,7 +1,6 @@
 use crate::lang::interpreter::model_view::ModelView;
 use crate::lang::interpreter::value::Value;
 use ndarray::{Array1, Array2};
-use statrs::distribution::{ContinuousCDF, Normal};
 
 /// Generic logit/probit surface extracted from any model exposing `ModelView`
 /// (`BinaryResult`), whether from the legacy wrapper or the Greeners plugin.
@@ -54,19 +53,6 @@ impl BinaryView {
             y: Array1::from_vec(y_values),
             x,
         })
-    }
-
-    pub fn probabilities(&self) -> Array1<f64> {
-        if let Some(values) = &self.view.fitted_values {
-            return values.clone();
-        }
-        let linear = self.x.dot(&self.params);
-        if self.kind == "logit" {
-            linear.mapv(|value| 1.0 / (1.0 + (-value).exp()))
-        } else {
-            let normal = Normal::new(0.0, 1.0).expect("standard normal");
-            linear.mapv(|value| normal.cdf(value))
-        }
     }
 
     pub fn coef_names(&self) -> &[String] {

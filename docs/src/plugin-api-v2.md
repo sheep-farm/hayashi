@@ -534,7 +534,7 @@ kernels instead of requiring interpreted loops in Hayashi scripts:
 
 - `greeners::rolling_covariance(data, window_start, window_len, lambda=0.94, annualization=252.0)`
   returns `sample` and `ewma` covariance matrices (list of numeric columns).
-- `GreenersPlugin` peer operation `predict` (`ordered`, `beta`,
+- `GreenersPlugin` peer operation `predict` (`binary`, `ordered`, `beta`,
   `zero_inflated`, `cox`) evaluates model-specific prediction formulas from
   neutral design matrices and model extras and returns a numeric `values`
   array; the host only builds the design matrices and inserts columns.
