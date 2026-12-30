@@ -2,8 +2,8 @@ use super::super::helpers::*;
 use super::super::*;
 
 impl Interpreter {
-    #[cfg(feature = "greeners-diagnostics")]
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn fmb(
         &mut self,
         _func: &str,

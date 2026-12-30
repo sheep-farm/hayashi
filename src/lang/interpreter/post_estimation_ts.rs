@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::lang::interpreter::ols_view::OlsView;
 
-#[cfg(feature = "greeners-timeseries")]
+#[cfg(feature = "timeseries")]
 mod timeseries_models;
 
 /// margins, VECM/VAR/IRF/FEVD, ARIMA/SARIMA/AutoReg/ARDL/Kalman/forecast,
@@ -75,7 +75,7 @@ impl Interpreter {
 
                 match model {
                     // ── Logit / Probit ────────────────────────────────────────
-                    #[cfg(feature = "greeners-glm")]
+                    #[cfg(feature = "glm")]
                     Value::Model(m) => {
                         let view = m.to_model_view();
                         if matches!(view.type_name.as_str(), "PoissonResult" | "NegBinResult") {
@@ -446,7 +446,7 @@ impl Interpreter {
                 };
 
                 match model {
-                    #[cfg(feature = "greeners-glm")]
+                    #[cfg(feature = "glm")]
                     Value::Model(m) => {
                         let bm =
                             crate::lang::interpreter::binary_view::BinaryView::from_model_view(
@@ -599,28 +599,28 @@ impl Interpreter {
             }
 
             // ── vecm ─────────────────────────────────────────────────────────
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "vecm" => self.eval_vecm(args, opt_map),
 
             // ── var ──────────────────────────────────────────────────────────
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "var" => self.eval_var(args, opt_map),
 
             // ── irf ──────────────────────────────────────────────────────────
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "irf" => self.eval_irf(args, opt_map),
 
             // ── fevd ─────────────────────────────────────────────────────────
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "fevd" => self.eval_fevd(args, opt_map),
 
             // ── arima / sarima ───────────────────────────────────────────────
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "arima" | "sarima" => self.eval_arima(func, args, opt_map),
 
             // ── autoreg ──────────────────────────────────────────────────────
             // autoreg(df, y, lags=p, trend="c")
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "autoreg" | "ar" => {
                 if args.len() < 2 {
                     return Err(HayashiError::Runtime(
@@ -668,7 +668,7 @@ impl Interpreter {
 
             // ── ardl ─────────────────────────────────────────────────────────
             // ardl(y ~ x1 + x2, df, lags=p, xlags=q)
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "ardl" => {
                 if args.len() < 2 {
                     return Err(HayashiError::Runtime(
@@ -741,7 +741,7 @@ impl Interpreter {
             //                               nu_t = nu_{t-1} + zeta_t
             //
             // Adiciona colunas {var}_filtered e {var}_smoothed ao DataFrame.
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "kalman" | "kfilter" | "ssm" => {
                 if args.len() < 2 {
                     return Err(HayashiError::Runtime(
@@ -931,7 +931,7 @@ impl Interpreter {
             // ── forecast ─────────────────────────────────────────────────────
             // forecast(model, steps=8)
             // forecast(model, steps=8, alpha=0.05)
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "forecast" | "fcast" | "predict_h" => {
                 if args.is_empty() {
                     return Err(HayashiError::Runtime(

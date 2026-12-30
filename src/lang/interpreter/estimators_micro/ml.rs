@@ -1,7 +1,7 @@
 use super::super::*;
 
 impl Interpreter {
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn rf(
         &mut self,
         _func: &str,
@@ -40,7 +40,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn gbm(
         &mut self,
         _func: &str,
@@ -85,7 +85,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn mlp(
         &mut self,
         _func: &str,
@@ -127,7 +127,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn qrf(
         &mut self,
         _func: &str,
@@ -169,7 +169,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn xgboost(
         &mut self,
         _func: &str,
@@ -226,7 +226,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-ml", feature = "greeners-timeseries"))]
+    #[cfg(all(feature = "ml", feature = "timeseries"))]
     #[cfg(feature = "experimental")]
     pub(super) fn lstm(
         &mut self,
@@ -276,7 +276,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-causal", feature = "greeners-ml"))]
+    #[cfg(all(feature = "causal", feature = "ml"))]
     pub(super) fn causalforest(
         &mut self,
         func: &str,
@@ -329,7 +329,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-causal", feature = "greeners-ml"))]
+    #[cfg(all(feature = "causal", feature = "ml"))]
     pub(super) fn grf(
         &mut self,
         func: &str,
@@ -380,7 +380,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-causal", feature = "greeners-ml"))]
+    #[cfg(all(feature = "causal", feature = "ml"))]
     pub(super) fn conformal(
         &mut self,
         _func: &str,
@@ -418,7 +418,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     #[cfg(feature = "experimental")]
     pub(super) fn transformer(
         &mut self,
@@ -468,7 +468,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-causal", feature = "greeners-ml"))]
+    #[cfg(all(feature = "causal", feature = "ml"))]
     pub(super) fn dr_learner(
         &mut self,
         func: &str,
@@ -516,7 +516,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn bart(
         &mut self,
         _func: &str,
@@ -554,7 +554,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn gp(
         &mut self,
         _func: &str,
@@ -587,7 +587,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-causal", feature = "greeners-ml"))]
+    #[cfg(all(feature = "causal", feature = "ml"))]
     pub(super) fn tmle(
         &mut self,
         func: &str,
@@ -631,7 +631,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn orf(
         &mut self,
         func: &str,
@@ -695,7 +695,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-ml", feature = "greeners-timeseries"))]
+    #[cfg(all(feature = "ml", feature = "timeseries"))]
     #[cfg(feature = "experimental")]
     pub(super) fn spectral(
         &mut self,
@@ -735,7 +735,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn isotonic(
         &mut self,
         func: &str,
@@ -765,7 +765,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-imputation", feature = "greeners-ml"))]
+    #[cfg(all(feature = "imputation", feature = "ml"))]
     pub(super) fn mice_chained(
         &mut self,
         func: &str,
@@ -822,7 +822,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn kmeans(
         &mut self,
         func: &str,
@@ -881,7 +881,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn dbscan(
         &mut self,
         func: &str,
@@ -945,7 +945,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn gmm_clust(
         &mut self,
         func: &str,
@@ -1004,7 +1004,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn reg_path(
         &mut self,
         _func: &str,
@@ -1046,7 +1046,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn qrf_inf(
         &mut self,
         _func: &str,
@@ -1094,7 +1094,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn hclust(
         &mut self,
         func: &str,
@@ -1133,7 +1133,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn tsne(
         &mut self,
         func: &str,
@@ -1184,7 +1184,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn umap(
         &mut self,
         func: &str,
@@ -1232,7 +1232,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn biplot(
         &mut self,
         func: &str,
@@ -1277,7 +1277,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn lowess(
         &mut self,
         _func: &str,
@@ -1334,7 +1334,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn kde(
         &mut self,
         _func: &str,
@@ -1383,7 +1383,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn pca(
         &mut self,
         _func: &str,
@@ -1420,7 +1420,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-ml")]
+    #[cfg(feature = "ml")]
     pub(super) fn factor(
         &mut self,
         _func: &str,

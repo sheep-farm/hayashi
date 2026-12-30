@@ -2,7 +2,7 @@ use super::super::*;
 use crate::lang::ast::{Expr as AstExpr, RhsTerm};
 
 impl Interpreter {
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn midas(
         &mut self,
         _func: &str,
@@ -51,7 +51,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn tvp(
         &mut self,
         _func: &str,
@@ -84,7 +84,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn setar(
         &mut self,
         _func: &str,
@@ -110,7 +110,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn msvar(
         &mut self,
         _func: &str,
@@ -142,7 +142,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-bayesian", feature = "greeners-timeseries"))]
+    #[cfg(all(feature = "bayesian", feature = "timeseries"))]
     pub(super) fn favar(
         &mut self,
         _func: &str,
@@ -182,7 +182,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     #[cfg(feature = "experimental")]
     pub(super) fn johansen_break(
         &mut self,
@@ -217,7 +217,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     #[cfg(feature = "experimental")]
     pub(super) fn tvp_var(
         &mut self,
@@ -247,7 +247,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn qvar(
         &mut self,
         _func: &str,
@@ -282,7 +282,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn modwt(
         &mut self,
         _func: &str,
@@ -327,7 +327,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn copula(
         &mut self,
         _func: &str,
@@ -356,7 +356,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn nardl(
         &mut self,
         func: &str,
@@ -390,7 +390,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn dcc_garch(
         &mut self,
         _func: &str,
@@ -415,7 +415,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn tvar(
         &mut self,
         _func: &str,
@@ -455,7 +455,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-bayesian", feature = "greeners-timeseries"))]
+    #[cfg(all(feature = "bayesian", feature = "timeseries"))]
     #[cfg(feature = "experimental")]
     pub(super) fn bvar(
         &mut self,
@@ -494,7 +494,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     #[cfg(feature = "experimental")]
     pub(super) fn tvcopula(
         &mut self,
@@ -524,7 +524,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn sv(
         &mut self,
         _func: &str,
@@ -565,7 +565,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn hawkes(
         &mut self,
         _func: &str,

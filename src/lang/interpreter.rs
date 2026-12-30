@@ -6,10 +6,10 @@ use crate::lang::lexer::Lexer;
 use crate::lang::parser::{parse_formula_text, Parser};
 
 use crate::lang::interpreter::helpers::{chi2_pvalue, logistic, norm_pdf, t_quantile};
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-panel")]
-#[cfg(feature = "greeners-ols")]
+#[cfg(feature = "glm")]
+#[cfg(feature = "glm")]
+#[cfg(feature = "panel")]
+#[cfg(feature = "ols")]
 use hay_data::DataFrame;
 use hay_data::Formula as GFormula;
 use ndarray::{Array1, Array2, Array3, Axis};
@@ -79,9 +79,9 @@ use self::helpers::*;
 pub use builtins::BUILTIN_NAMES;
 pub use env::Env;
 pub use model::Model;
-#[cfg(feature = "greeners-glm")]
-#[cfg(feature = "greeners-timeseries")]
-#[cfg(feature = "greeners-ols")]
+#[cfg(feature = "glm")]
+#[cfg(feature = "timeseries")]
+#[cfg(feature = "ols")]
 pub use models::PenalizedModel;
 pub use value::{DiagResult, ErrorValue, ParallelItem, SendValue, Series, UserFn, Value};
 
@@ -1448,16 +1448,7 @@ impl Interpreter {
     }
 
     pub(super) fn call_transform_plugin(&mut self, op: &str, args: Vec<Value>) -> Result<Value> {
-        let mut full_args = Vec::with_capacity(args.len() + 1);
-        full_args.push(Value::Str(op.to_string()));
-        full_args.extend(args);
-        self.call_builtin_peer("ols", "transform", full_args, HashMap::new())?
-            .ok_or_else(|| {
-                HayashiError::Runtime(
-                    "transform: no plugin registered for builtin 'ols' (register GreenersPlugin as 'greeners')"
-                        .into(),
-                )
-            })
+        apply_transform(op, &args)
     }
 
     pub(super) fn transform_f64_vec(value: &Value) -> Result<Vec<f64>> {

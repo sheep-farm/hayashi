@@ -347,14 +347,24 @@ Panel bootstrap/specification/diagnostic helpers (`bootse`, `bootstrap` pairs,
 results while the host keeps display formatting.
 
 `GreenersPlugin` also exposes peer operations for host helpers that are not
-builtins: `transform` (column transforms and scalar math/regex),
-`stats_helper` (t-tests, ANOVA/MANOVA, collinearity, KDE), `ts_diag`
+builtins: `stats_helper` (t-tests, ANOVA/MANOVA, collinearity, KDE), `ts_diag`
 (time-series diagnostics, normality/moment tests, proportions,
 multipletests), `micro_diag` (IV/binary/influence diagnostics), `margins_peer`
 (AME for logit/probit/count models) and `state_space` (Kalman LLT). The host
 keeps all display formatting and model/DataFrame assembly, passing neutral
-arrays/matrices and unpacking dict results. Core no longer contains direct
-Greeners calls and does not depend on the Greeners crate directly.
+arrays/matrices and unpacking dict results. Column transforms, scalar math and
+regex helpers live in the neutral core (`helpers/transforms.rs`) and therefore
+work even when no plugin is registered. The plugin handlers are split
+internally by domain (`micro_models`, `panel_models`, `timeseries_models`,
+`cross_section`, `ml_models`, `peer_helpers`); `lib.rs` contains only the
+`Plugin` implementation, dispatch and shared helpers.
+
+Core no longer contains direct Greeners calls, a direct Greeners dependency,
+a global `[patch.crates-io]` override or Greeners-branded feature flags: its
+features are neutral capabilities (`ols`, `glm`, `panel`, `timeseries`,
+`bayesian`, `causal`, `ml`, `spatial`, `survival`, `imputation`,
+`diagnostics`), and `hay-greeners` depends on its pinned Greeners revision
+directly.
 
 `greeners::sur`, `greeners::threesl` and `greeners::dfm` expose system and
 dynamic-factor models; equation tables are packaged by the host into neutral

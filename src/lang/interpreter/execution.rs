@@ -82,7 +82,7 @@ impl Interpreter {
 
             Stmt::Load { path, alias, opts } => self.exec_load(path, alias, opts)?,
 
-            #[cfg(feature = "greeners-ols")]
+            #[cfg(feature = "ols")]
             Stmt::Predict {
                 df,
                 varname,
@@ -627,7 +627,7 @@ impl Interpreter {
 
     // ── predict ──────────────────────────────────────────────────────────────
 
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
     fn predict_model_values(
         &self,
         model_val: &Value,
@@ -1360,12 +1360,12 @@ impl Interpreter {
             ))),
         }
     }
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     fn unsupported_predict(model: &str, detail: &str) -> Result<Vec<f64>> {
         Err(HayashiError::Runtime(format!("predict {model}: {detail}")))
     }
 
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
     fn exec_predict(&mut self, df: &str, varname: &str, model: &Expr, kind: &Expr) -> Result<()> {
         let mut df_val = match self.env.get(df) {
             Some(Value::DataFrame(d)) => d.clone(),

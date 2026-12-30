@@ -234,14 +234,14 @@ impl Interpreter {
             "eststo" | "est_store" => self.eststo(func, args, opts, opt_map),
             "estclear" => self.estclear(func, args, opts, opt_map),
             #[cfg(all(
-                feature = "greeners-bayesian",
-                feature = "greeners-causal",
-                feature = "greeners-glm",
-                feature = "greeners-imputation",
-                feature = "greeners-ols",
-                feature = "greeners-panel",
-                feature = "greeners-survival",
-                feature = "greeners-timeseries"
+                feature = "bayesian",
+                feature = "causal",
+                feature = "glm",
+                feature = "imputation",
+                feature = "ols",
+                feature = "panel",
+                feature = "survival",
+                feature = "timeseries"
             ))]
             "esttab" => self.esttab(func, args, opts, opt_map),
             _ => return Ok(None),
@@ -1855,14 +1855,14 @@ impl Interpreter {
     }
 
     #[cfg(all(
-        feature = "greeners-bayesian",
-        feature = "greeners-causal",
-        feature = "greeners-glm",
-        feature = "greeners-imputation",
-        feature = "greeners-ols",
-        feature = "greeners-panel",
-        feature = "greeners-survival",
-        feature = "greeners-timeseries"
+        feature = "bayesian",
+        feature = "causal",
+        feature = "glm",
+        feature = "imputation",
+        feature = "ols",
+        feature = "panel",
+        feature = "survival",
+        feature = "timeseries"
     ))]
     pub(super) fn esttab(
         &mut self,

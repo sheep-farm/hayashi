@@ -67,7 +67,7 @@ impl Interpreter {
             "decode" | "tostring" => self.decode(func, args, opts, opt_map),
             "rename" => self.rename(func, args, opts, opt_map),
             "drop" => self.drop(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-ols")]
+            #[cfg(feature = "ols")]
             "drop_collinear" => self.drop_collinear(func, args, opts, opt_map),
             "mutate" | "generate" => self.mutate(func, args, opts, opt_map),
             "keep" | "select" => self.keep(func, args, opts, opt_map),
@@ -2535,7 +2535,7 @@ impl Interpreter {
         Ok(Value::DataFrame(Arc::new(new_df)))
     }
 
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
     pub(super) fn drop_collinear(
         &mut self,
         _func: &str,

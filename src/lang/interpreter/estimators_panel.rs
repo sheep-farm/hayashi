@@ -28,94 +28,86 @@ impl Interpreter {
             "bootse" => {
                 return self.eval_call("bootstrap", args, opts).map(Some);
             }
-            #[cfg(feature = "greeners-timeseries")]
+            #[cfg(feature = "timeseries")]
             "markov" | "msar" | "markovswitching" => self.markov(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-glm")]
+            #[cfg(feature = "glm")]
             "clogit" | "xtlogit_fe" => self.clogit(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-glm")]
+            #[cfg(feature = "glm")]
             "cpoisson" | "xtpoisson_fe" | "ppml" => self.cpoisson(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-glm")]
+            #[cfg(feature = "glm")]
             "cmnlogit" | "cmlogit" | "conditional_mlogit" => {
                 self.cmnlogit(func, args, opts, opt_map)
             }
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "gqtest" => self.gqtest(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "bphet" | "hettest" => self.bphet(func, args, opts, opt_map),
-            #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+            #[cfg(all(feature = "diagnostics", feature = "ols"))]
             "bptest" | "xttest0" | "xtbp" => self.bptest(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "wooldridge" | "xtserial" | "wooldridge_serial" | "xtwooldridge" => {
                 self.wooldridge(func, args, opts, opt_map)
             }
-            #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+            #[cfg(all(feature = "diagnostics", feature = "ols"))]
             "pesaran" | "xtcd" => self.eval_pesaran(args, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "mundlak" => self.eval_mundlak(args, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "abtest" | "abar" | "abond" | "xtabond_test" | "arellano_bond" => {
                 self.abtest(func, args, opts, opt_map)
             }
-            #[cfg(feature = "greeners-ols")]
+            #[cfg(feature = "ols")]
             "sur" | "sureg" => self.sur(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-ols")]
+            #[cfg(feature = "ols")]
             "rolling" | "rols" => self.eval_rolling(args, opts, opt_map),
-            #[cfg(feature = "greeners-ols")]
+            #[cfg(feature = "ols")]
             "recursive" | "recols" => self.eval_recursive(args, opts, opt_map),
-            #[cfg(all(
-                feature = "greeners-bayesian",
-                feature = "greeners-glm",
-                feature = "greeners-ols"
-            ))]
+            #[cfg(all(feature = "bayesian", feature = "glm", feature = "ols"))]
             "ic" | "fitstat" | "estat" => self.ic(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "akaike_weights" | "aic_weights" => self.akaike_weights(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "lrtest" | "lr_test" => self.lrtest(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "fe" => self.fe(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "be" => self.be(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "re" => self.re(func, args, opts, opt_map),
-            #[cfg(all(
-                feature = "greeners-diagnostics",
-                feature = "greeners-ols",
-                feature = "greeners-panel"
-            ))]
-            #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+            #[cfg(all(feature = "diagnostics", feature = "ols", feature = "panel"))]
+            #[cfg(all(feature = "diagnostics", feature = "ols"))]
             "ftest_fe" => self.ftest_fe(func, args, opts, opt_map),
-            #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+            #[cfg(all(feature = "diagnostics", feature = "ols"))]
             "pesaran_cd" | "cd_test" => self.pesaran_cd(func, args, opts, opt_map),
-            #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+            #[cfg(all(feature = "diagnostics", feature = "ols"))]
             "bplm" => self.bplm(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "chamberlain" => self.chamberlain(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "mundlak_OLD_REMOVED" => self.mundlak_OLD_REMOVED(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "ab" => self.ab(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-ols")]
+            #[cfg(feature = "ols")]
             "gmm" => self.gmm(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "sysgmm" => self.sysgmm(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "feiv" => self.feiv(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "pcse" => self.pcse(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "xtgls" => self.xtgls(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "ab_test" => self.ab_test(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "wooldridge_OLD_REMOVED" => self.wooldridge_OLD_REMOVED(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "hausman" => self.hausman(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "hausman_robust" | "hausman_r" => self.hausman_robust(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-panel")]
+            #[cfg(feature = "panel")]
             "ftest_robust" | "f_robust" => self.ftest_robust(func, args, opts, opt_map),
-            #[cfg(feature = "greeners-diagnostics")]
+            #[cfg(feature = "diagnostics")]
             "test" => self.test(func, args, opts, opt_map),
             _ => return Ok(None),
         };
@@ -536,7 +528,7 @@ impl Interpreter {
         }
     }
 
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn markov(
         &mut self,
         _func: &str,
@@ -579,7 +571,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     fn conditional_plugin(
         &mut self,
         kind: &str,
@@ -648,7 +640,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn clogit(
         &mut self,
         _func: &str,
@@ -659,7 +651,7 @@ impl Interpreter {
         self.conditional_plugin("clogit", args, opts, opt_map)
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn cpoisson(
         &mut self,
         _func: &str,
@@ -670,7 +662,7 @@ impl Interpreter {
         self.conditional_plugin("cpoisson", args, opts, opt_map)
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn cmnlogit(
         &mut self,
         _func: &str,
@@ -681,7 +673,7 @@ impl Interpreter {
         self.conditional_plugin("cmnlogit", args, opts, opt_map)
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn gqtest(
         &mut self,
         _func: &str,
@@ -756,7 +748,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn bphet(
         &mut self,
         _func: &str,
@@ -825,7 +817,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+    #[cfg(all(feature = "diagnostics", feature = "ols"))]
     pub(super) fn bptest(
         &mut self,
         _func: &str,
@@ -945,7 +937,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn wooldridge(
         &mut self,
         _func: &str,
@@ -956,7 +948,7 @@ impl Interpreter {
         self.eval_wooldridge(args, opt_map)
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn abtest(
         &mut self,
         _func: &str,
@@ -967,7 +959,7 @@ impl Interpreter {
         self.eval_abtest(args, opt_map)
     }
 
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
     pub(super) fn sur(
         &mut self,
         _func: &str,
@@ -1027,11 +1019,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(
-        feature = "greeners-bayesian",
-        feature = "greeners-glm",
-        feature = "greeners-ols"
-    ))]
+    #[cfg(all(feature = "bayesian", feature = "glm", feature = "ols"))]
     pub(super) fn ic(
         &mut self,
         _func: &str,
@@ -1226,7 +1214,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn akaike_weights(
         &mut self,
         _func: &str,
@@ -1308,7 +1296,7 @@ impl Interpreter {
         Ok(Value::Dict(Arc::new(out)))
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn lrtest(
         &mut self,
         _func: &str,
@@ -1382,7 +1370,7 @@ impl Interpreter {
         Ok(Value::Dict(Arc::new(map)))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn fe(
         &mut self,
         _func: &str,
@@ -1428,7 +1416,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn re(
         &mut self,
         _func: &str,
@@ -1471,7 +1459,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     fn panel_formula_plugin(
         &mut self,
         kind: &str,
@@ -1528,7 +1516,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn be(
         &mut self,
         _func: &str,
@@ -1539,12 +1527,8 @@ impl Interpreter {
         self.panel_formula_plugin("be", args, opts, opt_map, &[], false)
     }
 
-    #[cfg(all(
-        feature = "greeners-diagnostics",
-        feature = "greeners-ols",
-        feature = "greeners-panel"
-    ))]
-    #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+    #[cfg(all(feature = "diagnostics", feature = "ols", feature = "panel"))]
+    #[cfg(all(feature = "diagnostics", feature = "ols"))]
     pub(super) fn ftest_fe(
         &mut self,
         _func: &str,
@@ -1679,7 +1663,7 @@ impl Interpreter {
         Ok(diag_with(out, fields))
     }
 
-    #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+    #[cfg(all(feature = "diagnostics", feature = "ols"))]
     pub(super) fn pesaran_cd(
         &mut self,
         _func: &str,
@@ -1786,7 +1770,7 @@ impl Interpreter {
         Ok(diag_with(out, fields))
     }
 
-    #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-ols"))]
+    #[cfg(all(feature = "diagnostics", feature = "ols"))]
     pub(super) fn bplm(
         &mut self,
         _func: &str,
@@ -1897,7 +1881,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn chamberlain(
         &mut self,
         _func: &str,
@@ -2021,7 +2005,7 @@ impl Interpreter {
     }
 
     #[allow(non_snake_case)]
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn mundlak_OLD_REMOVED(
         &mut self,
         _func: &str,
@@ -2175,7 +2159,7 @@ impl Interpreter {
         Ok(diag_with(out, fields))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn ab(
         &mut self,
         _func: &str,
@@ -2186,7 +2170,7 @@ impl Interpreter {
         self.panel_formula_plugin("ab", args, opts, opt_map, &["lags", "step"], true)
     }
 
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
     pub(super) fn gmm(
         &mut self,
         _func: &str,
@@ -2260,7 +2244,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn sysgmm(
         &mut self,
         _func: &str,
@@ -2271,7 +2255,7 @@ impl Interpreter {
         self.panel_formula_plugin("sysgmm", args, opts, opt_map, &["lags", "step"], true)
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn feiv(
         &mut self,
         _func: &str,
@@ -2352,7 +2336,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn pcse(
         &mut self,
         _func: &str,
@@ -2363,7 +2347,7 @@ impl Interpreter {
         self.panel_formula_plugin("pcse", args, opts, opt_map, &[], true)
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn xtgls(
         &mut self,
         _func: &str,
@@ -2374,7 +2358,7 @@ impl Interpreter {
         self.panel_formula_plugin("xtgls", args, opts, opt_map, &["panels"], true)
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn ab_test(
         &mut self,
         _func: &str,
@@ -2535,7 +2519,7 @@ impl Interpreter {
     }
 
     #[allow(non_snake_case)]
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn wooldridge_OLD_REMOVED(
         &mut self,
         _func: &str,
@@ -2651,7 +2635,7 @@ impl Interpreter {
         Ok(diag_with(out, fields))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn hausman(
         &mut self,
         _func: &str,
@@ -2790,7 +2774,7 @@ impl Interpreter {
         Ok(diag_with(out, fields))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn hausman_robust(
         &mut self,
         _func: &str,
@@ -2865,7 +2849,7 @@ impl Interpreter {
         Ok(diag(Self::helper_str(&helper, "display")?))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn ftest_robust(
         &mut self,
         _func: &str,
@@ -2951,7 +2935,7 @@ impl Interpreter {
         Ok(diag(Self::helper_str(&helper, "display")?))
     }
 
-    #[cfg(feature = "greeners-diagnostics")]
+    #[cfg(feature = "diagnostics")]
     pub(super) fn test(
         &mut self,
         _func: &str,

@@ -47,8 +47,8 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-ols")]
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
+    #[cfg(feature = "ols")]
     pub(super) fn rlm(
         &mut self,
         _func: &str,
@@ -65,7 +65,7 @@ impl Interpreter {
         )
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn gee(
         &mut self,
         _func: &str,
@@ -122,8 +122,8 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-bayesian")]
-    #[cfg(feature = "greeners-bayesian")]
+    #[cfg(feature = "bayesian")]
+    #[cfg(feature = "bayesian")]
     pub(super) fn mixed(
         &mut self,
         _func: &str,
@@ -142,8 +142,8 @@ impl Interpreter {
         self.formula_plugin_model("mixed", args, opts, opt_map, &["id", "re"])
     }
 
-    #[cfg(feature = "greeners-ols")]
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
+    #[cfg(feature = "ols")]
     pub(super) fn glsar(
         &mut self,
         _func: &str,
@@ -154,8 +154,8 @@ impl Interpreter {
         self.formula_plugin_model("glsar", args, opts, opt_map, &["ar", "lags", "iter"])
     }
 
-    #[cfg(feature = "greeners-glm")]
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn betareg(
         &mut self,
         _func: &str,
@@ -166,7 +166,7 @@ impl Interpreter {
         self.formula_plugin_model("betareg", args, opts, opt_map, &["link"])
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn glm(
         &mut self,
         _func: &str,

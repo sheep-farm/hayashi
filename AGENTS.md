@@ -90,18 +90,19 @@ sessions.
 
 ## 1. Architecture overview
 
-Hayashi is a Rust interpreter split into two crates in this repo:
+Hayashi is a Rust interpreter whose core is neutral and plugin-driven:
 
-- **Hayashi** (`hayashi-lang`): lexer, parser, interpreter, CLI,
-  REPL, DAP server, I/O loaders, Jupyter kernel, documentation, examples,
-  validation programme, benchmarks, and books.
-- **Greeners** (`greeners = "=2.0.2-dev"`): the facade aggregates the
-  `greeners-*` sub-crates (`greeners-core`, `greeners-ols`, etc.). On `dev`,
-  a `[patch.crates-io]` override resolves `greeners` (with all sub-crates)
-  from the Greeners repository `dev` branch at the commit frozen in
-  `Cargo.lock`; stable releases consume the published crates.io facade at an
-  exact pin. Hayashi's own Cargo features gate estimator dispatch modules in
-  `src/lang/interpreter`.
+- **Hayashi** (`hayashi-lang`): lexer, parser, interpreter, CLI, REPL, DAP
+  server, I/O loaders, Jupyter kernel, documentation, examples, validation
+  programme, benchmarks, and books. It depends on neutral `hay-data` and
+  `hay-plugin-api`, not directly on Greeners.
+- **First-party plugins** (`crates/hay-greeners`, `crates/hay-frenchrs`):
+  implement `hay_plugin_api::Plugin` (API v2) and are registered by hosts
+  under their namespaces. `hay-greeners` depends on the pinned Greeners
+  revision directly and is split into domain modules; the core's Cargo
+  features are neutral capabilities (`ols`, `glm`, `panel`, `timeseries`,
+  `bayesian`, `causal`, `ml`, `spatial`, `survival`, `imputation`,
+  `diagnostics`).
 
 Public surface:
 - `src/lib.rs` exposes `Interpreter` and `run_source`. It also provides

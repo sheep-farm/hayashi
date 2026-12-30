@@ -513,14 +513,14 @@ impl Interpreter {
             }
             "date" | "datetime" => self.datetime(func, args, opts, _opt_map),
             #[cfg(all(
-                feature = "greeners-bayesian",
-                feature = "greeners-causal",
-                feature = "greeners-glm",
-                feature = "greeners-imputation",
-                feature = "greeners-ols",
-                feature = "greeners-panel",
-                feature = "greeners-survival",
-                feature = "greeners-timeseries"
+                feature = "bayesian",
+                feature = "causal",
+                feature = "glm",
+                feature = "imputation",
+                feature = "ols",
+                feature = "panel",
+                feature = "survival",
+                feature = "timeseries"
             ))]
             "glance" => self.glance(func, args, opts, _opt_map),
             "len" | "keys" | "values" | "has_key" | "dict_merge" | "dmerge" | "dict_set"
@@ -542,14 +542,14 @@ impl Interpreter {
                 self.string_functions(func, args, opts, _opt_map)
             }
             #[cfg(all(
-                feature = "greeners-bayesian",
-                feature = "greeners-causal",
-                feature = "greeners-glm",
-                feature = "greeners-imputation",
-                feature = "greeners-ols",
-                feature = "greeners-panel",
-                feature = "greeners-survival",
-                feature = "greeners-timeseries"
+                feature = "bayesian",
+                feature = "causal",
+                feature = "glm",
+                feature = "imputation",
+                feature = "ols",
+                feature = "panel",
+                feature = "survival",
+                feature = "timeseries"
             ))]
             "tidy" => self.tidy(func, args, opts, _opt_map),
             "coef" | "se" => self.model_access(func, args, opts, _opt_map),

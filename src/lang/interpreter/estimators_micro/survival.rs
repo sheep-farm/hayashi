@@ -1,7 +1,7 @@
 use super::super::*;
 
 impl Interpreter {
-    #[cfg(feature = "greeners-survival")]
+    #[cfg(feature = "survival")]
     pub(super) fn km(
         &mut self,
         _func: &str,
@@ -52,7 +52,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-survival")]
+    #[cfg(feature = "survival")]
     pub(super) fn cox(
         &mut self,
         _func: &str,

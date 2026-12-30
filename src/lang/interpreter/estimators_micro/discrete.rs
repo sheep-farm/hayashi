@@ -1,7 +1,7 @@
 use super::super::*;
 
 impl Interpreter {
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     fn binary_plugin(&mut self, kind: &str, args: &[Expr], opts: &[Opt]) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered_allow_no_intercept(args, opts)?;
         let (df, g_formula, display_names) =
@@ -37,7 +37,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn logit(
         &mut self,
         _func: &str,
@@ -48,7 +48,7 @@ impl Interpreter {
         self.binary_plugin("logit", args, opts)
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn probit(
         &mut self,
         _func: &str,
@@ -59,7 +59,7 @@ impl Interpreter {
         self.binary_plugin("probit", args, opts)
     }
 
-    #[cfg(all(feature = "greeners-glm", feature = "greeners-ols"))]
+    #[cfg(all(feature = "glm", feature = "ols"))]
     pub(super) fn heckman(
         &mut self,
         _func: &str,
@@ -138,7 +138,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-glm", feature = "greeners-ols"))]
+    #[cfg(all(feature = "glm", feature = "ols"))]
     pub(super) fn tobit(
         &mut self,
         _func: &str,
@@ -187,7 +187,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     fn count_plugin(
         &mut self,
         kind: &str,
@@ -233,7 +233,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn poisson(
         &mut self,
         _func: &str,
@@ -244,7 +244,7 @@ impl Interpreter {
         self.count_plugin("poisson", args, opts, opt_map)
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn nbreg(
         &mut self,
         _func: &str,
@@ -255,7 +255,7 @@ impl Interpreter {
         self.count_plugin("nbreg", args, opts, opt_map)
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     fn ordered_plugin(&mut self, kind: &str, args: &[Expr], opts: &[Opt]) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
         let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
@@ -285,7 +285,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn ologit(
         &mut self,
         _func: &str,
@@ -296,7 +296,7 @@ impl Interpreter {
         self.ordered_plugin("ologit", args, opts)
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn oprobit(
         &mut self,
         _func: &str,
@@ -307,7 +307,7 @@ impl Interpreter {
         self.ordered_plugin("oprobit", args, opts)
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn mlogit(
         &mut self,
         _func: &str,
@@ -349,7 +349,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn xtlogit(
         &mut self,
         func: &str,
@@ -406,7 +406,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     fn zero_inflated_plugin(
         &mut self,
         kind: &str,
@@ -450,7 +450,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-glm")]
+    #[cfg(feature = "glm")]
     pub(super) fn zip(
         &mut self,
         func: &str,

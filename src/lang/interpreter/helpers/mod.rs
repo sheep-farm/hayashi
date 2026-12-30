@@ -18,3 +18,5 @@ mod distributions;
 pub(in crate::lang::interpreter) use distributions::*;
 mod linalg;
 pub(in crate::lang::interpreter) use linalg::*;
+mod transforms;
+pub(in crate::lang::interpreter) use transforms::*;

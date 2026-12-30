@@ -1,7 +1,7 @@
 use super::super::*;
 
 impl Interpreter {
-    #[cfg(feature = "greeners-timeseries")]
+    #[cfg(feature = "timeseries")]
     pub(super) fn sfa_production(
         &mut self,
         func: &str,
@@ -39,7 +39,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-bayesian")]
+    #[cfg(feature = "bayesian")]
     #[cfg(feature = "experimental")]
     pub(super) fn bayes_sfa_production(
         &mut self,
@@ -82,7 +82,7 @@ impl Interpreter {
         )))
     }
 
-    #[cfg(feature = "greeners-bayesian")]
+    #[cfg(feature = "bayesian")]
     pub(super) fn bayes_lm(
         &mut self,
         _func: &str,

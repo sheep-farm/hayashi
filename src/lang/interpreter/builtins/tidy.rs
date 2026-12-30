@@ -1,14 +1,14 @@
 use super::super::*;
 impl Interpreter {
     #[cfg(all(
-        feature = "greeners-bayesian",
-        feature = "greeners-causal",
-        feature = "greeners-glm",
-        feature = "greeners-imputation",
-        feature = "greeners-ols",
-        feature = "greeners-panel",
-        feature = "greeners-survival",
-        feature = "greeners-timeseries"
+        feature = "bayesian",
+        feature = "causal",
+        feature = "glm",
+        feature = "imputation",
+        feature = "ols",
+        feature = "panel",
+        feature = "survival",
+        feature = "timeseries"
     ))]
     #[allow(clippy::needless_range_loop)]
     pub(super) fn tidy(

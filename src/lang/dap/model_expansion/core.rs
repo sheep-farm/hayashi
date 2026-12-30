@@ -62,10 +62,10 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
             .enumerate()
             .map(|(i, item): (usize, &Value)| (format!("[{i}]"), item.clone()))
             .collect(),
-        #[cfg(feature = "greeners-panel")]
-        #[cfg(feature = "greeners-panel")]
-        #[cfg(feature = "greeners-panel")]
-        #[cfg(feature = "greeners-panel")]
+        #[cfg(feature = "panel")]
+        #[cfg(feature = "panel")]
+        #[cfg(feature = "panel")]
+        #[cfg(feature = "panel")]
         Value::DiagResult(r) => diag_children(r),
         Value::ModelResult { fields, .. } => {
             fields.iter().map(|(k, v)| (k.clone(), v.clone())).collect()

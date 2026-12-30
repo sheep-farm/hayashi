@@ -1,7 +1,7 @@
 use super::super::*;
 
 impl Interpreter {
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn rd(
         &mut self,
         _func: &str,
@@ -78,7 +78,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn fuzzy_rd(
         &mut self,
         _func: &str,
@@ -162,7 +162,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn psm(
         &mut self,
         _func: &str,
@@ -278,7 +278,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn synth(
         &mut self,
         _func: &str,
@@ -383,7 +383,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn did(
         &mut self,
         _func: &str,
@@ -437,7 +437,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-causal", feature = "greeners-ols"))]
+    #[cfg(all(feature = "causal", feature = "ols"))]
     pub(super) fn eventstudy(
         &mut self,
         _func: &str,
@@ -494,7 +494,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn double_ml(
         &mut self,
         _func: &str,
@@ -533,7 +533,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn synthdid(
         &mut self,
         func: &str,
@@ -617,7 +617,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn cuped(
         &mut self,
         func: &str,
@@ -655,7 +655,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn dml_crossfit(
         &mut self,
         func: &str,
@@ -705,7 +705,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-bayesian", feature = "greeners-causal"))]
+    #[cfg(all(feature = "bayesian", feature = "causal"))]
     #[cfg(feature = "experimental")]
     pub(super) fn bsc(
         &mut self,
@@ -778,7 +778,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn causal_impact(
         &mut self,
         func: &str,
@@ -851,7 +851,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-causal")]
+    #[cfg(feature = "causal")]
     pub(super) fn lpdid(
         &mut self,
         _func: &str,

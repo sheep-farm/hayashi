@@ -1889,6 +1889,7 @@ dependencies = [
  "radsort",
  "rand 0.8.7",
  "rand_distr",
+ "regex",
  "rusqlite",
  "rust_xlsxwriter",
  "rustyline",

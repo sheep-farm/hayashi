@@ -2,7 +2,7 @@ use super::*;
 
 impl Interpreter {
     /// `rolling` / `rols` — OLS with rolling window.
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
     pub(super) fn eval_rolling(
         &mut self,
         args: &[Expr],
@@ -46,7 +46,7 @@ impl Interpreter {
     }
 
     /// `recursive` / `recols` — recursive OLS (Kalman).
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
     pub(super) fn eval_recursive(
         &mut self,
         args: &[Expr],

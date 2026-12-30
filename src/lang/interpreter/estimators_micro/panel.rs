@@ -1,7 +1,7 @@
 use super::super::*;
 
 impl Interpreter {
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn panel_tobit(
         &mut self,
         _func: &str,
@@ -46,7 +46,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn panel_heckman(
         &mut self,
         _func: &str,
@@ -144,7 +144,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn panel_qreg(
         &mut self,
         _func: &str,
@@ -189,7 +189,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-ols", feature = "greeners-panel"))]
+    #[cfg(all(feature = "ols", feature = "panel"))]
     #[cfg(feature = "experimental")]
     pub(super) fn fmols(
         &mut self,
@@ -224,7 +224,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn pstr(
         &mut self,
         _func: &str,
@@ -275,7 +275,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     pub(super) fn pvar(
         &mut self,
         _func: &str,
@@ -314,7 +314,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     #[cfg(feature = "experimental")]
     pub(super) fn fcoef(
         &mut self,
@@ -360,7 +360,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-bayesian", feature = "greeners-panel"))]
+    #[cfg(all(feature = "bayesian", feature = "panel"))]
     #[cfg(feature = "experimental")]
     pub(super) fn mfvar(
         &mut self,
@@ -462,7 +462,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(feature = "greeners-panel")]
+    #[cfg(feature = "panel")]
     #[cfg(feature = "experimental")]
     pub(super) fn fapanel(
         &mut self,

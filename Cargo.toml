@@ -43,6 +43,7 @@ hay-data = { version = "0.3.0-dev", path = "crates/hay-data" }
 ndarray = "0.17"
 chrono = "0.4"
 statrs = "0.18"
+regex = "1"
 radsort = "0.1.1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -89,30 +90,26 @@ indexmap = { version = "2", features = ["serde"] }
 [features]
 default = ["plotters", "wasm", "native", "full"]
 
-# Greeners sub-crate toggles. `greeners = "=2.0.0"` is now the published facade
-# and always includes every sub-crate, so these features only gate Hayashi's
-# conditional compilation of estimator modules.
-# Greeners is pulled in only through the hay-greeners plugin crate, which
-# already builds it with the experimental feature; this flag gates core
-# conditional compilation alongside the greeners-* toggles below.
+# Capability toggles for optional interpreter modules. The Greeners backend
+# lives entirely in the hay-greeners plugin crate; these flags only gate
+# Hayashi's own conditional compilation by estimator family.
 experimental = []
-greeners-ols = []
-greeners-glm = []
-greeners-panel = []
-greeners-timeseries = []
-greeners-bayesian = []
-greeners-causal = []
-greeners-ml = []
-greeners-spatial = []
-greeners-survival = []
-greeners-imputation = []
-greeners-diagnostics = []
+ols = []
+glm = []
+panel = []
+timeseries = []
+bayesian = []
+causal = []
+ml = []
+spatial = []
+survival = []
+imputation = []
+diagnostics = []
 full = [
-    "greeners-ols", "greeners-glm", "greeners-panel", "greeners-timeseries",
-    "greeners-bayesian", "greeners-causal", "greeners-ml", "greeners-spatial",
-    "greeners-survival", "greeners-imputation", "greeners-diagnostics",
+    "ols", "glm", "panel", "timeseries", "bayesian", "causal", "ml", "spatial",
+    "survival", "imputation", "diagnostics",
 ]
-minimal = ["greeners-ols"]
+minimal = ["ols"]
 odbc = ["dep:odbc-api"]
 plotters = ["dep:plotters"]
 wasm = ["dep:wasmi"]
@@ -142,7 +139,4 @@ lto = "fat"
 codegen-units = 256
 panic = 'abort'
 strip = 'symbols'
-
-[patch.crates-io]
-greeners = { git = "https://github.com/sheep-farm/Greeners.git", branch = "dev" }
 

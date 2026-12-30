@@ -13,4 +13,16 @@ if grep -rnE "$PATTERN" "$ROOT/src" --include='*.rs'; then
     echo "error: core references Greeners directly (use the hay-greeners plugin)" >&2
     exit 1
 fi
-echo "ok: core has no direct Greeners references"
+if grep -rnE 'feature = "greeners-|greeners-(ols|glm|panel|timeseries|bayesian|causal|ml|spatial|survival|imputation|diagnostics)' "$ROOT/src" "$ROOT/Cargo.toml" --include='*.rs' --include='Cargo.toml'; then
+    echo "error: core still uses Greeners-branded feature flags" >&2
+    exit 1
+fi
+if grep -qE '^greeners[[:space:]]*=' "$ROOT/Cargo.toml"; then
+    echo "error: core Cargo.toml declares a direct Greeners dependency" >&2
+    exit 1
+fi
+if grep -qE '^\[patch\.crates-io\]' "$ROOT/Cargo.toml"; then
+    echo "error: core Cargo.toml still patches Greeners globally" >&2
+    exit 1
+fi
+echo "ok: core has no direct Greeners references, dependency, patch or feature flags"

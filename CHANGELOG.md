@@ -308,8 +308,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   local `statrs` wrappers in core, dense matrix inverses use a neutral host
   helper, and the dead typed regression expansion helpers were removed.
   Column transformations (`row*`, `rank`, `cumsum`, `standardize`, `group`,
-  `apply*`, regex vector/scalar ops) and scalar math route through the
-  `transform` peer operation on `GreenersPlugin`.
+  `apply*`, regex vector/scalar ops) and scalar math are implemented as neutral
+  core helpers (`helpers/transforms.rs`), so they work without any plugin
+  registered.
 - **Statistics, diagnostics, margins and state-space peer helpers:**
   t-tests/ANOVA/MANOVA/collinearity/KDE, OLS and time-series diagnostics
   (Ljung-Box, leverage, Cook's D, VIF, condition number, White, RESET,
@@ -319,6 +320,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `ts_diag`, `micro_diag`, `margins_peer` and `state_space` peer operations.
   The core crate no longer declares a direct Greeners dependency; Greeners is
   reached only through the `hay-greeners` plugin crate.
+- **Neutral core feature flags:** renamed the `greeners-*` Cargo features to
+  capability names (`ols`, `glm`, `panel`, `timeseries`, `bayesian`, `causal`,
+  `ml`, `spatial`, `survival`, `imputation`, `diagnostics`) throughout the
+  manifest and `#[cfg]` gates. The root manifest no longer carries a Greeners
+  dependency or `[patch.crates-io]` override; `hay-greeners` depends on its
+  pinned Greeners revision directly. `check_core_neutrality.sh` now rejects
+  direct API references, Greeners-branded feature flags, direct dependencies
+  and global patches in the core manifest.
+- **GreenersPlugin internal module split:** handlers moved out of the 17k-line
+  `lib.rs` into `micro_models`, `panel_models`, `timeseries_models`,
+  `cross_section`, `ml_models` and `peer_helpers`; `lib.rs` keeps the plugin
+  trait/dispatch and shared neutral helpers.
 
 ### Changed
 

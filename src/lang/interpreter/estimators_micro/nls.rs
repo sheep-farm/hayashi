@@ -1,7 +1,7 @@
 use super::super::*;
 
 impl Interpreter {
-    #[cfg(feature = "greeners-ols")]
+    #[cfg(feature = "ols")]
     pub(super) fn nls_exp(
         &mut self,
         func: &str,
