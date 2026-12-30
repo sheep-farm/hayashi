@@ -84,6 +84,9 @@ impl Interpreter {
             }
 
             Stmt::Load { path, alias, opts } => self.exec_load(path, alias, opts)?,
+            Stmt::UsingNamespace { namespace } => {
+                self.exec_using_namespace(namespace)?;
+            }
 
             Stmt::Predict { .. } => {
                 return Err(
@@ -604,6 +607,16 @@ impl Interpreter {
     }
 
     // ── load ─────────────────────────────────────────────────────────────────
+
+    fn exec_using_namespace(&mut self, namespace: &str) -> Result<()> {
+        if !self.plugins.contains_key(namespace) {
+            return Err(self.rt_err(format!(
+                "using namespace: namespace '{namespace}' is not registered"
+            )));
+        }
+        self.env.push_using_namespace(namespace);
+        Ok(())
+    }
 
     fn exec_load(&mut self, path: &Expr, alias: &str, opts: &[Opt]) -> Result<()> {
         let path_str = match self.eval_expr(path)? {
@@ -1269,6 +1282,7 @@ impl Interpreter {
         let mut plugin_sets = plugin_sets.into_iter();
         let builtin_bindings = self.builtin_bindings.clone();
         let extensions = self.extensions.clone();
+        let using_namespaces = self.env.using_namespaces();
         let chunk_results: Vec<Value> = std::thread::scope(|s| {
             let mut handles = Vec::with_capacity(chunks.len());
             for (chunk_idx, chunk) in chunks.into_iter().enumerate() {
@@ -1280,6 +1294,7 @@ impl Interpreter {
                 let plugins = plugin_sets.next().unwrap_or_default();
                 let bindings = builtin_bindings.clone();
                 let extensions = extensions.clone();
+                let using_namespaces = using_namespaces.clone();
 
                 let handle = s.spawn(move || -> Vec<ThreadResult> {
                     let _guard = stdout_lock.lock().unwrap();
@@ -1294,6 +1309,9 @@ impl Interpreter {
                     // collected as a result, not printed. Only explicit
                     // print() calls should produce output.
                     interp.env.set_quiet_mode(true);
+                    for namespace in &using_namespaces {
+                        interp.env.push_using_namespace(namespace);
+                    }
 
                     // Load the snapshot into the global scope.
                     for (name, sv) in &snapshot {

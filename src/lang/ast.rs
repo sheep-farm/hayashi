@@ -383,6 +383,11 @@ pub enum Stmt {
         value: Expr,
     },
 
+    // using namespace foo — enables unqualified plugin calls in this scope
+    UsingNamespace {
+        namespace: String,
+    },
+
     // load "file.csv" as name [, sheet=Sheet1, table=t, query="..."]
     Load {
         path: Expr,

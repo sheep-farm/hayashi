@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+- **`using namespace` for plugin namespaces:** scripts can add
+  `using namespace <ns>` to enable unqualified calls like `capm(...)` for a
+  registered plugin namespace, with lexical scoping, local/global builtin
+  precedence, clear unknown-namespace errors and explicit ambiguity detection.
+
 
 - **Plugin API v2 (architecture 0.3.0-dev):** new neutral `hay-plugin-api`
   crate (`PLUGIN_API_VERSION = 2`) for in-process Rust plugins. The contract

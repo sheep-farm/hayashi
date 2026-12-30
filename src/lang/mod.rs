@@ -135,6 +135,7 @@ fn stmt_label(s: &ast::Stmt) -> &'static str {
         ast::Stmt::Let { .. } => "let",
         ast::Stmt::Const { .. } => "const",
         ast::Stmt::Assign { .. } => "assign",
+        ast::Stmt::UsingNamespace { .. } => "using namespace",
         ast::Stmt::Load { .. } => "load",
         ast::Stmt::Generate { .. } => "generate",
         ast::Stmt::Predict { .. } => "predict",

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 struct Scope {
     vars: HashMap<String, Value>,
     consts: HashSet<String>,
+    using_namespaces: Vec<String>,
 }
 
 impl Scope {
@@ -12,6 +13,7 @@ impl Scope {
         Self {
             vars: HashMap::new(),
             consts: HashSet::new(),
+            using_namespaces: Vec::new(),
         }
     }
 }
@@ -149,6 +151,27 @@ impl Env {
 
     pub fn scope_count(&self) -> usize {
         self.scopes.len()
+    }
+
+    /// Adds a namespace to the current lexical scope for unqualified calls.
+    pub fn push_using_namespace(&mut self, namespace: &str) {
+        let scope = self.current_scope_mut();
+        if !scope.using_namespaces.iter().any(|ns| ns == namespace) {
+            scope.using_namespaces.push(namespace.to_string());
+        }
+    }
+
+    /// Active `using namespace` entries from outermost to innermost, deduplicated.
+    pub fn using_namespaces(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for scope in &self.scopes {
+            for ns in &scope.using_namespaces {
+                if !out.contains(ns) {
+                    out.push(ns.clone());
+                }
+            }
+        }
+        out
     }
 
     /// Returns the innermost value for each variable name across the half-open

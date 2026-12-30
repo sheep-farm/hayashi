@@ -72,6 +72,18 @@ Hayashi through `Session` can call `Session::register_plugin`; metadata is
 available through `Interpreter::plugin_metadata`, and version mismatches are
 rejected at registration.
 
+Namespaces that do not bind global builtins can be enabled for unqualified
+calls inside a lexical scope:
+
+```hayashi
+using namespace myplugin
+let y = double(21)
+```
+
+`using namespace` requires the namespace to be registered (`import` is
+optional for already-registered in-process plugins), respects local/global
+builtin precedence and rejects ambiguous matches between active namespaces.
+
 ## Host extensions (`hay-econ`)
 
 The neutral core also exposes a language-adaptation extension point separate

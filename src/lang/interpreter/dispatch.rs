@@ -129,6 +129,11 @@ impl Interpreter {
             let user_fn = match self.env.get(other).cloned() {
                 Some(Value::UserFn(f)) => f,
                 _ => {
+                    if let Some(value) =
+                        self.try_call_using_namespace(other, args, opts, &opt_map)?
+                    {
+                        return Ok(value);
+                    }
                     let mut known = self.env.all_names();
                     known.extend(BUILTIN_NAMES.iter().map(|s| s.to_string()));
                     known.extend(
@@ -210,6 +215,90 @@ impl Interpreter {
             }
 
             Ok(self.return_value.take().unwrap_or(Value::Nil))
+        }
+    }
+
+    fn is_unknown_plugin_function_error(error: &str) -> bool {
+        let lower = error.to_lowercase();
+        lower.contains("unknown function")
+            || lower.contains("undefined symbol")
+            || lower.contains("symbol not found")
+    }
+
+    fn try_call_using_namespace(
+        &mut self,
+        func: &str,
+        args: &[Expr],
+        opts: &[Opt],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        let namespaces = self.env.using_namespaces();
+        if namespaces.is_empty() {
+            return Ok(None);
+        }
+        for namespace in &namespaces {
+            if !self.plugins.contains_key(namespace) {
+                return Err(self.rt_err(format!(
+                    "using namespace: namespace '{namespace}' is not registered"
+                )));
+            }
+        }
+        let mut evaluated_args = Vec::with_capacity(args.len());
+        for arg in args {
+            evaluated_args.push(self.eval_expr(arg)?);
+        }
+        if let Some(seed) = self.rng_seed {
+            evaluated_args.push(Value::Int(seed as i64));
+        }
+        let mut plugin_options = opt_map.clone();
+        // Plugin option values already live in opt_map; keep sync with opts
+        // for options excluded by core dispatch (e.g. if/dydx).
+        for opt in opts {
+            if opt.name == "if" || opt.name == "dydx" {
+                let value = self.eval_expr(&opt.value).or_else(|error| {
+                    if let Expr::Var(name) = &opt.value {
+                        Ok(Value::Str(name.clone()))
+                    } else {
+                        Err(error)
+                    }
+                })?;
+                plugin_options.insert(opt.name.clone(), value);
+            }
+        }
+        let mut matches: Vec<(String, Value)> = Vec::new();
+        for namespace in &namespaces {
+            match self.call_plugin_in_namespace(
+                namespace,
+                func,
+                evaluated_args.clone(),
+                plugin_options.clone(),
+            ) {
+                Ok(Some(value)) => {
+                    matches.push((namespace.clone(), value));
+                    if matches.len() > 1 {
+                        break;
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    let message = error.to_string();
+                    if Self::is_unknown_plugin_function_error(&message) {
+                        continue;
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        match matches.len() {
+            0 => Ok(None),
+            1 => Ok(matches.pop().map(|(_, value)| value)),
+            _ => {
+                let names: Vec<String> = matches.into_iter().map(|(ns, _)| ns).collect();
+                Err(HayashiError::Runtime(format!(
+                    "function '{func}' is ambiguous between using namespaces: {}",
+                    names.join(", ")
+                )))
+            }
         }
     }
 

@@ -1539,6 +1539,33 @@ impl Parser {
                 self.parse_dropna_command()
             }
 
+            // using namespace <namespace>
+            Token::Ident(ref s)
+                if s == "using"
+                    && matches!(self.peek_raw_at(1), Some(Token::Ident(k)) if k == "namespace") =>
+            {
+                let line = self.line();
+                self.advance(); // using
+                self.advance(); // namespace
+                let namespace = match self.advance().clone() {
+                    Token::Ident(name) => name,
+                    Token::StringLit(name) => name,
+                    other => {
+                        return Err(HayashiError::Parse {
+                            line,
+                            msg: format!("using namespace expects a namespace name, got {other:?}"),
+                        })
+                    }
+                };
+                if namespace.is_empty() {
+                    return Err(HayashiError::Parse {
+                        line,
+                        msg: "using namespace expects a non-empty namespace name".into(),
+                    });
+                }
+                Ok(Some(Stmt::UsingNamespace { namespace }))
+            }
+
             // name = expr (assignment without let — modifies existing variable)
             Token::Ident(name)
                 if self

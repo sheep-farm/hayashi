@@ -32,6 +32,31 @@ import("utils", only=["clean", "winsorize"])
 // other functions from utils.hay are discarded
 ```
 
+## using namespace
+
+For plugins and namespaces that do not bind global builtins, a statement can
+bring the namespace's functions into unqualified call resolution for the
+current lexical scope (block, function or top-level session):
+
+```
+import("frenchrs", as=fr)
+using namespace fr
+
+let cm = capm(asset_returns, market_returns, 0.0)
+```
+
+`using namespace` only affects unqualified **function calls**; explicit
+`ns::func(...)` calls always work. Resolution preserves compatibility:
+
+1. user-defined functions/local scope;
+2. core/extension/global plugin builtins;
+3. functions from active `using namespace` entries.
+
+A missing namespace is an error. If two active namespaces both expose the
+same name and no earlier rule resolves it, the call fails as ambiguous instead
+of silently choosing one. The directive is lexical: `using namespace` inside a
+block or function does not leak out of it.
+
 ## Search order
 
 When you call `import("module")`, Hayashi searches:

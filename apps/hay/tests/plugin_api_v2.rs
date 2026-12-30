@@ -341,3 +341,99 @@ let m = fmb(y ~ x, df, time=t)
         after_unregister.error
     );
 }
+
+#[test]
+fn using_namespace_enables_unqualified_plugin_calls() {
+    let mut session = Session::new();
+    session
+        .register_plugin("demo", Box::new(DemoPlugin))
+        .unwrap();
+    let ok = session.run(
+        r#"
+using namespace demo
+assert(add(2, 3) == 5, "unqualified add")
+assert(scale(3, factor=4) == 12, "unqualified plugin option call")
+assert(demo::add(1, 1) == 2, "qualified call still works")
+"#,
+    );
+    assert!(ok.error.is_none(), "runtime error: {:?}", ok.error);
+
+    // Local user functions keep precedence over using-namespace calls.
+    let shadow =
+        session.run("fn add(a, b) { return 99 }\nassert(add(1, 2) == 99, \"local fn shadows\")");
+    assert!(shadow.error.is_none(), "shadow error: {:?}", shadow.error);
+
+    let missing = session.run("using namespace missing_ns");
+    assert!(
+        missing
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("is not registered")),
+        "expected unknown namespace error, got: {:?}",
+        missing.error
+    );
+
+    // using namespace is lexical: a using directive inside a block is gone after it.
+    let mut scoped = Session::new();
+    scoped
+        .register_plugin("demo", Box::new(DemoPlugin))
+        .unwrap();
+    let scoped_err = scoped.run(
+        r#"
+{
+  using namespace demo
+  assert(add(2, 2) == 4, "block using")
+}
+add(1, 2)
+"#,
+    );
+    assert!(
+        scoped_err
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("undefined function 'add'")),
+        "expected scoped namespace to expire, got: {:?}",
+        scoped_err.error
+    );
+
+    // Two active namespaces exposing the same function are ambiguous.
+    let mut ambiguous = Session::new();
+    ambiguous
+        .register_plugin("demo", Box::new(DemoPlugin))
+        .unwrap();
+    ambiguous
+        .register_plugin("demo2", Box::new(DemoPlugin))
+        .unwrap();
+    let err = ambiguous.run(
+        r#"
+using namespace demo
+using namespace demo2
+add(1, 2)
+"#,
+    );
+    assert!(
+        err.error
+            .as_deref()
+            .is_some_and(|error| error.contains("ambiguous between using namespaces")),
+        "expected ambiguity error, got: {:?}",
+        err.error
+    );
+
+    // Aliased namespaces work too.
+    let mut aliased = Session::new();
+    aliased
+        .register_plugin("demo", Box::new(DemoPlugin))
+        .unwrap();
+    let alias_ok = aliased.run(
+        r#"
+import("demo", as=dm)
+using namespace dm
+assert(add(4, 6) == 10, "aliased using namespace")
+"#,
+    );
+    assert!(
+        alias_ok.error.is_none(),
+        "alias error: {:?}",
+        alias_ok.error
+    );
+}
