@@ -545,31 +545,4 @@ mod tests {
         assert_eq!(exported["kind"], "dataframe");
         assert_eq!(exported["columns"].as_array().unwrap().len(), 2);
     }
-
-    #[test]
-    fn ols_model_is_exported_typed() {
-        let mut session = Session::new();
-        session
-            .register_plugin("greeners", Box::new(hay_greeners::GreenersPlugin::new()))
-            .expect("register greeners plugin");
-        let json = serde_json::json!({
-            "kind": "dataframe",
-            "n": 5,
-            "columns": [
-                {"name": "x", "type": "float", "values": [1, 2, 3, 4, 5]},
-                {"name": "y", "type": "float", "values": [2, 4, 6, 8, 10]}
-            ]
-        });
-        session
-            .set_value("df", value_from_json(&json).unwrap())
-            .unwrap();
-        let run = session.run("let m = ols(y ~ x, df)");
-        assert!(run.error.is_none(), "{:?}", run.error);
-        let model = session.get_value("m").expect("model");
-        assert_eq!(value_kind(&model), "model");
-        let exported = value_to_json(&model);
-        assert_eq!(exported["kind"], "model");
-        assert_eq!(exported["modelType"], "OlsResult");
-        assert!(!exported["estimate"].as_array().unwrap().is_empty());
-    }
 }

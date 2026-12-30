@@ -101,6 +101,7 @@ fn covariance_window(
     (sample, ewma)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn rolling_mu(
     data: &[Vec<f64>],
     benchmark: &[f64],
@@ -288,7 +289,7 @@ pub(super) fn handle_walk_forward_markowitz(
         if t == 0 || month != month_mark {
             month_count += 1;
             month_mark = month.to_string();
-            if t >= win_len && month_count as usize % rebal_months == 0 {
+            if t >= win_len && (month_count as usize).is_multiple_of(rebal_months) {
                 rebal_idx.push(t);
             }
         }

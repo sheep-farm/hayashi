@@ -1,3 +1,8 @@
+[workspace]
+members = [".", "crates/hay-data", "crates/hay-plugin-api", "crates/hay-greeners", "crates/hay-frenchrs", "apps/hay"]
+default-members = [".", "apps/hay"]
+exclude = ["crates/greeners"]
+
 [package]
 name = "hayashi-lang"
 version = "0.3.0-dev"
@@ -14,28 +19,6 @@ categories = ["science", "command-line-utilities"]
 name = "hayashi_lang"
 path = "src/lib.rs"
 crate-type = ["rlib", "cdylib"]
-
-# Binary target is native-only (uses rustyline, ureq, etc.)
-# On wasm32, only the library crate is compiled.
-[[bin]]
-name = "hay"
-path = "src/main.rs"
-required-features = ["native"]
-
-[[bin]]
-name = "hay-run"
-path = "src/bin/hay-run.rs"
-required-features = ["script", "network"]
-
-[[bin]]
-name = "hay-server"
-path = "src/bin/hay-server.rs"
-required-features = ["native"]
-
-[[bin]]
-name = "hay-kernel"
-path = "src/bin/hay-kernel/main.rs"
-required-features = ["native"]
 
 [dependencies]
 hay-plugin-api = { version = "0.3.0-dev", path = "crates/hay-plugin-api" }
@@ -56,11 +39,8 @@ calamine = "0.37"
 parquet = { version = "60", default-features = false, features = ["arrow", "snap", "zstd"] }
 arrow = { version = "60", default-features = false, features = ["csv", "json", "ffi"] }
 rust_xlsxwriter = "0.101"
-hay-frenchrs = { path = "crates/hay-frenchrs" }
-hay-greeners = { path = "crates/hay-greeners" }
 
 # Native-only dependencies (not available on wasm32-unknown-unknown)
-rustyline = { version = "14", optional = true }
 dta = { version = "0.6.0", optional = true }
 ureq = { version = "3", optional = true }
 url = { version = "2", optional = true }
@@ -69,8 +49,6 @@ rusqlite = { version = "0.33", features = ["bundled"], optional = true }
 odbc-api = { version = "28", optional = true }
 libloading = { version = "0.8", optional = true }
 wasmi = { version = "0.31", optional = true }
-
-anyhow = "1"
 
 # Transitive dependency needed for argmin on wasm32. Enables
 # web_sys performance.now() as Instant source on the wasm target.
@@ -117,21 +95,13 @@ wasm = ["dep:wasmi"]
 network = ["dep:ureq", "dep:url", "dep:tempfile", "dep:libloading"]
 dta = ["dep:dta"]
 sqlite = ["dep:rusqlite"]
-repl = ["dep:rustyline"]
-# Full native CLI (network + database formats + REPL).
-native = ["network", "dta", "sqlite", "repl"]
+# Native capabilities for the library (CLI REPL lives in apps/hay).
+native = ["network", "dta", "sqlite"]
 wasm-bindings = ["dep:wasm-bindgen", "dep:js-sys"]
-# Minimal feature for the headless hay-run binary (no REPL/DAP).
-script = []
 
 # Jupyter kernel support — not available on wasm32-unknown-unknown.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-jupyter-protocol = "2"
-jupyter-zmq-client = { version = "1", features = ["tokio-runtime"] }
-tokio = { version = "1.36", features = ["macros", "rt-multi-thread"] }
-uuid = { version = "1", features = ["v4"] }
 gag = "1"
-zeromq = "0.6"
 
 [profile.release]
 opt-level = 3

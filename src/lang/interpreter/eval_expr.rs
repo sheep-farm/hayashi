@@ -545,7 +545,6 @@ impl Interpreter {
         formula_str
     }
 
-    #[cfg(feature = "ols")]
     pub(super) fn eval_field(
         &mut self,
         obj: &Expr,

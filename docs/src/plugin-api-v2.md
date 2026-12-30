@@ -562,6 +562,32 @@ these Rust APIs. Higher-level orchestration such as a specific walk-forward
 Markowitz workflow remains a plugin/example composition rather than a Frenchrs
 library API.
 
+## Host packaging
+
+`hayashi-lang` is the core library: lexer/parser/runtime, neutral data types,
+DAP/server/session APIs and the plugin registry. It has no dependency on
+Greeners, Frenchrs, `hay-greeners` or `hay-frenchrs`. The official Hayashi
+product binaries live in `apps/hay` (`hay-cli`) and assemble the single binary
+by depending on `hayashi-lang` plus `hay-greeners` and `hay-frenchrs`,
+registering them at startup.
+
+A third-party host can use the core directly with its own built-in plugin:
+
+```toml
+[dependencies]
+hayashi-lang = { version = "0.3.0-dev", default-features = false }
+my-sim-plugin = { path = "../my-sim-plugin" }
+```
+
+```rust
+let mut session = hayashi_lang::lang::host_api::Session::new();
+session.register_plugin("sim", Box::new(my_sim_plugin::SimPlugin::new()))?;
+```
+
+No Greeners/Frenchrs crates are pulled into that build. New plugins should use
+their own namespace (`sim::...`); Greeners is the historical exception that
+also binds global builtins.
+
 ## Formal contracts
 
 `hay_plugin_api::contracts` is the single source of truth for the boundary

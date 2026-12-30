@@ -2009,7 +2009,7 @@ impl DataFrame {
                 // Handle NaN values by treating them as greater than all other values
                 sorted.sort_by(|a, b| a.total_cmp(b));
                 let mid = sorted.len() / 2;
-                let median = if sorted.len() % 2 == 0 {
+                let median = if sorted.len().is_multiple_of(2) {
                     (sorted[mid - 1] + sorted[mid]) / 2.0
                 } else {
                     sorted[mid]
@@ -3224,7 +3224,7 @@ impl DataFrame {
                     } else {
                         valid_values.sort_by(|a, b| a.total_cmp(b));
                         let mid = valid_values.len() / 2;
-                        let median = if valid_values.len() % 2 == 0 {
+                        let median = if valid_values.len().is_multiple_of(2) {
                             (valid_values[mid - 1] + valid_values[mid]) / 2.0
                         } else {
                             valid_values[mid]
@@ -3938,7 +3938,7 @@ impl DataFrame {
                     let mut sorted = group_values.clone();
                     sorted.sort_by(|a, b| a.total_cmp(b));
                     let mid = sorted.len() / 2;
-                    if sorted.len() % 2 == 0 {
+                    if sorted.len().is_multiple_of(2) {
                         (sorted[mid - 1] + sorted[mid]) / 2.0
                     } else {
                         sorted[mid]
@@ -4057,7 +4057,7 @@ impl DataFrame {
                     let mut sorted = vals.to_vec();
                     sorted.sort_by(|a, b| a.total_cmp(b));
                     let mid = sorted.len() / 2;
-                    if sorted.len() % 2 == 0 {
+                    if sorted.len().is_multiple_of(2) {
                         (sorted[mid - 1] + sorted[mid]) / 2.0
                     } else {
                         sorted[mid]

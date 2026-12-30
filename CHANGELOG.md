@@ -365,6 +365,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   Frenchrs `main` pinned in `Cargo.lock` (commit `707b870`) and `hay-greeners`
   tracks Greeners `dev` (commit `f3234ea`).
 
+- **Workspace split (core vs product app):** `hayashi-lang` is now a
+  workspace package containing the neutral core library only; it no longer
+  depends on `hay-greeners`, `hay-frenchrs`, Greeners or Frenchrs. The official
+  binaries (`hay`, `hay-run`, `hay-server`, `hay-kernel`) moved to the
+  `apps/hay` (`hay-cli`) package, which depends on the core and registers the
+  first-party plugins at startup. Third-party hosts can depend on
+  `hayashi-lang` (optionally `default-features = false`) plus their own plugin
+  crate without compiling first-party econometrics plugins. The single-binary
+  `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
+  versions remain compatible.
+
 ### Changed
 
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`

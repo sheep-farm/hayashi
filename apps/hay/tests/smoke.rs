@@ -1,5 +1,12 @@
 use std::process::Command;
 
+fn workspace_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap_or_else(|_| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+}
+
 fn tmp(name: &str) -> String {
     let mut p = std::env::temp_dir();
     p.push(name);
@@ -9,6 +16,7 @@ fn tmp(name: &str) -> String {
 fn run_hy(script: &str) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_hay"))
         .arg(script)
+        .current_dir(workspace_root())
         .output()
         .expect("failed to execute hay");
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -19,6 +27,7 @@ fn run_hy(script: &str) -> (bool, String) {
 fn run_inline(src: &str) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_hay"))
         .arg("-")
+        .current_dir(workspace_root())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -6760,21 +6769,18 @@ print(matched)"#,
 
 #[test]
 fn readme_smoke_script() {
-    let path = std::path::Path::new(file!())
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("scripts/readme_smoke.hay");
+    let root = workspace_root();
+    let path = root.join("scripts/readme_smoke.hay");
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_hay"))
         .arg(&path)
+        .current_dir(&root)
         .output()
         .expect("failed to execute hay");
     let ok = output.status.success();
     let out = String::from_utf8_lossy(&output.stdout).to_string()
         + &String::from_utf8_lossy(&output.stderr);
     // Cleanup cross-platform export artifact if created.
-    let _ = std::fs::remove_file("readme_smoke_export.csv");
+    let _ = std::fs::remove_file(root.join("readme_smoke_export.csv"));
     assert!(ok, "README smoke script failed:\n{out}");
     assert!(out.contains("ols ok"));
     assert!(out.contains("export ok"));
@@ -12649,27 +12655,27 @@ fn fmols_basic() {
         r#"
 input df
 y x
-10 5
-11 5.5
-12 6
-13 6.5
-14 7
-15 7.5
-16 8
-17 8.5
-18 9
-19 9.5
-20 10
-21 10.5
-22 11
-23 11.5
-24 12
-25 12.5
-26 13
-27 13.5
-28 14
-29 14.5
-30 15
+10.2 5
+10.8 5.5
+12.1 6
+12.9 6.5
+14.2 7
+14.8 7.5
+16.1 8
+16.9 8.5
+18.2 9
+18.8 9.5
+20.1 10
+20.9 10.5
+22.2 11
+22.8 11.5
+24.1 12
+24.9 12.5
+26.2 13
+26.8 13.5
+28.1 14
+28.9 14.5
+30.2 15
 end
 fmols(y ~ x, df)
 "#,

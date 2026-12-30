@@ -92,17 +92,23 @@ sessions.
 
 Hayashi is a Rust interpreter whose core is neutral and plugin-driven:
 
-- **Hayashi** (`hayashi-lang`): lexer, parser, interpreter, CLI, REPL, DAP
-  server, I/O loaders, Jupyter kernel, documentation, examples, validation
-  programme, benchmarks, and books. It depends on neutral `hay-data` and
-  `hay-plugin-api`, not directly on Greeners.
+- **Hayashi core** (`hayashi-lang`): lexer, parser, interpreter, runtime,
+  DAP server, I/O loaders, session/plugin registry, documentation, examples,
+  validation programme, benchmarks, and books. It depends on neutral
+  `hay-data` and `hay-plugin-api`, not on Greeners/Frenchrs or first-party
+  plugin crates.
+- **Hayashi product app** (`apps/hay`, package `hay-cli`): provides the
+  official single-binary targets `hay`, `hay-run`, `hay-server` and
+  `hay-kernel`; it assembles `hayashi-lang` with the first-party plugins and
+  registers them at startup.
 - **First-party plugins** (`crates/hay-greeners`, `crates/hay-frenchrs`):
   implement `hay_plugin_api::Plugin` (API v2) and are registered by hosts
   under their namespaces. `hay-greeners` depends on the pinned Greeners
   revision directly and is split into domain modules; the core's Cargo
   features are neutral capabilities (`ols`, `glm`, `panel`, `timeseries`,
   `bayesian`, `causal`, `ml`, `spatial`, `survival`, `imputation`,
-  `diagnostics`).
+  `diagnostics`). Third-party apps can depend on the core plus their own
+  built-in plugin crate without compiling either first-party plugin.
 
 Public surface:
 - `src/lib.rs` exposes `Interpreter` and `run_source`. It also provides

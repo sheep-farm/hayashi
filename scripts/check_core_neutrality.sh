@@ -25,4 +25,10 @@ if grep -qE '^\[patch\.crates-io\]' "$ROOT/Cargo.toml"; then
     echo "error: core Cargo.toml still patches Greeners globally" >&2
     exit 1
 fi
-echo "ok: core has no direct Greeners references, dependency, patch or feature flags"
+if command -v cargo >/dev/null 2>&1; then
+    if (cd "$ROOT" && cargo tree -p hayashi-lang --edges normal --prefix none 2>/dev/null) | grep -qE '^(greeners|frenchrs|hay-greeners|hay-frenchrs) '; then
+        echo "error: core library dependency tree includes first-party plugin/domain crates" >&2
+        exit 1
+    fi
+fi
+echo "ok: core has no direct Greeners references, dependency, patch, feature flags or plugin crates"

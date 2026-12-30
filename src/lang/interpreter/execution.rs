@@ -89,6 +89,10 @@ impl Interpreter {
                 model,
                 kind,
             } => self.exec_predict(df, varname, model, kind)?,
+            #[cfg(not(feature = "ols"))]
+            Stmt::Predict { .. } => {
+                return Err(self.rt_err("predict requires the 'ols' feature".to_string()))
+            }
 
             Stmt::Count { df, cond } => {
                 let df_val = match self.env.get(df) {

@@ -6,10 +6,6 @@ use crate::lang::lexer::Lexer;
 use crate::lang::parser::{parse_formula_text, Parser};
 
 use crate::lang::interpreter::helpers::{chi2_pvalue, logistic, norm_pdf, t_quantile};
-#[cfg(feature = "glm")]
-#[cfg(feature = "glm")]
-#[cfg(feature = "panel")]
-#[cfg(feature = "ols")]
 use hay_data::DataFrame;
 use hay_data::Formula as GFormula;
 use ndarray::{Array1, Array2, Array3, Axis};
@@ -79,8 +75,6 @@ use self::helpers::*;
 pub use builtins::BUILTIN_NAMES;
 pub use env::Env;
 pub use model::Model;
-#[cfg(feature = "glm")]
-#[cfg(feature = "timeseries")]
 #[cfg(feature = "ols")]
 pub use models::PenalizedModel;
 pub use value::{DiagResult, ErrorValue, ParallelItem, SendValue, Series, UserFn, Value};

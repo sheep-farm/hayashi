@@ -1818,6 +1818,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "hay-cli"
+version = "0.3.0-dev"
+dependencies = [
+ "anyhow",
+ "gag",
+ "hay-data",
+ "hay-frenchrs",
+ "hay-greeners",
+ "hayashi-lang",
+ "jupyter-protocol",
+ "jupyter-zmq-client",
+ "rustyline",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "uuid",
+ "zeromq",
+]
+
+[[package]]
 name = "hay-data"
 version = "0.3.0-dev"
 dependencies = [
@@ -1862,7 +1882,6 @@ dependencies = [
 name = "hayashi-lang"
 version = "0.3.0-dev"
 dependencies = [
- "anyhow",
  "arrow",
  "calamine",
  "chrono",
@@ -1872,14 +1891,10 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "hay-data",
- "hay-frenchrs",
- "hay-greeners",
  "hay-plugin-api",
  "indexmap",
  "instant",
  "js-sys",
- "jupyter-protocol",
- "jupyter-zmq-client",
  "libloading",
  "ndarray",
  "odbc-api",
@@ -1891,19 +1906,15 @@ dependencies = [
  "regex",
  "rusqlite",
  "rust_xlsxwriter",
- "rustyline",
  "serde",
  "serde_json",
  "statrs",
  "tempfile",
  "thiserror 2.0.20",
- "tokio",
  "ureq",
  "url",
- "uuid",
  "wasm-bindgen",
  "wasmi",
- "zeromq",
 ]
 
 [[package]]

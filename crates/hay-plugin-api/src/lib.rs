@@ -299,6 +299,7 @@ impl std::fmt::Debug for PluginObject {
 }
 
 /// Neutral value exchanged with plugins.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum PluginValue {
     Nil,
