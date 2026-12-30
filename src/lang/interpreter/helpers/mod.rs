@@ -14,3 +14,5 @@ mod ascii;
 pub(in crate::lang::interpreter) use ascii::*;
 mod stats;
 pub(in crate::lang::interpreter) use stats::*;
+mod distributions;
+pub(in crate::lang::interpreter) use distributions::*;

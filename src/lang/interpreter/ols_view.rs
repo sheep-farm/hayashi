@@ -1,5 +1,6 @@
 use crate::lang::error::{HayashiError, Result};
 use crate::lang::interpreter::model_view::ModelView;
+use crate::lang::interpreter::t_pvalue_two;
 use crate::lang::interpreter::value::Value;
 use greeners::linalg::LinalgInverse as _;
 use ndarray::{Array1, Array2};
@@ -154,7 +155,7 @@ impl OlsView {
                 Normal::new(0.0, 1.0).map_err(|error| HayashiError::Runtime(error.to_string()))?;
             2.0 * (1.0 - normal.cdf(t_stat.abs()))
         } else {
-            greeners::distributions::t_pvalue_two(t_stat, self.df_resid as f64)
+            t_pvalue_two(t_stat, self.df_resid as f64)
         };
         Ok((t_stat, p_value))
     }
@@ -210,7 +211,7 @@ impl OlsView {
         let vcov = self.vcov_homoskedastic()?;
         let se = grad.dot(&vcov.dot(&grad)).max(0.0).sqrt();
         let t = if se > 1e-15 { g_hat / se } else { f64::NAN };
-        let p = greeners::distributions::t_pvalue_two(t, self.df_resid as f64);
+        let p = t_pvalue_two(t, self.df_resid as f64);
         Ok((g_hat, se, t, p))
     }
 }

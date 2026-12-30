@@ -793,6 +793,7 @@ impl Plugin for GreenersPlugin {
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
             "panel_diag" => handle_panel_diag(args, options),
+            "transform" => handle_transform(args),
             "sur" => handle_sur(args, options),
             "threesl" => handle_threesl(args, options),
             "dfm" => handle_dfm(args, options),
@@ -5798,6 +5799,161 @@ fn parse_nonneg_option(
         _ => Err(PluginError::new(format!(
             "{context}: {key} must be a non-negative integer"
         ))),
+    }
+}
+
+fn plugin_value_string_vec(value: &PluginValue, name: &str) -> Result<Vec<String>, PluginError> {
+    match value {
+        PluginValue::Array(array) => {
+            if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
+                Ok(values.iter().map(|v| v.unwrap_or("").to_string()).collect())
+            } else {
+                Err(PluginError::new(format!("{name} must be strings")))
+            }
+        }
+        PluginValue::List(items) => items
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| PluginError::new(format!("{name} must be strings")))
+            })
+            .collect(),
+        _ => Err(PluginError::new(format!("{name} must be a string array"))),
+    }
+}
+
+fn handle_transform(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+    let op = arg(args, 0, "op")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("transform: op must be a string"))?;
+    match op {
+        "row_mean" | "row_sum" | "row_min" | "row_max" | "row_total" | "row_miss" => {
+            let columns = match arg(args, 1, "columns")? {
+                PluginValue::List(items) => items
+                    .iter()
+                    .map(|item| plugin_value_f64_vec(item, "column"))
+                    .collect::<Result<Vec<_>, _>>()?,
+                _ => return Err(PluginError::new("transform: columns must be a list")),
+            };
+            let result = match op {
+                "row_mean" => greeners::transforms::Transforms::row_mean(&columns),
+                "row_sum" => greeners::transforms::Transforms::row_sum(&columns),
+                "row_min" => greeners::transforms::Transforms::row_min(&columns),
+                "row_max" => greeners::transforms::Transforms::row_max(&columns),
+                "row_total" => greeners::transforms::Transforms::row_total(&columns),
+                "row_miss" => greeners::transforms::Transforms::row_miss(&columns),
+                _ => unreachable!(),
+            };
+            Ok(PluginValue::float_array(result))
+        }
+        "rank" | "cumsum" | "standardize" | "iqr" => {
+            let vals = plugin_value_f64_vec(arg(args, 1, "values")?, "values")?;
+            match op {
+                "rank" => Ok(PluginValue::float_array(
+                    greeners::transforms::Transforms::rank(&vals),
+                )),
+                "cumsum" => Ok(PluginValue::float_array(
+                    greeners::transforms::Transforms::cumsum(&vals),
+                )),
+                "standardize" => Ok(PluginValue::float_array(
+                    greeners::transforms::Transforms::standardize(&vals),
+                )),
+                "iqr" => Ok(PluginValue::Float(greeners::transforms::Transforms::iqr(
+                    &vals,
+                ))),
+                _ => unreachable!(),
+            }
+        }
+        "group" => {
+            let strings = plugin_value_string_vec(arg(args, 1, "values")?, "values")?;
+            Ok(PluginValue::float_array(
+                greeners::transforms::Transforms::group(&strings),
+            ))
+        }
+        "apply" | "apply2" | "apply3" => {
+            let func = arg(args, 1, "func")?
+                .as_str()
+                .ok_or_else(|| PluginError::new("transform: func must be a string"))?;
+            let a = plugin_value_f64_vec(arg(args, 2, "a")?, "a")?;
+            let result = if op == "apply" {
+                greeners::transforms::Transforms::apply(&a, func)
+            } else {
+                let b = plugin_value_f64_vec(arg(args, 3, "b")?, "b")?;
+                if op == "apply2" {
+                    greeners::transforms::Transforms::apply2(&a, &b, func)
+                } else {
+                    let c = plugin_value_f64_vec(arg(args, 4, "c")?, "c")?;
+                    greeners::transforms::Transforms::apply3(&a, &b, &c, func)
+                }
+            }
+            .map_err(|error| PluginError::new(format!("transform: {error}")))?;
+            Ok(PluginValue::float_array(result))
+        }
+        "regexm" | "regexr" | "regexra" | "regexs" => {
+            let s = arg(args, 1, "s")?
+                .as_str()
+                .ok_or_else(|| PluginError::new("transform: string must be text"))?;
+            let pattern = arg(args, 2, "pattern")?
+                .as_str()
+                .ok_or_else(|| PluginError::new("transform: pattern must be text"))?;
+            match op {
+                "regexm" => Ok(PluginValue::Bool(greeners::transforms::Transforms::regexm(
+                    s, pattern,
+                ))),
+                "regexs" => Ok(PluginValue::Text(
+                    greeners::transforms::Transforms::regexs(s, pattern).unwrap_or_default(),
+                )),
+                _ => {
+                    let replacement = arg(args, 3, "replacement")?
+                        .as_str()
+                        .ok_or_else(|| PluginError::new("transform: replacement must be text"))?;
+                    if op == "regexr" {
+                        Ok(PluginValue::Text(greeners::transforms::Transforms::regexr(
+                            s,
+                            pattern,
+                            replacement,
+                        )))
+                    } else {
+                        Ok(PluginValue::Text(
+                            greeners::transforms::Transforms::regexra(s, pattern, replacement),
+                        ))
+                    }
+                }
+            }
+        }
+        "regexm_vec" | "regexr_vec" | "regexra_vec" | "regexs_vec" => {
+            let strings = plugin_value_string_vec(arg(args, 1, "strings")?, "strings")?;
+            let pattern = arg(args, 2, "pattern")?
+                .as_str()
+                .ok_or_else(|| PluginError::new("transform: pattern must be text"))?;
+            let replacement = if op == "regexr_vec" || op == "regexra_vec" {
+                arg(args, 3, "replacement")?
+                    .as_str()
+                    .ok_or_else(|| PluginError::new("transform: replacement must be text"))?
+            } else {
+                ""
+            };
+            match op {
+                "regexm_vec" => Ok(PluginValue::float_array(
+                    greeners::transforms::Transforms::regexm_vec(&strings, pattern),
+                )),
+                "regexs_vec" => Ok(PluginValue::string_array(
+                    greeners::transforms::Transforms::regexs_vec(&strings, pattern),
+                )),
+                "regexr_vec" => Ok(PluginValue::string_array(
+                    greeners::transforms::Transforms::regexr_vec(&strings, pattern, replacement),
+                )),
+                "regexra_vec" => Ok(PluginValue::string_array(
+                    strings
+                        .iter()
+                        .map(|s| greeners::transforms::Transforms::regexra(s, pattern, replacement))
+                        .collect(),
+                )),
+                _ => unreachable!(),
+            }
+        }
+        other => Err(PluginError::new(format!("transform: unknown op '{other}'"))),
     }
 }
 

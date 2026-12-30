@@ -306,7 +306,7 @@ impl Interpreter {
         for (i, &rho) in res.acf.iter().enumerate() {
             let k = i + 1;
             q_accum += nf * (nf + 2.0) * rho * rho / (nf - k as f64);
-            let p_k = greeners::distributions::chi2_pvalue(q_accum, k as f64);
+            let p_k = chi2_pvalue(q_accum, k as f64);
             display.push_str(&format!(
                 "{:<6} {:>10.4} {:>10.4} {:>8.4} {:>3}\n",
                 k,

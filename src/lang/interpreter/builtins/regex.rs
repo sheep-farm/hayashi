@@ -24,9 +24,12 @@ impl Interpreter {
                         )
                     }
                 };
-                Ok(Value::Bool(greeners::transforms::Transforms::regexm(
-                    &s, &pat,
-                )))
+                let result =
+                    self.call_transform_plugin("regexm", vec![Value::Str(s), Value::Str(pat)])?;
+                Ok(match result {
+                    Value::Bool(flag) => Value::Bool(flag),
+                    _ => Value::Bool(false),
+                })
             }
             "regexr" => {
                 if args.len() < 3 {
@@ -54,9 +57,14 @@ impl Interpreter {
                         )
                     }
                 };
-                Ok(Value::Str(greeners::transforms::Transforms::regexr(
-                    &s, &pat, &rep,
-                )))
+                let result = self.call_transform_plugin(
+                    "regexr",
+                    vec![Value::Str(s), Value::Str(pat), Value::Str(rep)],
+                )?;
+                Ok(match result {
+                    Value::Str(text) => Value::Str(text),
+                    other => other,
+                })
             }
             "regexra" => {
                 if args.len() < 3 {
@@ -84,9 +92,14 @@ impl Interpreter {
                         )
                     }
                 };
-                Ok(Value::Str(greeners::transforms::Transforms::regexra(
-                    &s, &pat, &rep,
-                )))
+                let result = self.call_transform_plugin(
+                    "regexra",
+                    vec![Value::Str(s), Value::Str(pat), Value::Str(rep)],
+                )?;
+                Ok(match result {
+                    Value::Str(text) => Value::Str(text),
+                    other => other,
+                })
             }
             "regexs" => {
                 if args.len() < 2 {
@@ -104,10 +117,12 @@ impl Interpreter {
                         )
                     }
                 };
-                match greeners::transforms::Transforms::regexs(&s, &pat) {
-                    Some(m) => Ok(Value::Str(m)),
-                    None => Ok(Value::Str(String::new())),
-                }
+                let result =
+                    self.call_transform_plugin("regexs", vec![Value::Str(s), Value::Str(pat)])?;
+                Ok(match result {
+                    Value::Str(text) => Value::Str(text),
+                    _ => Value::Str(String::new()),
+                })
             }
             _ => unreachable!(),
         }

@@ -764,9 +764,14 @@ impl Interpreter {
                             ))
                         }
                     };
-                    return Ok(Some(ColResult::Float(
-                        greeners::transforms::Transforms::regexm_vec(&str_col.to_vec(), &pattern),
-                    )));
+                    let result = self.call_transform_plugin(
+                        "regexm_vec",
+                        vec![
+                            Self::string_value_list(&str_col.to_vec()),
+                            Value::Str(pattern),
+                        ],
+                    )?;
+                    return Ok(Some(ColResult::Float(Self::transform_f64_vec(&result)?)));
                 }
             }
         }
@@ -1099,15 +1104,20 @@ impl Interpreter {
             .iter()
             .map(|a| self.eval_col_expr(a, df))
             .collect::<Result<_>>()?;
-        Ok(Some(ColResult::Float(match func {
-            "rowmean" => greeners::transforms::Transforms::row_mean(&cols),
-            "rowsum" => greeners::transforms::Transforms::row_sum(&cols),
-            "rowmin" => greeners::transforms::Transforms::row_min(&cols),
-            "rowmax" => greeners::transforms::Transforms::row_max(&cols),
-            "rowtotal" => greeners::transforms::Transforms::row_total(&cols),
-            "rowmiss" => greeners::transforms::Transforms::row_miss(&cols),
+        let op = match func {
+            "rowmean" => "row_mean",
+            "rowsum" => "row_sum",
+            "rowmin" => "row_min",
+            "rowmax" => "row_max",
+            "rowtotal" => "row_total",
+            "rowmiss" => "row_miss",
             _ => unreachable!(),
-        })))
+        };
+        let cols_value = Value::List(Arc::new(
+            cols.iter().map(|col| Self::f64_value_list(col)).collect(),
+        ));
+        let result = self.call_transform_plugin(op, vec![cols_value])?;
+        Ok(Some(ColResult::Float(Self::transform_f64_vec(&result)?)))
     }
 
     fn eval_col_call_aggregation(
@@ -1122,25 +1132,30 @@ impl Interpreter {
         match func {
             "rank" => {
                 let vals = self.eval_col_expr(&args[0], df)?;
-                Ok(Some(ColResult::Float(
-                    greeners::transforms::Transforms::rank(&vals),
-                )))
+                let result =
+                    self.call_transform_plugin("rank", vec![Self::f64_value_list(&vals)])?;
+                Ok(Some(ColResult::Float(Self::transform_f64_vec(&result)?)))
             }
             "cumsum" => {
                 let vals = self.eval_col_expr(&args[0], df)?;
-                Ok(Some(ColResult::Float(
-                    greeners::transforms::Transforms::cumsum(&vals),
-                )))
+                let result =
+                    self.call_transform_plugin("cumsum", vec![Self::f64_value_list(&vals)])?;
+                Ok(Some(ColResult::Float(Self::transform_f64_vec(&result)?)))
             }
             "std" | "standardize" | "zscore" => {
                 let vals = self.eval_col_expr(&args[0], df)?;
-                Ok(Some(ColResult::Float(
-                    greeners::transforms::Transforms::standardize(&vals),
-                )))
+                let result =
+                    self.call_transform_plugin("standardize", vec![Self::f64_value_list(&vals)])?;
+                Ok(Some(ColResult::Float(Self::transform_f64_vec(&result)?)))
             }
             "iqr" => {
                 let vals = self.eval_col_expr(&args[0], df)?;
-                let iqr_val = greeners::transforms::Transforms::iqr(&vals);
+                let result =
+                    self.call_transform_plugin("iqr", vec![Self::f64_value_list(&vals)])?;
+                let iqr_val = match result {
+                    Value::Float(v) => v,
+                    _ => return Err(HayashiError::Runtime("iqr returned non-numeric".into())),
+                };
                 Ok(Some(ColResult::Float(vec![iqr_val; df.n_rows()])))
             }
             _ => Ok(None),
@@ -1176,9 +1191,9 @@ impl Interpreter {
         match func {
             "group" => {
                 let strs = col_to_strings(df, &col_name)?;
-                Ok(Some(ColResult::Float(
-                    greeners::transforms::Transforms::group(&strs),
-                )))
+                let result =
+                    self.call_transform_plugin("group", vec![Self::string_value_list(&strs)])?;
+                Ok(Some(ColResult::Float(Self::transform_f64_vec(&result)?)))
             }
             "date" => {
                 let strs = col_to_strings(df, &col_name)?;
@@ -1240,8 +1255,11 @@ impl Interpreter {
         df: &DataFrame,
     ) -> Result<ColResult> {
         let vals = self.eval_col_expr(&args[0], df)?;
-        match greeners::transforms::Transforms::apply(&vals, func) {
-            Ok(result) => Ok(ColResult::Float(result)),
+        match self.call_transform_plugin(
+            "apply",
+            vec![Value::Str(func.to_string()), Self::f64_value_list(&vals)],
+        ) {
+            Ok(result) => Ok(ColResult::Float(Self::transform_f64_vec(&result)?)),
             Err(_) => {
                 if let Some(Value::UserFn(uf)) = self.env.get(func).cloned() {
                     self.eval_col_run_userfn(uf, &vals, true)
@@ -1262,8 +1280,15 @@ impl Interpreter {
     ) -> Result<ColResult> {
         let a = self.eval_col_expr(&args[0], df)?;
         let b = self.eval_col_expr(&args[1], df)?;
-        match greeners::transforms::Transforms::apply2(&a, &b, func) {
-            Ok(result) => Ok(ColResult::Float(result)),
+        match self.call_transform_plugin(
+            "apply2",
+            vec![
+                Value::Str(func.to_string()),
+                Self::f64_value_list(&a),
+                Self::f64_value_list(&b),
+            ],
+        ) {
+            Ok(result) => Ok(ColResult::Float(Self::transform_f64_vec(&result)?)),
             Err(_) => Err(HayashiError::Runtime(format!(
                 "function '{func}' not supported in generate"
             ))),
@@ -1279,8 +1304,16 @@ impl Interpreter {
         let a = self.eval_col_expr(&args[0], df)?;
         let b = self.eval_col_expr(&args[1], df)?;
         let c = self.eval_col_expr(&args[2], df)?;
-        match greeners::transforms::Transforms::apply3(&a, &b, &c, func) {
-            Ok(result) => Ok(ColResult::Float(result)),
+        match self.call_transform_plugin(
+            "apply3",
+            vec![
+                Value::Str(func.to_string()),
+                Self::f64_value_list(&a),
+                Self::f64_value_list(&b),
+                Self::f64_value_list(&c),
+            ],
+        ) {
+            Ok(result) => Ok(ColResult::Float(Self::transform_f64_vec(&result)?)),
             Err(_) => Err(HayashiError::Runtime(format!(
                 "function '{func}' not supported in generate"
             ))),
@@ -1657,9 +1690,17 @@ impl Interpreter {
                 let strs = self.eval_str_col(&args[0], df)?;
                 let pattern = self.eval_str_scalar(&args[1], "regexr: pattern")?;
                 let replacement = self.eval_str_scalar(&args[2], "regexr: replacement")?;
-                Ok(Some(ColResult::String(
-                    greeners::transforms::Transforms::regexr_vec(&strs, &pattern, &replacement),
-                )))
+                let result = self.call_transform_plugin(
+                    "regexr_vec",
+                    vec![
+                        Self::string_value_list(&strs),
+                        Value::Str(pattern),
+                        Value::Str(replacement),
+                    ],
+                )?;
+                Ok(Some(ColResult::String(Self::transform_string_vec(
+                    &result,
+                )?)))
             }
             "regexra" => {
                 if args.len() != 3 {
@@ -1670,13 +1711,16 @@ impl Interpreter {
                 let strs = self.eval_str_col(&args[0], df)?;
                 let pattern = self.eval_str_scalar(&args[1], "regexra: pattern")?;
                 let replacement = self.eval_str_scalar(&args[2], "regexra: replacement")?;
-                Ok(Some(ColResult::String(
-                    strs.iter()
-                        .map(|s| {
-                            greeners::transforms::Transforms::regexra(s, &pattern, &replacement)
-                        })
-                        .collect(),
-                )))
+                Ok(Some(ColResult::String(Self::transform_string_vec(
+                    &self.call_transform_plugin(
+                        "regexra_vec",
+                        vec![
+                            Self::string_value_list(&strs),
+                            Value::Str(pattern),
+                            Value::Str(replacement),
+                        ],
+                    )?,
+                )?)))
             }
             "regexs" => {
                 if args.len() != 2 {
@@ -1686,9 +1730,13 @@ impl Interpreter {
                 }
                 let strs = self.eval_str_col(&args[0], df)?;
                 let pattern = self.eval_str_scalar(&args[1], "regexs: pattern")?;
-                Ok(Some(ColResult::String(
-                    greeners::transforms::Transforms::regexs_vec(&strs, &pattern),
-                )))
+                let result = self.call_transform_plugin(
+                    "regexs_vec",
+                    vec![Self::string_value_list(&strs), Value::Str(pattern)],
+                )?;
+                Ok(Some(ColResult::String(Self::transform_string_vec(
+                    &result,
+                )?)))
             }
             _ => Ok(None),
         }

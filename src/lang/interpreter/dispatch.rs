@@ -85,8 +85,11 @@ impl Interpreter {
                         _ => None,
                     };
                     if let Some(x) = x {
-                        if let Ok(res) = greeners::transforms::Transforms::apply(&[x], other) {
-                            return Ok(Value::Float(res[0]));
+                        if let Ok(Value::Float(value)) = self.call_transform_plugin(
+                            "apply",
+                            vec![Value::Str(other.to_string()), Self::f64_value_list(&[x])],
+                        ) {
+                            return Ok(Value::Float(value));
                         }
                     }
                 }
@@ -103,9 +106,15 @@ impl Interpreter {
                         _ => None,
                     };
                     if let (Some(a), Some(b)) = (xa, xb) {
-                        if let Ok(res) = greeners::transforms::Transforms::apply2(&[a], &[b], other)
-                        {
-                            return Ok(Value::Float(res[0]));
+                        if let Ok(Value::Float(value)) = self.call_transform_plugin(
+                            "apply2",
+                            vec![
+                                Value::Str(other.to_string()),
+                                Self::f64_value_list(&[a]),
+                                Self::f64_value_list(&[b]),
+                            ],
+                        ) {
+                            return Ok(Value::Float(value));
                         }
                     }
                 }

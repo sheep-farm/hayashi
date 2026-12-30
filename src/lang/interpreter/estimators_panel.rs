@@ -2746,7 +2746,7 @@ impl Interpreter {
             return Ok(diag(out));
         }
 
-        let p = greeners::distributions::chi2_pvalue(chi2, df as f64);
+        let p = chi2_pvalue(chi2, df as f64);
 
         let sig = if p < 0.01 {
             "***"

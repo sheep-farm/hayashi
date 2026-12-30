@@ -6,12 +6,8 @@ use crate::lang::lexer::Lexer;
 use crate::lang::parser::{parse_formula_text, Parser};
 #[cfg(feature = "greeners-diagnostics")]
 use greeners::diagnostics::Diagnostics;
-use greeners::distributions::chi2_pvalue;
-use greeners::distributions::f_pvalue;
-use greeners::distributions::logistic;
-use greeners::distributions::norm_pdf;
-use greeners::distributions::t_pvalue_two;
-use greeners::distributions::t_quantile;
+
+use crate::lang::interpreter::helpers::{chi2_pvalue, logistic, norm_pdf, t_quantile};
 use greeners::linalg::UPLO;
 use greeners::linalg::{LinalgEigh as _, LinalgInverse as _};
 #[cfg(feature = "greeners-diagnostics")]
@@ -1280,6 +1276,83 @@ impl Interpreter {
             _ => None,
         };
         Ok((tensor, k, names, lags, identification))
+    }
+
+    pub(super) fn call_transform_plugin(&mut self, op: &str, args: Vec<Value>) -> Result<Value> {
+        let mut full_args = Vec::with_capacity(args.len() + 1);
+        full_args.push(Value::Str(op.to_string()));
+        full_args.extend(args);
+        self.call_builtin_peer("ols", "transform", full_args, HashMap::new())?
+            .ok_or_else(|| {
+                HayashiError::Runtime(
+                    "transform: no plugin registered for builtin 'ols' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                )
+            })
+    }
+
+    pub(super) fn transform_f64_vec(value: &Value) -> Result<Vec<f64>> {
+        match value {
+            Value::Series(series) => series
+                .values
+                .iter()
+                .map(|item| match item {
+                    Value::Float(v) => Ok(*v),
+                    Value::Int(v) => Ok(*v as f64),
+                    _ => Err(HayashiError::Runtime(
+                        "transform response contains non-numeric values".into(),
+                    )),
+                })
+                .collect(),
+            Value::List(items) => items
+                .iter()
+                .map(|item| match item {
+                    Value::Float(v) => Ok(*v),
+                    Value::Int(v) => Ok(*v as f64),
+                    _ => Err(HayashiError::Runtime(
+                        "transform response contains non-numeric values".into(),
+                    )),
+                })
+                .collect(),
+            _ => Err(HayashiError::Runtime(
+                "transform returned a non-array value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn transform_string_vec(value: &Value) -> Result<Vec<String>> {
+        match value {
+            Value::Series(series) => series
+                .values
+                .iter()
+                .map(|item| match item {
+                    Value::Str(text) => Ok(text.clone()),
+                    _ => Err(HayashiError::Runtime(
+                        "transform response contains non-string values".into(),
+                    )),
+                })
+                .collect(),
+            Value::List(items) => items
+                .iter()
+                .map(|item| match item {
+                    Value::Str(text) => Ok(text.clone()),
+                    _ => Err(HayashiError::Runtime(
+                        "transform response contains non-string values".into(),
+                    )),
+                })
+                .collect(),
+            _ => Err(HayashiError::Runtime(
+                "transform returned a non-array value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn f64_value_list(values: &[f64]) -> Value {
+        Value::List(Arc::new(values.iter().map(|&v| Value::Float(v)).collect()))
+    }
+
+    pub(super) fn string_value_list(values: &[String]) -> Value {
+        Value::List(Arc::new(values.iter().cloned().map(Value::Str).collect()))
     }
 
     pub(super) fn call_panel_helper(
