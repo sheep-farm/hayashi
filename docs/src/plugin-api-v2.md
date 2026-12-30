@@ -339,6 +339,12 @@ and `greeners::isotonic` expose clustering, density and isotonic estimators
 with labels/centroids/responsibilities/support/density/block arrays in model
 extras and fit metadata for `glance()` and DAP expansion.
 
+`greeners::sur`, `greeners::threesl` and `greeners::dfm` expose system and
+dynamic-factor models; equation tables are packaged by the host into neutral
+tables, while flattened/system-R² views, equation name metadata and DFM factor
+series travel through generic plugin models (DFM factor prediction reads the
+factor extras).
+
 `greeners::mice_chained`, `greeners::reg_path`, `greeners::qrf_inf`,
 `greeners::tsne`, `greeners::umap`, `greeners::biplot`, `greeners::pca` and
 `greeners::factor` expose imputation, regularization paths, quantile-forest
@@ -479,8 +485,8 @@ rejects direct Greeners data/formula references in core code.
 `bkfilter`, `cffilter`, `adf`, `kpss`, `pp`, `za`, `granger`, `engle_granger`,
 `johansen`, `rf`, `gbm`, `mlp`, `qrf`, `xgboost`, `lstm`, `causalforest`,
 `grf`, `conformal`, `transformer`, `dr_learner`, `tmle`, `orf`,
-`mice_chained`, `reg_path`, `qrf_inf`, `tsne`, `umap`, `biplot`, `pca` and
-`factor` in this way, so registering it makes the corresponding
+`mice_chained`, `reg_path`, `qrf_inf`, `tsne`, `umap`, `biplot`, `pca`,
+`factor`, `sur`, `threesl` and `dfm` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

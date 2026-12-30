@@ -3414,8 +3414,9 @@ impl Interpreter {
             }
         }
 
-        // Build equations from formulas
-        let mut equations: Vec<greeners::Equation> = Vec::new();
+        let z_table = self.matrix_value_table("z", &z_instr)?;
+        let mut equation_tables: Vec<Value> = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         let mut eq_var_names: Vec<Vec<String>> = Vec::new();
         for arg in &args[1..] {
             let formula_ast = self.resolve_formula(arg)?;
@@ -3426,20 +3427,27 @@ impl Interpreter {
             let var_names = df
                 .formula_var_names(&g_formula)
                 .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            eq_var_names.push(var_names.clone());
-            equations.push(greeners::Equation {
-                y,
-                x,
-                name: formula_ast.lhs.clone(),
-                var_names,
-            });
+            equation_tables.push(self.equation_value_table(&y, &x)?);
+            names.push(formula_ast.lhs.clone());
+            eq_var_names.push(var_names);
         }
-        let result = greeners::ThreeSLS::fit(&equations, &z_instr)
-            .map_err(|e| self.rt_err(format!("threesl: {e}")))?;
-        Ok(Value::Model(Arc::new(ThreeSLSModel {
-            result: Arc::new(result),
-            eq_var_names,
-        })))
+        let nested_var_names: Vec<Value> = eq_var_names
+            .iter()
+            .map(|names| Value::List(Arc::new(names.iter().cloned().map(Value::Str).collect())))
+            .collect();
+        let plugin_args = vec![
+            z_table,
+            Value::List(Arc::new(equation_tables)),
+            Value::List(Arc::new(names.into_iter().map(Value::Str).collect())),
+            Value::List(Arc::new(nested_var_names)),
+        ];
+        if let Some(value) = self.call_builtin_plugin("threesl", plugin_args, HashMap::new())? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "threesl: no plugin registered for builtin 'threesl' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-timeseries")]
@@ -3486,21 +3494,21 @@ impl Interpreter {
             Some(Value::Float(v)) => *v as usize,
             _ => 1,
         };
-        let n = df.n_rows();
-        let k = var_names.len();
-        let mut data = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, vname) in var_names.iter().enumerate() {
-            let col = get_col_f64(&df, vname)?;
-            for (i, &v) in col.iter().enumerate() {
-                data[[i, j]] = v;
-            }
+        let _ = (k_factors, factor_order);
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("factors".into(), Value::Int(k_factors as i64));
+        plugin_options.insert("order".into(), Value::Int(factor_order as i64));
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("dfm", plugin_args, plugin_options)? {
+            return Ok(value);
         }
-        let result = greeners::dynamic_factor::DynamicFactor::fit(&data, k_factors, factor_order)
-            .map_err(|e| self.rt_err(format!("dfm: {e}")))?;
-        Ok(Value::Model(Arc::new(DFMModel {
-            result: Arc::new(result),
-            var_names,
-        })))
+        Err(HayashiError::Runtime(
+            "dfm: no plugin registered for builtin 'dfm' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-diagnostics")]

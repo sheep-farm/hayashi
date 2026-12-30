@@ -910,7 +910,8 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-        let mut equations: Vec<greeners::SurEquation> = Vec::new();
+        let mut equation_tables: Vec<Value> = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         let mut eq_var_names: Vec<Vec<String>> = Vec::new();
 
         for arg in &args[1..] {
@@ -922,19 +923,26 @@ impl Interpreter {
             let var_names = df
                 .formula_var_names(&g_formula)
                 .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+            equation_tables.push(self.equation_value_table(&y, &x)?);
+            names.push(formula_ast.lhs.clone());
             eq_var_names.push(var_names);
-            equations.push(greeners::SurEquation {
-                y,
-                x,
-                name: formula_ast.lhs.clone(),
-            });
         }
-        let result =
-            greeners::SUR::fit(&equations).map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::Model(Arc::new(SurModel {
-            result: Arc::new(result),
-            eq_var_names,
-        })))
+        let nested_var_names: Vec<Value> = eq_var_names
+            .iter()
+            .map(|names| Value::List(Arc::new(names.iter().cloned().map(Value::Str).collect())))
+            .collect();
+        let plugin_args = vec![
+            Value::List(Arc::new(equation_tables)),
+            Value::List(Arc::new(names.into_iter().map(Value::Str).collect())),
+            Value::List(Arc::new(nested_var_names)),
+        ];
+        if let Some(value) = self.call_builtin_plugin("sur", plugin_args, HashMap::new())? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "sur: no plugin registered for builtin 'sur' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(all(

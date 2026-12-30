@@ -294,6 +294,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   through `GreenersPlugin`; PCA prediction is handled generically from score
   extras, and `estimators_micro/ml.rs` has no remaining direct Greeners
   estimator calls.
+- **System/dynamic-factor plugin batch:** `sur`, `threesl` and `dfm` now run
+  through `GreenersPlugin` using neutral equation tables; removed the legacy
+  typed `SurModel`/`PcaModel`/`FactorModel`/`DFMModel`/`ThreeSLSModel`
+  wrappers from `models.rs`, and added generic DFM prediction from factor
+  extras.
 
 ### Changed
 

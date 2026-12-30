@@ -95,10 +95,8 @@ pub use env::Env;
 pub use model::Model;
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-timeseries")]
-pub use models::DFMModel;
-pub use models::PcaModel;
 #[cfg(feature = "greeners-ols")]
-pub use models::{PenalizedModel, SurModel, ThreeSLSModel};
+pub use models::PenalizedModel;
 pub use value::{DiagResult, ErrorValue, ParallelItem, SendValue, Series, UserFn, Value};
 
 fn t_critical_95(df: f64) -> f64 {
@@ -1282,6 +1280,33 @@ impl Interpreter {
             _ => None,
         };
         Ok((tensor, k, names, lags, identification))
+    }
+
+    pub(super) fn matrix_value_table(&self, prefix: &str, matrix: &Array2<f64>) -> Result<Value> {
+        let mut columns = indexmap::IndexMap::new();
+        for col in 0..matrix.ncols() {
+            columns.insert(
+                format!("{prefix}{col}"),
+                hay_data::Column::Float(matrix.column(col).to_owned()),
+            );
+        }
+        let df = hay_data::DataFrame::from_columns(columns)
+            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        Ok(Value::DataFrame(Arc::new(df)))
+    }
+
+    pub(super) fn equation_value_table(&self, y: &Array1<f64>, x: &Array2<f64>) -> Result<Value> {
+        let mut columns = indexmap::IndexMap::new();
+        columns.insert("y".to_string(), hay_data::Column::Float(y.clone()));
+        for col in 0..x.ncols() {
+            columns.insert(
+                format!("x{col}"),
+                hay_data::Column::Float(x.column(col).to_owned()),
+            );
+        }
+        let df = hay_data::DataFrame::from_columns(columns)
+            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        Ok(Value::DataFrame(Arc::new(df)))
     }
 
     pub fn has_plugin(&self, namespace: &str) -> bool {

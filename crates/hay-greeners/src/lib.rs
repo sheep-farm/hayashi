@@ -326,6 +326,18 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "sur",
+                function: "sur",
+            },
+            PluginBuiltin {
+                name: "threesl",
+                function: "threesl",
+            },
+            PluginBuiltin {
+                name: "dfm",
+                function: "dfm",
+            },
+            PluginBuiltin {
                 name: "mice_chained",
                 function: "mice_chained",
             },
@@ -780,6 +792,9 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "sur" => handle_sur(args, options),
+            "threesl" => handle_threesl(args, options),
+            "dfm" => handle_dfm(args, options),
             "mice_chained" => handle_mice_chained(args, options),
             "reg_path" => handle_reg_path(args, options),
             "qrf_inf" => handle_qrf_inf(args, options),
@@ -5783,6 +5798,368 @@ fn parse_nonneg_option(
             "{context}: {key} must be a non-negative integer"
         ))),
     }
+}
+
+fn plugin_nested_string_lists(
+    value: Option<&PluginValue>,
+) -> Result<Vec<Vec<String>>, PluginError> {
+    let items = match value {
+        Some(PluginValue::List(items)) => items,
+        _ => return Ok(Vec::new()),
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            PluginValue::List(values) => {
+                let mut row = Vec::with_capacity(values.len());
+                for value in values {
+                    row.push(
+                        value
+                            .as_str()
+                            .ok_or_else(|| PluginError::new("variable names must be strings"))?
+                            .to_string(),
+                    );
+                }
+                out.push(row);
+            }
+            PluginValue::Array(array) => {
+                if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
+                    out.push(values.iter().map(|v| v.unwrap_or("").to_string()).collect());
+                } else {
+                    return Err(PluginError::new("variable names must be strings"));
+                }
+            }
+            PluginValue::Text(text) => out.push(vec![text.clone()]),
+            _ => return Err(PluginError::new("variable names must be lists of strings")),
+        }
+    }
+    Ok(out)
+}
+
+fn equation_table_yx(
+    table: &PluginTable,
+    context: &str,
+) -> Result<(Array1<f64>, Array2<f64>), PluginError> {
+    let names: Vec<String> = table.columns.iter().map(|(name, _)| name.clone()).collect();
+    let y_name = names
+        .first()
+        .ok_or_else(|| PluginError::new(format!("{context}: empty equation table")))?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let x_names: Vec<String> = names.into_iter().skip(1).collect();
+    let x = if x_names.is_empty() {
+        Array2::zeros((y.len(), 0))
+    } else {
+        table_column_matrix(table, &x_names, context)?
+    };
+    Ok((y, x))
+}
+
+fn table_all_f64_matrix(table: &PluginTable, context: &str) -> Result<Array2<f64>, PluginError> {
+    let names: Vec<String> = table.columns.iter().map(|(name, _)| name.clone()).collect();
+    table_column_matrix(table, &names, context)
+}
+
+fn handle_sur(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let tables = match arg(args, 0, "equations")? {
+        PluginValue::List(items) => items
+            .iter()
+            .map(|item| match item {
+                PluginValue::Table(table) => Ok(table),
+                _ => Err(PluginError::new("sur: equations must be tables")),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        _ => {
+            return Err(PluginError::new(
+                "sur: first argument must be equation tables",
+            ))
+        }
+    };
+    let names = string_list(args.get(1))?.unwrap_or_default();
+    let eq_var_names = plugin_nested_string_lists(args.get(2))?;
+    let mut equations = Vec::with_capacity(tables.len());
+    for (index, table) in tables.iter().enumerate() {
+        let (y, x) = equation_table_yx(table, "sur")?;
+        let name = names
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| format!("eq{index}"));
+        equations.push(greeners::SurEquation { y, x, name });
+    }
+    let result =
+        greeners::SUR::fit(&equations).map_err(|error| PluginError::new(error.to_string()))?;
+    let thick = "═".repeat(78);
+    let thin = "─".repeat(78);
+    let mut display = String::new();
+    display.push_str(&format!("\n{thick}\n"));
+    display.push_str(&format!(
+        "{:^78}\n",
+        " Seemingly Unrelated Regressions (SUR) "
+    ));
+    display.push_str(&format!("{:^78}\n", "Zellner's Efficient Estimator"));
+    display.push_str(&format!("{thin}\n"));
+    display.push_str(" Cross-Equation Error Correlation (Σ):\n");
+    for row in result.sigma_cross.rows() {
+        display.push_str("  [");
+        for v in row {
+            display.push_str(&format!(" {:>8.4}", v));
+        }
+        display.push_str(" ]\n");
+    }
+    for (eq_index, eq) in result.equations.iter().enumerate() {
+        display.push_str(&format!("\n{:-^78}\n", format!(" Equation: {} ", eq.name)));
+        display.push_str(&format!(
+            "{:<20} {:>10} {:>10} {:>8} {:>8}\n",
+            "Variable", "Coef", "Std Err", "t", "P>|t|"
+        ));
+        display.push_str(&format!("{thin}\n"));
+        let vnames = eq_var_names.get(eq_index);
+        for i in 0..eq.params.len() {
+            let vname = vnames
+                .and_then(|names| names.get(i))
+                .map(|s| s.as_str())
+                .unwrap_or("?");
+            display.push_str(&format!(
+                "{:<20} {:>10.4} {:>10.4} {:>8.3} {:>8.3}\n",
+                vname, eq.params[i], eq.std_errors[i], eq.t_values[i], eq.p_values[i]
+            ));
+        }
+        display.push_str(&format!(" R² = {:.4}\n", eq.r_squared));
+    }
+    display.push_str(&format!("{thick}\n"));
+    let n_eq = result.equations.len();
+    let n_obs_approx = result
+        .equations
+        .first()
+        .map(|eq| eq.params.len())
+        .unwrap_or(0);
+    let summary = format!(
+        "SUR(equations={}, n≈{}), system-R2={:.4}",
+        n_eq, n_obs_approx, result.system_r2
+    );
+    let mut flat_names = Vec::new();
+    let mut params = Vec::new();
+    let mut std_errors = Vec::new();
+    let mut t_values = Vec::new();
+    let mut p_values = Vec::new();
+    for eq in &result.equations {
+        for i in 0..eq.params.len() {
+            flat_names.push(if i == 0 {
+                format!("{}:_cons", eq.name)
+            } else {
+                format!("{}:x{i}", eq.name)
+            });
+            params.push(eq.params[i]);
+            std_errors.push(eq.std_errors[i]);
+            t_values.push(eq.t_values[i]);
+            p_values.push(eq.p_values[i]);
+        }
+    }
+    let coefficients = coef_table(&flat_names, &params, &std_errors, &t_values, &p_values)?;
+    let mut model = PluginModel::new("SurResult", summary)
+        .with_coefficients(flat_names, params, std_errors, t_values, p_values)
+        .with_display(display);
+    model.fit.insert("n_equations".into(), n_eq as f64);
+    model.fit.insert("system_r2".into(), result.system_r2);
+    model.extras.insert(
+        "eq_var_names".into(),
+        PluginValue::List(
+            eq_var_names
+                .into_iter()
+                .map(|names| PluginValue::List(names.into_iter().map(PluginValue::Text).collect()))
+                .collect(),
+        ),
+    );
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("n_equations", PluginValue::Int(n_eq as i64)),
+            ("system_r2", PluginValue::Float(result.system_r2)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_threesl(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let z_table = match arg(args, 0, "instruments")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "threesl: first argument must be instruments table",
+            ))
+        }
+    };
+    let z = table_all_f64_matrix(z_table, "threesl")?;
+    let tables = match arg(args, 1, "equations")? {
+        PluginValue::List(items) => items
+            .iter()
+            .map(|item| match item {
+                PluginValue::Table(table) => Ok(table),
+                _ => Err(PluginError::new("threesl: equations must be tables")),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        _ => {
+            return Err(PluginError::new(
+                "threesl: second argument must be equation tables",
+            ))
+        }
+    };
+    let names = string_list(args.get(2))?.unwrap_or_default();
+    let eq_var_names = plugin_nested_string_lists(args.get(3))?;
+    let mut equations = Vec::with_capacity(tables.len());
+    for (index, table) in tables.iter().enumerate() {
+        let (y, x) = equation_table_yx(table, "threesl")?;
+        let name = names
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| format!("eq{index}"));
+        let var_names = eq_var_names.get(index).cloned().unwrap_or_default();
+        equations.push(greeners::Equation {
+            y,
+            x,
+            name,
+            var_names,
+        });
+    }
+    let result = greeners::ThreeSLS::fit(&equations, &z)
+        .map_err(|error| PluginError::new(format!("threesl: {error}")))?;
+    let n_eq = result.equations.len();
+    let n_obs_approx = result
+        .equations
+        .first()
+        .map(|eq| eq.params.len())
+        .unwrap_or(0);
+    let summary = format!(
+        "3SLS(equations={}, n≈{}), system-R2={:.4}",
+        n_eq, n_obs_approx, result.system_r2
+    );
+    let display = result.to_string();
+    let mut flat_names = Vec::new();
+    let mut params = Vec::new();
+    let mut std_errors = Vec::new();
+    let mut t_values = Vec::new();
+    let mut p_values = Vec::new();
+    for eq in &result.equations {
+        for i in 0..eq.params.len() {
+            let base = eq
+                .var_names
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| format!("x{i}"));
+            flat_names.push(format!("{}:{}", eq.name, base));
+            params.push(eq.params[i]);
+            std_errors.push(eq.std_errors[i]);
+            t_values.push(eq.t_values[i]);
+            p_values.push(eq.p_values[i]);
+        }
+    }
+    let coefficients = coef_table(&flat_names, &params, &std_errors, &t_values, &p_values)?;
+    let mut model = PluginModel::new("ThreeSLSResult", summary)
+        .with_coefficients(flat_names, params, std_errors, t_values, p_values)
+        .with_display(display);
+    model.fit.insert("n_equations".into(), n_eq as f64);
+    model.fit.insert("system_r2".into(), result.system_r2);
+    model.extras.insert(
+        "eq_var_names".into(),
+        PluginValue::List(
+            eq_var_names
+                .into_iter()
+                .map(|names| PluginValue::List(names.into_iter().map(PluginValue::Text).collect()))
+                .collect(),
+        ),
+    );
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("n_equations", PluginValue::Int(n_eq as i64)),
+            ("system_r2", PluginValue::Float(result.system_r2)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_dfm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["factors", "order"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "dfm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_names = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("dfm: variable list is empty"))?;
+    let n_factors = parse_nonneg_option(options, "factors", 2, "dfm")?;
+    let factor_order = parse_nonneg_option(options, "order", 1, "dfm")?;
+    let data = table_column_matrix(table, &var_names, "dfm")?;
+    let result = greeners::dynamic_factor::DynamicFactor::fit(&data, n_factors, factor_order)
+        .map_err(|error| PluginError::new(format!("dfm: {error}")))?;
+    let summary = format!(
+        "Dynamic Factor Model(factors={}, n={})",
+        result.n_factors, result.n_obs
+    );
+    let display = result.to_string();
+    let n = result.n_vars;
+    let params = result.sigma_obs.mapv(|x| 1.0 - x);
+    let std_errors = Array1::from_elem(n, f64::NAN);
+    let test_values = Array1::zeros(n);
+    let p_values = Array1::ones(n);
+    let mut model = PluginModel::new("DFMResult", summary)
+        .with_coefficients(
+            var_names.clone(),
+            params.to_vec(),
+            std_errors.to_vec(),
+            test_values.to_vec(),
+            p_values.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_factors".into(), result.n_factors as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.extras.insert(
+        "var_names".into(),
+        PluginValue::List(var_names.iter().cloned().map(PluginValue::Text).collect()),
+    );
+    model.extras.insert(
+        "factors".into(),
+        PluginValue::List(
+            result
+                .factors
+                .columns()
+                .into_iter()
+                .map(|column| PluginValue::float_array(column.to_vec()))
+                .collect(),
+        ),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_factors", PluginValue::Int(result.n_factors as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn handle_mice_chained(

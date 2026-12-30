@@ -697,6 +697,9 @@ impl Interpreter {
             (Value::Model(m), k) if m.type_name() == "PcaResult" => {
                 Self::predict_pca_generic(&m.to_model_view(), k)
             }
+            (Value::Model(m), k) if m.type_name() == "DFMResult" => {
+                Self::predict_dfm_generic(&m.to_model_view(), k)
+            }
             (Value::Model(m), _) if m.type_name() == "MiceResult" => Self::unsupported_predict(
                 "mice",
                 "MICE returns multiple datasets; access via model pooling",
@@ -904,6 +907,61 @@ impl Interpreter {
     }
 
     #[allow(clippy::needless_range_loop)]
+    fn predict_dfm_generic(
+        view: &crate::lang::interpreter::model_view::ModelView,
+        kind: &str,
+    ) -> Result<Vec<f64>> {
+        let n_factors = match view.fit.get("n_factors") {
+            Some(Value::Int(value)) => *value as usize,
+            Some(Value::Float(value)) => *value as usize,
+            _ => 0,
+        };
+        if let Some(rest) = kind.strip_prefix('f') {
+            let idx = rest
+                .parse::<usize>()
+                .map(|n| n.saturating_sub(1))
+                .unwrap_or(0);
+            if idx >= n_factors {
+                return Err(HayashiError::Runtime(format!(
+                    "predict dfm: factor f{} does not exist — model has {} factors",
+                    idx + 1,
+                    n_factors
+                )));
+            }
+            let column = match view.extras.get("factors") {
+                Some(Value::List(columns)) => columns.get(idx),
+                _ => None,
+            };
+            let values = match column {
+                Some(Value::Series(series)) => series
+                    .values
+                    .iter()
+                    .map(|value| match value {
+                        Value::Float(v) => Some(*v),
+                        Value::Int(v) => Some(*v as f64),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>(),
+                Some(Value::List(items)) => items
+                    .iter()
+                    .map(|value| match value {
+                        Value::Float(v) => Some(*v),
+                        Value::Int(v) => Some(*v as f64),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>(),
+                _ => None,
+            };
+            values.ok_or_else(|| {
+                HayashiError::Runtime(format!("predict dfm: factor f{} is not available", idx + 1))
+            })
+        } else {
+            Err(HayashiError::Runtime(format!(
+                "predict dfm: kind '{kind}' unknown — use: f1, f2, ... (1-based index of latent factor)"
+            )))
+        }
+    }
+
     fn predict_pca_generic(
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
@@ -1300,51 +1358,6 @@ impl Interpreter {
             k => Err(HayashiError::Runtime(format!(
                 "predict ZIP/ZINB: kind '{k}' unknown — use: count, pr0"
             ))),
-        }
-    }
-    #[allow(dead_code)]
-    fn predict_pca_vals(&self, m: &PcaModel, kind: &str) -> Result<Vec<f64>> {
-        if kind.starts_with("pc") && kind.len() > 2 {
-            let comp: usize = kind[2..].parse::<usize>().map_err(|_| {
-                HayashiError::Runtime(format!(
-                    "predict PCA: '{kind}' invalid — use pcN where N=1..{}",
-                    m.result.n_components
-                ))
-            })?;
-            if comp == 0 || comp > m.result.n_components {
-                return Err(HayashiError::Runtime(format!(
-                    "predict PCA: component {comp} out of range 1..{}",
-                    m.result.n_components
-                )));
-            }
-            Ok(m.result.scores.column(comp - 1).to_vec())
-        } else {
-            Err(HayashiError::Runtime(format!(
-                "predict PCA: kind '{kind}' unknown — use: pc1, pc2, ..., pc{}",
-                m.result.n_components
-            )))
-        }
-    }
-    #[cfg(feature = "greeners-timeseries")]
-    #[allow(dead_code)]
-    fn predict_dfm_vals(&self, m: &DFMModel, kind: &str) -> Result<Vec<f64>> {
-        if let Some(rest) = kind.strip_prefix('f') {
-            let idx = rest
-                .parse::<usize>()
-                .map(|n| n.saturating_sub(1))
-                .unwrap_or(0);
-            if idx >= m.result.n_factors {
-                return Err(HayashiError::Runtime(format!(
-                    "predict dfm: factor f{} does not exist — model has {} factors",
-                    idx + 1,
-                    m.result.n_factors
-                )));
-            }
-            Ok(m.result.factors.column(idx).to_vec())
-        } else {
-            Err(HayashiError::Runtime(format!(
-                "predict dfm: kind '{kind}' unknown — use: f1, f2, ... (1-based index of latent factor)"
-            )))
         }
     }
     #[cfg(feature = "greeners-timeseries")]

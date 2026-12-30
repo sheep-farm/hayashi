@@ -1195,3 +1195,33 @@ assert(glance(dfct)["n_factors"][0] == 2, "direct factor")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_system_and_factor_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y1": [3.1,4.9,7.2,8.8,11.1,12.9,15.2,16.8,19.1,20.9,23.2,24.8,27.1,28.9,31.2,32.8],
+  "y2": [2.2,3.1,4.8,5.9,7.3,8.1,9.8,10.9,12.2,13.1,14.8,15.9,17.3,18.1,19.8,20.9],
+  "x1": [1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0],
+  "x2": [2.0,1.0,3.0,2.0,4.0,3.0,5.0,4.0,6.0,5.0,7.0,6.0,8.0,7.0,9.0,8.0],
+  "z1": [1.2,0.8,2.1,1.5,3.3,2.2,4.5,3.1,5.8,4.0,7.1,5.2,8.9,6.5,10.1,7.8],
+  "z2": [3.0,2.0,4.0,3.0,5.0,4.0,6.0,5.0,7.0,6.0,8.0,7.0,9.0,8.0,10.0,9.0]
+})
+let s = sur(df, y1 ~ x1, y2 ~ x2)
+assert(glance(s)["n_equations"][0] == 2, "sur equations")
+let ds = greeners::sur([dataframe({"y": [1.7,2.2,4.4,3.9], "x0": [1.0,1.0,1.0,1.0], "x1": [1.0,2.0,3.0,4.0]}), dataframe({"y": [2.3,4.1,3.7,6.2], "x0": [1.0,1.0,1.0,1.0], "x1": [1.0,2.0,3.0,4.0]})], ["y1", "y2"], [["_cons", "x1"], ["_cons", "x1"]])
+assert(glance(ds)["n_equations"][0] == 2, "direct sur")
+
+let t = threesl(df, y1 ~ x1 + z1, y2 ~ x2 + z2, instruments=["z1", "z2"])
+assert(glance(t)["n_equations"][0] == 2, "threesl equations")
+let f = dfm(df, y1, y2, factors=1)
+assert(glance(f)["n_factors"][0] == 1, "dfm factors")
+predict df fac = f, "f1"
+let dfct = greeners::dfm(df, ["y1", "y2"], factors=1)
+assert(glance(dfct)["n_factors"][0] == 1, "direct dfm")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
