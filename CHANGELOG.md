@@ -376,6 +376,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Remaining post-estimation orchestration moved to `hay-econ`:** `vecm`,
+  `var`, `irf`, `fevd`, `arima`/`sarima`, `autoreg`, `ardl`, `kalman` and
+  `forecast` now live in `crates/hay-econ/src/timeseries.rs`; the core
+  `post_estimation_ts` module was removed. Argument/formula adaptation,
+  DataFrame assembly and display are in the extension, while plugin calls and
+  tensor helpers stay behind `HostContext`.
 - **`lincom`/`nlcom` moved to `hay-econ`:** linear and delta-method
   nonlinear post-estimation orchestration, coefficient-name binding,
   numerical gradients and display now live in `crates/hay-econ`; the core

@@ -11,7 +11,7 @@ use crate::lang::error::{HayashiError, Result};
 use crate::lang::interpreter::value::{DiagResult, Value};
 use crate::lang::interpreter::Interpreter;
 use hay_data::{DataFrame, Formula as DataFormula};
-use ndarray::{Array1, Array2};
+use ndarray::{Array1, Array2, Array3};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -63,6 +63,26 @@ impl<'a> HostContext<'a> {
     pub fn resolve_formula_allow_no_intercept(&mut self, expr: &Expr) -> Result<Formula> {
         self.interp.resolve_formula_allow_no_intercept(expr)
     }
+    pub fn resolve_formula(&mut self, expr: &Expr) -> Result<Formula> {
+        self.interp.resolve_formula(expr)
+    }
+
+    pub fn maybe_filter_df(&mut self, df: &Arc<DataFrame>, opts: &[Opt]) -> Result<Arc<DataFrame>> {
+        self.interp.maybe_filter_df(df, opts)
+    }
+
+    pub fn resolve_var_list(&mut self, args: &[Expr], df: &DataFrame) -> Result<Vec<String>> {
+        self.interp.resolve_var_list(args, df)
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn prepare_formula(
+        &mut self,
+        formula: &Formula,
+        df: &Arc<DataFrame>,
+    ) -> Result<(Arc<DataFrame>, DataFormula, Vec<String>)> {
+        self.interp.prepare_formula(formula, df)
+    }
 
     #[allow(clippy::type_complexity)]
     pub fn prepare_formula_allow_no_intercept(
@@ -92,6 +112,45 @@ impl<'a> HostContext<'a> {
         options: HashMap<String, Value>,
     ) -> Result<Value> {
         self.interp.call_greeners_helper(function, args, options)
+    }
+    pub fn call_builtin_plugin(
+        &mut self,
+        builtin: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        self.interp.call_builtin_plugin(builtin, args, options)
+    }
+
+    pub fn call_builtin_peer(
+        &mut self,
+        builtin: &str,
+        function: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        self.interp
+            .call_builtin_peer(builtin, function, args, options)
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn plugin_tensor_result(
+        &mut self,
+        builtin: &str,
+        helper: &str,
+        model_val: Value,
+        steps: usize,
+        error_prefix: &str,
+    ) -> Result<(Array3<f64>, usize, Vec<String>, usize, Option<String>)> {
+        self.interp
+            .plugin_tensor_result(builtin, helper, model_val, steps, error_prefix)
+    }
+
+    pub fn column_f64(&self, df: &DataFrame, name: &str) -> Result<Array1<f64>> {
+        let col = df
+            .get_column(name)
+            .map_err(|_| HayashiError::Runtime(format!("column '{name}' not found")))?;
+        Ok(col.to_float())
     }
     pub fn remove_value(&mut self, name: &str) {
         self.interp.env.remove(name);

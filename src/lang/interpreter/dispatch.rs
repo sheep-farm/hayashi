@@ -67,7 +67,6 @@ impl Interpreter {
         try_group!(eval_call_estimators_misc);
         try_group!(eval_call_estimators_timeseries);
         try_group!(eval_call_data_manipulation);
-        try_group!(eval_call_post_estimation_ts);
         try_group!(eval_call_descriptive_lang);
         try_group!(eval_call_estimators_panel);
         try_group!(eval_call_estimators_micro);

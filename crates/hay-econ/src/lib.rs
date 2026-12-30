@@ -8,6 +8,7 @@ mod diagnostics;
 mod iv;
 mod margins;
 mod post_estimation;
+mod timeseries;
 
 use hayashi_lang::lang::ast::{Expr, Opt};
 use hayashi_lang::lang::error::Result;
@@ -55,6 +56,21 @@ impl HostExtension for EconExtension {
             "margins_plot",
             "nlcom",
             "lincom",
+            "vecm",
+            "var",
+            "irf",
+            "fevd",
+            "arima",
+            "sarima",
+            "autoreg",
+            "ar",
+            "ardl",
+            "kalman",
+            "kfilter",
+            "ssm",
+            "forecast",
+            "fcast",
+            "predict_h",
         ]
     }
 
@@ -85,6 +101,15 @@ impl HostExtension for EconExtension {
             "marginsplot" | "margins_plot" => Some(margins::marginsplot(host, args, opt_map)?),
             "nlcom" => Some(post_estimation::nlcom(host, args)?),
             "lincom" => Some(post_estimation::lincom(host, args, opt_map)?),
+            "vecm" => Some(timeseries::vecm(host, args, opt_map)?),
+            "var" => Some(timeseries::var(host, args, opt_map)?),
+            "irf" => Some(timeseries::irf(host, args, opt_map)?),
+            "fevd" => Some(timeseries::fevd(host, args, opt_map)?),
+            "arima" | "sarima" => Some(timeseries::arima(host, func, args, opt_map)?),
+            "autoreg" | "ar" => Some(timeseries::autoreg(host, args, opts, opt_map)?),
+            "ardl" => Some(timeseries::ardl(host, args, opts, opt_map)?),
+            "kalman" | "kfilter" | "ssm" => Some(timeseries::kalman(host, args, opt_map)?),
+            "forecast" | "fcast" | "predict_h" => Some(timeseries::forecast(host, args, opt_map)?),
             _ => None,
         };
         Ok(value)
