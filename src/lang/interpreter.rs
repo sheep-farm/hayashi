@@ -1282,6 +1282,108 @@ impl Interpreter {
         Ok((tensor, k, names, lags, identification))
     }
 
+    pub(super) fn call_panel_helper(
+        &mut self,
+        op: &str,
+        args: Vec<Value>,
+        mut options: HashMap<String, Value>,
+    ) -> Result<Value> {
+        options.insert("op".into(), Value::Str(op.to_string()));
+        self.call_builtin_peer("panel_tobit", "panel_diag", args, options)?
+            .ok_or_else(|| {
+                HayashiError::Runtime(
+                    "panel diagnostics: no plugin registered for builtin 'panel_tobit' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                )
+            })
+    }
+
+    pub(super) fn helper_f64(value: &Value, key: &str) -> Result<f64> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::Float(value)) => Ok(*value),
+                Some(Value::Int(value)) => Ok(*value as f64),
+                _ => Err(HayashiError::Runtime(format!(
+                    "panel helper response missing numeric '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "panel helper returned a non-dict value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn helper_i64(value: &Value, key: &str) -> Result<i64> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::Int(value)) => Ok(*value),
+                Some(Value::Float(value)) => Ok(*value as i64),
+                _ => Err(HayashiError::Runtime(format!(
+                    "panel helper response missing integer '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "panel helper returned a non-dict value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn helper_str(value: &Value, key: &str) -> Result<String> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::Str(text)) => Ok(text.clone()),
+                _ => Err(HayashiError::Runtime(format!(
+                    "panel helper response missing string '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "panel helper returned a non-dict value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn helper_vec_f64(value: &Value, key: &str) -> Result<Vec<f64>> {
+        match value {
+            Value::Dict(dict) => match dict.get(key) {
+                Some(Value::List(items)) => items
+                    .iter()
+                    .map(|item| match item {
+                        Value::Float(v) => Ok(*v),
+                        Value::Int(v) => Ok(*v as f64),
+                        _ => Err(HayashiError::Runtime(format!(
+                            "panel helper '{key}' contains non-numeric values"
+                        ))),
+                    })
+                    .collect(),
+                Some(Value::Series(series)) => series
+                    .values
+                    .iter()
+                    .map(|item| match item {
+                        Value::Float(v) => Ok(*v),
+                        Value::Int(v) => Ok(*v as f64),
+                        _ => Err(HayashiError::Runtime(format!(
+                            "panel helper '{key}' contains non-numeric values"
+                        ))),
+                    })
+                    .collect(),
+                _ => Err(HayashiError::Runtime(format!(
+                    "panel helper response missing array '{key}'"
+                ))),
+            },
+            _ => Err(HayashiError::Runtime(
+                "panel helper returned a non-dict value".into(),
+            )),
+        }
+    }
+
+    pub(super) fn f64_list_value(values: &[f64]) -> Value {
+        Value::List(Arc::new(values.iter().map(|&v| Value::Float(v)).collect()))
+    }
+
+    pub(super) fn i64_list_value(values: &[i64]) -> Value {
+        Value::List(Arc::new(values.iter().map(|&v| Value::Int(v)).collect()))
+    }
+
     pub(super) fn matrix_value_table(&self, prefix: &str, matrix: &Array2<f64>) -> Result<Value> {
         let mut columns = indexmap::IndexMap::new();
         for col in 0..matrix.ncols() {

@@ -792,6 +792,7 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "panel_diag" => handle_panel_diag(args, options),
             "sur" => handle_sur(args, options),
             "threesl" => handle_threesl(args, options),
             "dfm" => handle_dfm(args, options),
@@ -5796,6 +5797,427 @@ fn parse_nonneg_option(
         None | Some(PluginValue::Nil) => Ok(default),
         _ => Err(PluginError::new(format!(
             "{context}: {key} must be a non-negative integer"
+        ))),
+    }
+}
+
+fn plugin_value_i64_vec(value: &PluginValue, name: &str) -> Result<Vec<i64>, PluginError> {
+    match value {
+        PluginValue::Array(array) => {
+            if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+                Ok(values.iter().map(|value| value.unwrap_or(0)).collect())
+            } else if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+                Ok(values
+                    .iter()
+                    .map(|value| value.unwrap_or(f64::NAN) as i64)
+                    .collect())
+            } else {
+                Err(PluginError::new(format!("{name} must be integer")))
+            }
+        }
+        PluginValue::List(items) => items
+            .iter()
+            .map(|item| {
+                item.as_i64()
+                    .ok_or_else(|| PluginError::new(format!("{name} must be integer")))
+            })
+            .collect(),
+        _ => Err(PluginError::new(format!("{name} must be an array"))),
+    }
+}
+
+fn handle_panel_diag(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let op = option_string(options, "op")?
+        .ok_or_else(|| PluginError::new("panel_diag: op option is required"))?;
+    let dict = |entries: Vec<(&str, PluginValue)>| PluginValue::dict(entries);
+    match op.as_str() {
+        "bootstrap_stats" => {
+            let table = match arg(args, 0, "boot")? {
+                PluginValue::Table(table) => table,
+                _ => {
+                    return Err(PluginError::new(
+                        "bootstrap_stats: first argument must be a table",
+                    ))
+                }
+            };
+            let alpha = match options.get("alpha") {
+                Some(PluginValue::Float(value)) => *value,
+                Some(PluginValue::Int(value)) => *value as f64,
+                None | Some(PluginValue::Nil) => 0.05,
+                _ => return Err(PluginError::new("bootstrap_stats: alpha must be numeric")),
+            };
+            let boot_coefs = table_all_f64_matrix(table, "bootstrap_stats")?;
+            let se = greeners::Bootstrap::bootstrap_se(&boot_coefs);
+            let (ci_low, ci_high) = greeners::Bootstrap::percentile_ci(&boot_coefs, alpha);
+            Ok(dict(vec![
+                ("se", PluginValue::float_array(se.to_vec())),
+                ("ci_low", PluginValue::float_array(ci_low.to_vec())),
+                ("ci_high", PluginValue::float_array(ci_high.to_vec())),
+            ]))
+        }
+        "bootstrap_pairs" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let table = match arg(args, 1, "x")? {
+                PluginValue::Table(table) => table,
+                _ => {
+                    return Err(PluginError::new(
+                        "bootstrap_pairs: second argument must be a table",
+                    ))
+                }
+            };
+            let x = table_all_f64_matrix(table, "bootstrap_pairs")?;
+            let n_boot = parse_nonneg_option(options, "n_boot", 1000, "bootstrap_pairs")?;
+            let alpha = match options.get("alpha") {
+                Some(PluginValue::Float(value)) => *value,
+                Some(PluginValue::Int(value)) => *value as f64,
+                None | Some(PluginValue::Nil) => 0.05,
+                _ => return Err(PluginError::new("bootstrap_pairs: alpha must be numeric")),
+            };
+            let boot_coefs = greeners::Bootstrap::pairs_bootstrap(&y, &x, n_boot)
+                .map_err(|error| PluginError::new(error.to_string()))?;
+            let se = greeners::Bootstrap::bootstrap_se(&boot_coefs);
+            let (ci_low, ci_high) = greeners::Bootstrap::percentile_ci(&boot_coefs, alpha);
+            let replicates = PluginValue::List(
+                boot_coefs
+                    .columns()
+                    .into_iter()
+                    .map(|column| PluginValue::float_array(column.to_vec()))
+                    .collect(),
+            );
+            Ok(dict(vec![
+                ("se", PluginValue::float_array(se.to_vec())),
+                ("ci_low", PluginValue::float_array(ci_low.to_vec())),
+                ("ci_high", PluginValue::float_array(ci_high.to_vec())),
+                ("replicates", replicates),
+            ]))
+        }
+        "pooled_ols" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let table = match arg(args, 1, "x")? {
+                PluginValue::Table(table) => table,
+                _ => {
+                    return Err(PluginError::new(
+                        "pooled_ols: second argument must be a table",
+                    ))
+                }
+            };
+            let x = table_all_f64_matrix(table, "pooled_ols")?;
+            let ols = greeners::OLS::fit(&y, &x, greeners::CovarianceType::NonRobust)
+                .map_err(|error| PluginError::new(error.to_string()))?;
+            let residuals = &y - &x.dot(&ols.params);
+            Ok(dict(vec![
+                ("params", PluginValue::float_array(ols.params.to_vec())),
+                ("residuals", PluginValue::float_array(residuals.to_vec())),
+                ("sigma", PluginValue::Float(ols.sigma)),
+                ("df_resid", PluginValue::Int(ols.df_resid as i64)),
+            ]))
+        }
+        "goldfeld_quandt" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            let split = match options.get("split") {
+                Some(PluginValue::Float(value)) => *value,
+                Some(PluginValue::Int(value)) => *value as f64,
+                None | Some(PluginValue::Nil) => 0.2,
+                _ => return Err(PluginError::new("goldfeld_quandt: split must be numeric")),
+            };
+            let (f, p, df1, df2) =
+                greeners::SpecificationTests::goldfeld_quandt_test(&residuals, split)
+                    .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("f_stat", PluginValue::Float(f)),
+                ("p_value", PluginValue::Float(p)),
+                ("df1", PluginValue::Int(df1 as i64)),
+                ("df2", PluginValue::Int(df2 as i64)),
+            ]))
+        }
+        "breusch_pagan" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            let table = match arg(args, 1, "x")? {
+                PluginValue::Table(table) => table,
+                _ => {
+                    return Err(PluginError::new(
+                        "breusch_pagan: second argument must be a table",
+                    ))
+                }
+            };
+            let x = table_all_f64_matrix(table, "breusch_pagan")?;
+            let (lm, p) = greeners::Diagnostics::breusch_pagan(&residuals, &x)
+                .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("lm_stat", PluginValue::Float(lm)),
+                ("p_value", PluginValue::Float(p)),
+            ]))
+        }
+        "bplm" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            let ids = plugin_value_i64_vec(arg(args, 1, "ids")?, "ids")?;
+            let mut mapping = BTreeMap::new();
+            let mut next = 0usize;
+            let entity_ids: Vec<usize> = ids
+                .into_iter()
+                .map(|id| {
+                    *mapping.entry(id).or_insert_with(|| {
+                        let value = next;
+                        next += 1;
+                        value
+                    })
+                })
+                .collect();
+            let (lm, p) = greeners::PanelDiagnostics::breusch_pagan_lm(&residuals, &entity_ids)
+                .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("lm_stat", PluginValue::Float(lm)),
+                ("p_value", PluginValue::Float(p)),
+            ]))
+        }
+        "pesaran_cd" => {
+            let residuals = Array1::from(plugin_value_f64_vec(
+                arg(args, 0, "residuals")?,
+                "residuals",
+            )?);
+            let ids = plugin_value_i64_vec(arg(args, 1, "ids")?, "ids")?;
+            let mut mapping = BTreeMap::new();
+            let mut next = 0usize;
+            let entity_ids: Vec<usize> = ids
+                .into_iter()
+                .map(|id| {
+                    *mapping.entry(id).or_insert_with(|| {
+                        let value = next;
+                        next += 1;
+                        value
+                    })
+                })
+                .collect();
+            let (cd, p) = greeners::PanelDiagnostics::pesaran_cd(&residuals, &entity_ids)
+                .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("cd_stat", PluginValue::Float(cd)),
+                ("p_value", PluginValue::Float(p)),
+            ]))
+        }
+        "f_test_fe" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let table = match arg(args, 1, "x")? {
+                PluginValue::Table(table) => table,
+                _ => {
+                    return Err(PluginError::new(
+                        "f_test_fe: second argument must be a table",
+                    ))
+                }
+            };
+            let x = table_all_f64_matrix(table, "f_test_fe")?;
+            let ssr_fe = arg(args, 2, "ssr_fe")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("f_test_fe: ssr_fe must be numeric"))?;
+            let n = arg(args, 3, "n")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("f_test_fe: n must be integer"))?
+                as usize;
+            let n_entities = arg(args, 4, "n_entities")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("f_test_fe: n_entities must be integer"))?
+                as usize;
+            let k = arg(args, 5, "k")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("f_test_fe: k must be integer"))?
+                as usize;
+            let ols = greeners::OLS::fit(&y, &x, greeners::CovarianceType::NonRobust)
+                .map_err(|error| PluginError::new(error.to_string()))?;
+            let ssr_pooled = ols.sigma.powi(2) * ols.df_resid as f64;
+            let (f, p) = greeners::PanelDiagnostics::f_test_fixed_effects(
+                ssr_pooled, ssr_fe, n, n_entities, k,
+            )
+            .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("f_stat", PluginValue::Float(f)),
+                ("p_value", PluginValue::Float(p)),
+                ("ssr_pooled", PluginValue::Float(ssr_pooled)),
+            ]))
+        }
+        "chamberlain" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let table = match arg(args, 1, "x")? {
+                PluginValue::Table(table) => table,
+                _ => {
+                    return Err(PluginError::new(
+                        "chamberlain: second argument must be a table",
+                    ))
+                }
+            };
+            let x = table_all_f64_matrix(table, "chamberlain")?;
+            let ids = plugin_value_i64_vec(arg(args, 2, "ids")?, "ids")?;
+            let time = plugin_value_f64_vec(arg(args, 3, "time")?, "time")?;
+            let (f_stat, p, k_active, df_denom, n_entities, t_count) =
+                greeners::PanelDiagnostics::chamberlain(&y, &x, &ids, &time)
+                    .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("f_stat", PluginValue::Float(f_stat)),
+                ("p_value", PluginValue::Float(p)),
+                ("k_active", PluginValue::Int(k_active as i64)),
+                ("df_denom", PluginValue::Int(df_denom as i64)),
+                ("n_entities", PluginValue::Int(n_entities as i64)),
+                ("t_count", PluginValue::Int(t_count as i64)),
+            ]))
+        }
+        "ab_test" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let table = match arg(args, 1, "x")? {
+                PluginValue::Table(table) => table,
+                _ => return Err(PluginError::new("ab_test: second argument must be a table")),
+            };
+            let x = table_all_f64_matrix(table, "ab_test")?;
+            let ids = plugin_value_i64_vec(arg(args, 2, "ids")?, "ids")?;
+            let time = plugin_value_f64_vec(arg(args, 3, "time")?, "time")?;
+            let (m1, p1, m2, p2) =
+                greeners::PanelDiagnostics::arellano_bond_test(&y, &x, &ids, &time)
+                    .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("m1", PluginValue::Float(m1)),
+                ("p1", PluginValue::Float(p1)),
+                ("m2", PluginValue::Float(m2)),
+                ("p2", PluginValue::Float(p2)),
+            ]))
+        }
+        "mundlak" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let table = match arg(args, 1, "x")? {
+                PluginValue::Table(table) => table,
+                _ => return Err(PluginError::new("mundlak: second argument must be a table")),
+            };
+            let x = table_all_f64_matrix(table, "mundlak")?;
+            let ids = plugin_value_i64_vec(arg(args, 2, "ids")?, "ids")?;
+            let (f_stat, p, k, gamma, gamma_se) = greeners::PanelDiagnostics::mundlak(&y, &x, &ids)
+                .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("f_stat", PluginValue::Float(f_stat)),
+                ("p_value", PluginValue::Float(p)),
+                ("k", PluginValue::Int(k as i64)),
+                ("gamma", PluginValue::float_array(gamma.to_vec())),
+                ("gamma_se", PluginValue::float_array(gamma_se.to_vec())),
+            ]))
+        }
+        "wooldridge" => {
+            let y = Array1::from(plugin_value_f64_vec(arg(args, 0, "y")?, "y")?);
+            let table = match arg(args, 1, "x")? {
+                PluginValue::Table(table) => table,
+                _ => {
+                    return Err(PluginError::new(
+                        "wooldridge: second argument must be a table",
+                    ))
+                }
+            };
+            let x = table_all_f64_matrix(table, "wooldridge")?;
+            let ids = plugin_value_i64_vec(arg(args, 2, "ids")?, "ids")?;
+            let time = plugin_value_f64_vec(arg(args, 3, "time")?, "time")?;
+            let (rho, t_stat, p, n_pairs) =
+                greeners::PanelDiagnostics::wooldridge_serial(&y, &x, &ids, &time)
+                    .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("rho", PluginValue::Float(rho)),
+                ("t_stat", PluginValue::Float(t_stat)),
+                ("p_value", PluginValue::Float(p)),
+                ("n_pairs", PluginValue::Int(n_pairs as i64)),
+            ]))
+        }
+        "lr_test" => {
+            let ll_r = arg(args, 0, "ll_r")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("lr_test: ll_r must be numeric"))?;
+            let ll_u = arg(args, 1, "ll_u")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("lr_test: ll_u must be numeric"))?;
+            let k_r = arg(args, 2, "k_r")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("lr_test: k_r must be integer"))?
+                as usize;
+            let k_u = arg(args, 3, "k_u")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("lr_test: k_u must be integer"))?
+                as usize;
+            let result = greeners::ModelSelection::lr_test(ll_r, ll_u, k_r, k_u)
+                .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![
+                ("display", PluginValue::Text(result.to_string())),
+                ("lr_stat", PluginValue::Float(result.lr_stat)),
+                ("df", PluginValue::Int(result.df as i64)),
+                ("p_value", PluginValue::Float(result.p_value)),
+                ("ll_restricted", PluginValue::Float(result.ll_restricted)),
+                (
+                    "ll_unrestricted",
+                    PluginValue::Float(result.ll_unrestricted),
+                ),
+            ]))
+        }
+        "akaike_weights" => {
+            let aics = plugin_value_f64_vec(arg(args, 0, "aics")?, "aics")?;
+            let (deltas, weights) = greeners::ModelSelection::akaike_weights(&aics);
+            Ok(dict(vec![
+                ("deltas", PluginValue::float_array(deltas)),
+                ("weights", PluginValue::float_array(weights)),
+            ]))
+        }
+        "robust_hausman" => {
+            let fe_beta = Array1::from(plugin_value_f64_vec(arg(args, 0, "fe_beta")?, "fe_beta")?);
+            let re_beta = Array1::from(plugin_value_f64_vec(arg(args, 1, "re_beta")?, "re_beta")?);
+            let fe_vcov = match arg(args, 2, "fe_vcov")? {
+                PluginValue::Table(table) => table_all_f64_matrix(table, "robust_hausman")?,
+                _ => return Err(PluginError::new("robust_hausman: fe_vcov must be a table")),
+            };
+            let re_vcov = match arg(args, 3, "re_vcov")? {
+                PluginValue::Table(table) => table_all_f64_matrix(table, "robust_hausman")?,
+                _ => return Err(PluginError::new("robust_hausman: re_vcov must be a table")),
+            };
+            let result = greeners::panel_robust::RobustHausman::compare_arrays(
+                &fe_beta, &re_beta, &fe_vcov, &re_vcov, None,
+            )
+            .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![(
+                "display",
+                PluginValue::Text(result.to_string()),
+            )]))
+        }
+        "robust_ftest" => {
+            let beta = Array1::from(plugin_value_f64_vec(arg(args, 0, "beta")?, "beta")?);
+            let vcov = match arg(args, 1, "vcov")? {
+                PluginValue::Table(table) => table_all_f64_matrix(table, "robust_ftest")?,
+                _ => return Err(PluginError::new("robust_ftest: vcov must be a table")),
+            };
+            let indices = plugin_value_i64_vec(arg(args, 2, "indices")?, "indices")?
+                .into_iter()
+                .map(|value| value as usize)
+                .collect::<Vec<_>>();
+            let names = string_list(args.get(3))?;
+            let n = arg(args, 4, "n")?
+                .as_i64()
+                .ok_or_else(|| PluginError::new("robust_ftest: n must be integer"))?
+                as usize;
+            let result = greeners::panel_robust::RobustFTest::test(
+                &beta,
+                &vcov,
+                &indices,
+                names.as_deref(),
+                n,
+            )
+            .map_err(|error| PluginError::new(error.to_string()))?;
+            Ok(dict(vec![(
+                "display",
+                PluginValue::Text(result.to_string()),
+            )]))
+        }
+        other => Err(PluginError::new(format!(
+            "panel_diag: unknown op '{other}'"
         ))),
     }
 }

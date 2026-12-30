@@ -299,6 +299,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   typed `SurModel`/`PcaModel`/`FactorModel`/`DFMModel`/`ThreeSLSModel`
   wrappers from `models.rs`, and added generic DFM prediction from factor
   extras.
+- **Panel diagnostics peer helpers:** bootstrap/specification/panel-test
+  computations now go through the `panel_diag` peer operation on
+  `GreenersPlugin`, removing direct Greeners bootstrap, OLS-pooled,
+  specification-test and panel-diagnostic calls from `estimators_panel.rs` and
+  `panel_diagnostics.rs` (only a distribution helper call remains).
 
 ### Changed
 

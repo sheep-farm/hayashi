@@ -241,8 +241,15 @@ impl Interpreter {
             )));
         }
 
-        let boot_se = greeners::Bootstrap::bootstrap_se(&boot_coefs);
-        let (ci_lo, ci_hi) = greeners::Bootstrap::percentile_ci(&boot_coefs, alpha);
+        let boot_table = self.matrix_value_table("c", &boot_coefs)?;
+        let helper = self.call_panel_helper(
+            "bootstrap_stats",
+            vec![boot_table],
+            HashMap::from([("alpha".into(), Value::Float(alpha))]),
+        )?;
+        let boot_se = Self::helper_vec_f64(&helper, "se")?;
+        let ci_lo = Self::helper_vec_f64(&helper, "ci_low")?;
+        let ci_hi = Self::helper_vec_f64(&helper, "ci_high")?;
 
         let thick = "═".repeat(76);
         let thin = "─".repeat(76);
@@ -358,10 +365,48 @@ impl Interpreter {
         let ols = OlsView::require(&model_val, "bootse")?;
         {
             let y_vec = ols.y_obs();
-            let boot_coefs = greeners::Bootstrap::pairs_bootstrap(&y_vec, &ols.x, n_boot)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let boot_se = greeners::Bootstrap::bootstrap_se(&boot_coefs);
-            let (ci_lo, ci_hi) = greeners::Bootstrap::percentile_ci(&boot_coefs, alpha);
+            let y_value = Self::f64_list_value(y_vec.as_slice().unwrap_or(&[]));
+            let x_table = self.matrix_value_table("x", &ols.x)?;
+            let helper = self.call_panel_helper(
+                "bootstrap_pairs",
+                vec![y_value, x_table],
+                HashMap::from([
+                    ("n_boot".into(), Value::Int(n_boot as i64)),
+                    ("alpha".into(), Value::Float(alpha)),
+                ]),
+            )?;
+            let boot_se = Self::helper_vec_f64(&helper, "se")?;
+            let ci_lo = Self::helper_vec_f64(&helper, "ci_low")?;
+            let ci_hi = Self::helper_vec_f64(&helper, "ci_high")?;
+            let replicate_columns: Vec<Vec<f64>> = match &helper {
+                Value::Dict(dict) => match dict.get("replicates") {
+                    Some(Value::List(columns)) => columns
+                        .iter()
+                        .map(|column| match column {
+                            Value::Series(series) => series
+                                .values
+                                .iter()
+                                .map(|value| match value {
+                                    Value::Float(v) => *v,
+                                    Value::Int(v) => *v as f64,
+                                    _ => f64::NAN,
+                                })
+                                .collect(),
+                            Value::List(items) => items
+                                .iter()
+                                .map(|value| match value {
+                                    Value::Float(v) => *v,
+                                    Value::Int(v) => *v as f64,
+                                    _ => f64::NAN,
+                                })
+                                .collect(),
+                            _ => Vec::new(),
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                },
+                _ => Vec::new(),
+            };
             let thick = "═".repeat(76);
             let thin = "─".repeat(76);
             let mut display = String::new();
@@ -441,7 +486,10 @@ impl Interpreter {
                     .get(j)
                     .cloned()
                     .unwrap_or_else(|| format!("x{j}"));
-                let col: Vec<f64> = (0..n_boot).map(|i| boot_coefs[[i, j]]).collect();
+                let col: Vec<f64> = replicate_columns
+                    .get(j)
+                    .cloned()
+                    .unwrap_or_else(|| vec![f64::NAN; n_boot]);
                 rep_columns.insert(
                     col_name,
                     hay_data::Column::Float(ndarray::Array1::from(col)),
@@ -651,9 +699,17 @@ impl Interpreter {
             Some(Value::Int(v)) => *v as f64,
             _ => 0.2,
         };
-        let (f, p, df1, df2) =
-            greeners::SpecificationTests::goldfeld_quandt_test(&ols.residuals, split)
-                .map_err(|e| self.rt_err(format!("gqtest: {e}")))?;
+        let helper = self.call_panel_helper(
+            "goldfeld_quandt",
+            vec![Self::f64_list_value(
+                ols.residuals.as_slice().unwrap_or(&[]),
+            )],
+            HashMap::from([("split".into(), Value::Float(split))]),
+        )?;
+        let f = Self::helper_f64(&helper, "f_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let df1 = Self::helper_i64(&helper, "df1")? as usize;
+        let df2 = Self::helper_i64(&helper, "df2")? as usize;
         let sig = Self::panel_sig_stars(p);
         let sep = "─".repeat(56);
         let conclusion = if p < 0.05 {
@@ -713,8 +769,17 @@ impl Interpreter {
         }
         let model_val = self.eval_expr(&args[0])?;
         let ols = OlsView::require(&model_val, "bphet")?;
-        let (lm, p) = greeners::Diagnostics::breusch_pagan(&ols.residuals, &ols.x)
-            .map_err(|e| self.rt_err(format!("bphet: {e}")))?;
+        let x_table = self.matrix_value_table("x", &ols.x)?;
+        let helper = self.call_panel_helper(
+            "breusch_pagan",
+            vec![
+                Self::f64_list_value(ols.residuals.as_slice().unwrap_or(&[])),
+                x_table,
+            ],
+            HashMap::new(),
+        )?;
+        let lm = Self::helper_f64(&helper, "lm_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
         let k = ols.x.ncols().saturating_sub(1);
         let sig = Self::panel_sig_stars(p);
         let sep = "─".repeat(56);
@@ -801,10 +866,17 @@ impl Interpreter {
         let (y_vec, x_mat) = df
             .to_design_matrix(&g_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        // OLS pooled to obtain residuals
-        let ols_pooled = greeners::OLS::fit(&y_vec, &x_mat, greeners::CovarianceType::NonRobust)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let resids = &y_vec - &x_mat.dot(&ols_pooled.params);
+        // OLS pooled to obtain residuals via plugin helper
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let pooled = self.call_panel_helper(
+            "pooled_ols",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+            ],
+            HashMap::new(),
+        )?;
+        let resids = ndarray::Array1::from(Self::helper_vec_f64(&pooled, "residuals")?);
         // Convert id to usize
         let id_vals = get_col_f64(&df, &id_col)?;
         let mut id_map: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
@@ -820,8 +892,18 @@ impl Interpreter {
                 })
             })
             .collect();
-        let (lm, p) = greeners::PanelDiagnostics::breusch_pagan_lm(&resids, &entity_ids)
-            .map_err(HayashiError::Runtime)?;
+        let ids_i64: Vec<i64> = id_vals.iter().map(|&v| v as i64).collect();
+        let helper = self.call_panel_helper(
+            "bplm",
+            vec![
+                Self::f64_list_value(resids.as_slice().unwrap_or(&[])),
+                Self::i64_list_value(&ids_i64),
+            ],
+            HashMap::new(),
+        )?;
+        let lm = Self::helper_f64(&helper, "lm_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let _ = entity_ids;
         let n = resids.len();
         let n_entities = id_map.len();
         let t_bar = n as f64 / n_entities as f64;
@@ -1195,7 +1277,13 @@ impl Interpreter {
             labels.push(label);
             aics.push(-2.0 * ll + 2.0 * k as f64);
         }
-        let (deltas, weights) = greeners::ModelSelection::akaike_weights(&aics);
+        let helper = self.call_panel_helper(
+            "akaike_weights",
+            vec![Self::f64_list_value(&aics)],
+            HashMap::new(),
+        )?;
+        let deltas = Self::helper_vec_f64(&helper, "deltas")?;
+        let weights = Self::helper_vec_f64(&helper, "weights")?;
         let mut out = std::collections::HashMap::new();
         for (i, label) in labels.iter().enumerate() {
             out.insert(label.clone(), Value::Float(weights[i]));
@@ -1261,18 +1349,35 @@ impl Interpreter {
         };
         let (ll_r, k_r) = extract(&v_r)?;
         let (ll_u, k_u) = extract(&v_u)?;
-        let result = greeners::ModelSelection::lr_test(ll_r, ll_u, k_r, k_u)
-            .map_err(HayashiError::Runtime)?;
-        print!("{result}");
+        let helper = self.call_panel_helper(
+            "lr_test",
+            vec![
+                Value::Float(ll_r),
+                Value::Float(ll_u),
+                Value::Int(k_r as i64),
+                Value::Int(k_u as i64),
+            ],
+            HashMap::new(),
+        )?;
+        print!("{}", Self::helper_str(&helper, "display")?);
         let mut map = HashMap::new();
         map.insert("test".into(), Value::Str("Likelihood-Ratio Test".into()));
-        map.insert("lr_stat".into(), Value::Float(result.lr_stat));
-        map.insert("df".into(), Value::Int(result.df as i64));
-        map.insert("p_value".into(), Value::Float(result.p_value));
-        map.insert("ll_restricted".into(), Value::Float(result.ll_restricted));
+        map.insert(
+            "lr_stat".into(),
+            Value::Float(Self::helper_f64(&helper, "lr_stat")?),
+        );
+        map.insert("df".into(), Value::Int(Self::helper_i64(&helper, "df")?));
+        map.insert(
+            "p_value".into(),
+            Value::Float(Self::helper_f64(&helper, "p_value")?),
+        );
+        map.insert(
+            "ll_restricted".into(),
+            Value::Float(Self::helper_f64(&helper, "ll_restricted")?),
+        );
         map.insert(
             "ll_unrestricted".into(),
-            Value::Float(result.ll_unrestricted),
+            Value::Float(Self::helper_f64(&helper, "ll_unrestricted")?),
         );
         Ok(Value::Dict(Arc::new(map)))
     }
@@ -1500,19 +1605,27 @@ impl Interpreter {
         let n_entities = fit_number("n_entities")? as usize;
         let k = fe_view.params.len();
 
-        // Pooled OLS (com intercept)
+        // Pooled OLS (com intercept) + FE F-test via plugin helper
         let (y_pool, x_pool) = df
             .to_design_matrix(&g_formula_base)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let ols = greeners::OLS::fit(&y_pool, &x_pool, greeners::CovarianceType::NonRobust)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let ssr_pooled = ols.sigma.powi(2) * ols.df_resid as f64;
         let ssr_fe = sigma_fe.powi(2) * df_resid_fe;
-
-        let (f_stat, p) =
-            greeners::PanelDiagnostics::f_test_fixed_effects(ssr_pooled, ssr_fe, n, n_entities, k)
-                .map_err(HayashiError::Runtime)?;
+        let x_pool_table = self.matrix_value_table("x", &x_pool)?;
+        let helper = self.call_panel_helper(
+            "f_test_fe",
+            vec![
+                Self::f64_list_value(y_pool.as_slice().unwrap_or(&[])),
+                x_pool_table,
+                Value::Float(ssr_fe),
+                Value::Int(n as i64),
+                Value::Int(n_entities as i64),
+                Value::Int(k as i64),
+            ],
+            HashMap::new(),
+        )?;
+        let f_stat = Self::helper_f64(&helper, "f_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let ssr_pooled = Self::helper_f64(&helper, "ssr_pooled")?;
 
         let df_num = n_entities - 1;
         let df_denom = n - n_entities - k;
@@ -1584,9 +1697,16 @@ impl Interpreter {
         let (y_vec, x_mat) = df
             .to_design_matrix(&g_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let ols = greeners::OLS::fit(&y_vec, &x_mat, greeners::CovarianceType::NonRobust)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let residuals = ols.residuals(&y_vec, &x_mat);
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let pooled = self.call_panel_helper(
+            "pooled_ols",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+            ],
+            HashMap::new(),
+        )?;
+        let residuals = ndarray::Array1::from(Self::helper_vec_f64(&pooled, "residuals")?);
 
         // Entity IDs
         let entity_ids: Vec<usize> = if let Ok(ids) = df.get_int(&id_col) {
@@ -1608,8 +1728,17 @@ impl Interpreter {
         };
         let t_bar = residuals.len() as f64 / n_entities as f64;
 
-        let (cd, p) = greeners::PanelDiagnostics::pesaran_cd(&residuals, &entity_ids)
-            .map_err(HayashiError::Runtime)?;
+        let ids_i64: Vec<i64> = entity_ids.iter().map(|&v| v as i64).collect();
+        let helper = self.call_panel_helper(
+            "pesaran_cd",
+            vec![
+                Self::f64_list_value(residuals.as_slice().unwrap_or(&[])),
+                Self::i64_list_value(&ids_i64),
+            ],
+            HashMap::new(),
+        )?;
+        let cd = Self::helper_f64(&helper, "cd_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
 
         let sig = if p < 0.01 {
             "***"
@@ -1671,14 +1800,20 @@ impl Interpreter {
         let (formula_ast, df, _df_name, id_col) = self.extract_panel_args(args, opt_map)?;
         let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
 
-        // OLS pooled to obtain residuals
+        // OLS pooled to obtain residuals via plugin helper
         let (y_vec, x_mat) = df
             .to_design_matrix(&g_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let ols = greeners::OLS::fit(&y_vec, &x_mat, greeners::CovarianceType::NonRobust)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let residuals = ols.residuals(&y_vec, &x_mat);
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let pooled = self.call_panel_helper(
+            "pooled_ols",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+            ],
+            HashMap::new(),
+        )?;
+        let residuals = ndarray::Array1::from(Self::helper_vec_f64(&pooled, "residuals")?);
 
         // Entity IDs → usize
         let entity_ids: Vec<usize> = if let Ok(ids) = df.get_int(&id_col) {
@@ -1701,8 +1836,17 @@ impl Interpreter {
         };
         let t_bar = n as f64 / n_entities as f64;
 
-        let (lm, p) = greeners::PanelDiagnostics::breusch_pagan_lm(&residuals, &entity_ids)
-            .map_err(HayashiError::Runtime)?;
+        let ids_i64: Vec<i64> = entity_ids.iter().map(|&v| v as i64).collect();
+        let helper = self.call_panel_helper(
+            "bplm",
+            vec![
+                Self::f64_list_value(residuals.as_slice().unwrap_or(&[])),
+                Self::i64_list_value(&ids_i64),
+            ],
+            HashMap::new(),
+        )?;
+        let lm = Self::helper_f64(&helper, "lm_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
 
         let sig = Self::panel_sig_stars(p);
         let verdict = if p < 0.05 {
@@ -1794,9 +1938,23 @@ impl Interpreter {
             )));
         };
 
-        let (f_stat, p, k_active, df_denom, n_entities, t_count) =
-            greeners::PanelDiagnostics::chamberlain(&y_vec, &x_mat, &entity_ids, &time_vals)
-                .map_err(HayashiError::Runtime)?;
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let helper = self.call_panel_helper(
+            "chamberlain",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+                Self::i64_list_value(&entity_ids),
+                Self::f64_list_value(&time_vals),
+            ],
+            HashMap::new(),
+        )?;
+        let f_stat = Self::helper_f64(&helper, "f_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let k_active = Self::helper_i64(&helper, "k_active")? as usize;
+        let df_denom = Self::helper_i64(&helper, "df_denom")? as usize;
+        let n_entities = Self::helper_i64(&helper, "n_entities")? as usize;
+        let t_count = Self::helper_i64(&helper, "t_count")? as usize;
 
         let n_obs = y_vec.len();
         let df1 = k_active;
@@ -1907,9 +2065,21 @@ impl Interpreter {
             s.len()
         };
 
-        let (f_stat, p, k, gamma_hat, gamma_se) =
-            greeners::PanelDiagnostics::mundlak(&y_vec, &x_mat, &entity_ids)
-                .map_err(HayashiError::Runtime)?;
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let helper = self.call_panel_helper(
+            "mundlak",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+                Self::i64_list_value(&entity_ids),
+            ],
+            HashMap::new(),
+        )?;
+        let f_stat = Self::helper_f64(&helper, "f_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let k = Self::helper_i64(&helper, "k")? as usize;
+        let gamma_hat = Self::helper_vec_f64(&helper, "gamma")?;
+        let gamma_se = Self::helper_vec_f64(&helper, "gamma_se")?;
 
         let df1 = k;
         let df2_exact = if n > 2 * k + 1 { n - 2 * k - 1 } else { 1 };
@@ -2253,9 +2423,21 @@ impl Interpreter {
             s.len()
         };
 
-        let (m1, p1, m2, p2) =
-            greeners::PanelDiagnostics::arellano_bond_test(&y_vec, &x_mat, &entity_ids, &time_vals)
-                .map_err(HayashiError::Runtime)?;
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let helper = self.call_panel_helper(
+            "ab_test",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+                Self::i64_list_value(&entity_ids),
+                Self::f64_list_value(&time_vals),
+            ],
+            HashMap::new(),
+        )?;
+        let m1 = Self::helper_f64(&helper, "m1")?;
+        let p1 = Self::helper_f64(&helper, "p1")?;
+        let m2 = Self::helper_f64(&helper, "m2")?;
+        let p2 = Self::helper_f64(&helper, "p2")?;
 
         let sig = |p: f64| {
             if p < 0.01 {
@@ -2398,9 +2580,21 @@ impl Interpreter {
             s.len()
         };
 
-        let (rho, t_stat, p, n_pairs) =
-            greeners::PanelDiagnostics::wooldridge_serial(&y_vec, &x_mat, &entity_ids, &time_vals)
-                .map_err(HayashiError::Runtime)?;
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let helper = self.call_panel_helper(
+            "wooldridge",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+                Self::i64_list_value(&entity_ids),
+                Self::f64_list_value(&time_vals),
+            ],
+            HashMap::new(),
+        )?;
+        let rho = Self::helper_f64(&helper, "rho")?;
+        let t_stat = Self::helper_f64(&helper, "t_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let n_pairs = Self::helper_i64(&helper, "n_pairs")? as usize;
 
         let df_t = n_entities - 1;
         let sig = if p < 0.01 {
@@ -2656,12 +2850,19 @@ impl Interpreter {
             re_vcov[(idx, idx)] = re.std_errors[*j].powi(2);
         }
 
-        let result = greeners::panel_robust::RobustHausman::compare_arrays(
-            &fe_beta, &re_beta, &fe_vcov, &re_vcov, None,
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(diag(format!("{result}")))
+        let fe_vcov_table = self.matrix_value_table("v", &fe_vcov)?;
+        let re_vcov_table = self.matrix_value_table("v", &re_vcov)?;
+        let helper = self.call_panel_helper(
+            "robust_hausman",
+            vec![
+                Self::f64_list_value(fe_beta.as_slice().unwrap_or(&[])),
+                Self::f64_list_value(re_beta.as_slice().unwrap_or(&[])),
+                fe_vcov_table,
+                re_vcov_table,
+            ],
+            HashMap::new(),
+        )?;
+        Ok(diag(Self::helper_str(&helper, "display")?))
     }
 
     #[cfg(feature = "greeners-panel")]
@@ -2734,11 +2935,20 @@ impl Interpreter {
             names
         };
 
-        let result =
-            greeners::panel_robust::RobustFTest::test(&beta, &vcov, &indices, Some(&names_ref), n)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        Ok(diag(format!("{result}")))
+        let vcov_table = self.matrix_value_table("v", &vcov)?;
+        let indices_i64: Vec<i64> = indices.iter().map(|&i| i as i64).collect();
+        let helper = self.call_panel_helper(
+            "robust_ftest",
+            vec![
+                Self::f64_list_value(beta.as_slice().unwrap_or(&[])),
+                vcov_table,
+                Self::i64_list_value(&indices_i64),
+                Value::List(Arc::new(names_ref.into_iter().map(Value::Str).collect())),
+                Value::Int(n as i64),
+            ],
+            HashMap::new(),
+        )?;
+        Ok(diag(Self::helper_str(&helper, "display")?))
     }
 
     #[cfg(feature = "greeners-diagnostics")]

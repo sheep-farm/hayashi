@@ -61,9 +61,21 @@ impl Interpreter {
             .map(|&v| v as i64)
             .collect();
         let time_vals: Vec<f64> = get_col_f64(&df, &time_col)?.to_vec();
-        let (rho, t_stat, p, n_pairs) =
-            greeners::PanelDiagnostics::wooldridge_serial(&y_vec, &x_mat, &id_vals, &time_vals)
-                .map_err(HayashiError::Runtime)?;
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let helper = self.call_panel_helper(
+            "wooldridge",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+                Self::i64_list_value(&id_vals),
+                Self::f64_list_value(&time_vals),
+            ],
+            HashMap::new(),
+        )?;
+        let rho = Self::helper_f64(&helper, "rho")?;
+        let t_stat = Self::helper_f64(&helper, "t_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let n_pairs = Self::helper_i64(&helper, "n_pairs")? as usize;
         let sig = Self::panel_sig_stars(p);
         let conclusion = if p < 0.05 {
             "Reject H0 → serial correlation present → use robust SE"
@@ -142,9 +154,16 @@ impl Interpreter {
         let (y_vec, x_mat) = df
             .to_design_matrix(&g_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let ols_pooled = greeners::OLS::fit(&y_vec, &x_mat, greeners::CovarianceType::NonRobust)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let resids = &y_vec - &x_mat.dot(&ols_pooled.params);
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let pooled = self.call_panel_helper(
+            "pooled_ols",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+            ],
+            HashMap::new(),
+        )?;
+        let resids = ndarray::Array1::from(Self::helper_vec_f64(&pooled, "residuals")?);
         let id_vals = get_col_f64(&df, &id_col)?;
         let mut id_map: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
         let mut next_id = 0usize;
@@ -159,8 +178,18 @@ impl Interpreter {
                 })
             })
             .collect();
-        let (cd, p) = greeners::PanelDiagnostics::pesaran_cd(&resids, &entity_ids)
-            .map_err(HayashiError::Runtime)?;
+        let ids_i64: Vec<i64> = id_vals.iter().map(|&v| v as i64).collect();
+        let helper = self.call_panel_helper(
+            "pesaran_cd",
+            vec![
+                Self::f64_list_value(resids.as_slice().unwrap_or(&[])),
+                Self::i64_list_value(&ids_i64),
+            ],
+            HashMap::new(),
+        )?;
+        let cd = Self::helper_f64(&helper, "cd_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let _ = entity_ids;
         let sig = Self::panel_sig_stars(p);
         let conclusion = if p < 0.05 {
             "Reject H0 → CS dependence present → use cluster-robust SE"
@@ -241,9 +270,21 @@ impl Interpreter {
             .iter()
             .map(|&v| v as i64)
             .collect();
-        let (f_stat, p, k, gamma, gamma_se) =
-            greeners::PanelDiagnostics::mundlak(&y_vec, &x_mat, &id_vals)
-                .map_err(HayashiError::Runtime)?;
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let helper = self.call_panel_helper(
+            "mundlak",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+                Self::i64_list_value(&id_vals),
+            ],
+            HashMap::new(),
+        )?;
+        let f_stat = Self::helper_f64(&helper, "f_stat")?;
+        let p = Self::helper_f64(&helper, "p_value")?;
+        let k = Self::helper_i64(&helper, "k")? as usize;
+        let gamma = Self::helper_vec_f64(&helper, "gamma")?;
+        let gamma_se = Self::helper_vec_f64(&helper, "gamma_se")?;
         let sig = Self::panel_sig_stars(p);
         let conclusion = if p < 0.05 {
             "Reject H0 → RE is inconsistent → use FE or Hausman"
@@ -379,9 +420,21 @@ impl Interpreter {
             .map(|&v| v as i64)
             .collect();
         let time_vals: Vec<f64> = get_col_f64(&df, &time_col)?.to_vec();
-        let (m1, p1, m2, p2) =
-            greeners::PanelDiagnostics::arellano_bond_test(&y_vec, &x_mat, &id_vals, &time_vals)
-                .map_err(HayashiError::Runtime)?;
+        let x_table = self.matrix_value_table("x", &x_mat)?;
+        let helper = self.call_panel_helper(
+            "ab_test",
+            vec![
+                Self::f64_list_value(y_vec.as_slice().unwrap_or(&[])),
+                x_table,
+                Self::i64_list_value(&id_vals),
+                Self::f64_list_value(&time_vals),
+            ],
+            HashMap::new(),
+        )?;
+        let m1 = Self::helper_f64(&helper, "m1")?;
+        let p1 = Self::helper_f64(&helper, "p1")?;
+        let m2 = Self::helper_f64(&helper, "m2")?;
+        let p2 = Self::helper_f64(&helper, "p2")?;
         let sig1 = Self::panel_sig_stars(p1);
         let sig2 = Self::panel_sig_stars(p2);
         let mut display = String::new();

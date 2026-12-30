@@ -339,6 +339,13 @@ and `greeners::isotonic` expose clustering, density and isotonic estimators
 with labels/centroids/responsibilities/support/density/block arrays in model
 extras and fit metadata for `glance()` and DAP expansion.
 
+Panel bootstrap/specification/diagnostic helpers (`bootse`, `bootstrap` pairs,
+`gqtest`, `bphet`, `bptest`, `bplm`, `wooldridge`, `pesaran`, `mundlak`,
+`abtest`, `ftest_fe`, `lrtest`, `akaike_weights`, `hausman_robust`,
+`ftest_robust`) delegate their numeric work to a `panel_diag` peer operation on
+`GreenersPlugin`, receiving arrays/matrices/ids and unpacking neutral dict
+results while the host keeps display formatting.
+
 `greeners::sur`, `greeners::threesl` and `greeners::dfm` expose system and
 dynamic-factor models; equation tables are packaged by the host into neutral
 tables, while flattened/system-R² views, equation name metadata and DFM factor
