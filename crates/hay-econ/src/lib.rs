@@ -6,6 +6,7 @@
 
 mod causal;
 mod cross_section;
+mod descriptive;
 mod diagnostics;
 mod discrete;
 mod finance;
@@ -340,6 +341,20 @@ impl HostExtension for EconExtension {
             "glance",
             "coef",
             "se",
+            "describe",
+            "codebook",
+            "format",
+            "fmt",
+            "duplicates",
+            "label",
+            "correlate",
+            "corr",
+            "pwcorr",
+            "summarize",
+            "eststo",
+            "est_store",
+            "estclear",
+            "esttab",
         ]
     }
 
@@ -638,7 +653,13 @@ impl HostExtension for EconExtension {
                     return Ok(Some(value));
                 }
                 let mut rt = legacy_estimators::EstimatorHost { host };
-                rt.eval_call_estimators_timeseries(func, args, opts, opt_map)?
+                if let Some(value) =
+                    rt.eval_call_estimators_timeseries(func, args, opts, opt_map)?
+                {
+                    return Ok(Some(value));
+                }
+                let mut rt = descriptive::DescriptiveHost { host };
+                rt.dispatch(func, args, opts, opt_map)?
             }
         };
         Ok(value)

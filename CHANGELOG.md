@@ -376,6 +376,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Descriptive/table language moved to `hay-econ`:** `describe`, `codebook`,
+  `format`, `duplicates`, `label`, `correlate`/`pwcorr`, `summarize`,
+  `eststo`/`estclear` and `esttab` now live in
+  `crates/hay-econ/src/descriptive.rs`; the core `descriptive_lang` module
+  keeps only generic control/import/plugin/help machinery.
 - **Model output builtins moved to `hay-econ`:** `tidy`, `glance`, `coef` and
   `se` now live in `crates/hay-econ/src/output.rs`; the core `builtins/tidy.rs`,
   `glance.rs` and `model_access.rs` modules were removed.

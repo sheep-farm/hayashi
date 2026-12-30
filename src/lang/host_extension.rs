@@ -327,6 +327,34 @@ impl<'a> HostContext<'a> {
     pub fn diag_with(rendered: String, fields: HashMap<String, Value>) -> Value {
         Value::DiagResult(Arc::new(DiagResult { rendered, fields }))
     }
+    pub fn is_capturing(&self) -> bool {
+        self.interp.is_capturing()
+    }
+
+    pub fn stored_models_len(&self) -> usize {
+        self.interp.stored_models_len()
+    }
+
+    pub fn push_stored_model(&mut self, value: Value) {
+        self.interp.push_stored_model(value);
+    }
+
+    pub fn clear_stored_models(&mut self) {
+        self.interp.clear_stored_models();
+    }
+
+    pub fn stored_models_clone(&self) -> Vec<Value> {
+        self.interp.stored_models_clone()
+    }
+
+    pub fn var_labels(&self, df_name: &str) -> Option<HashMap<String, String>> {
+        self.interp.var_labels(df_name)
+    }
+
+    pub fn set_var_label(&mut self, df_name: &str, var_name: &str, description: &str) {
+        self.interp.set_var_label(df_name, var_name, description);
+    }
+
     pub fn call_panel_helper(
         &mut self,
         op: &str,

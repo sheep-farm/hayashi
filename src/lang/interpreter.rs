@@ -240,6 +240,40 @@ impl Interpreter {
 
     /// Controls whether `Stmt::Expr` auto-prints its value.
     /// When `false`, the value is still captured by `take_last_expr_value`.
+    pub(super) fn is_capturing(&self) -> bool {
+        self.capturing
+    }
+
+    pub(super) fn stored_models_len(&self) -> usize {
+        self.stored_models.len()
+    }
+
+    pub(super) fn push_stored_model(&mut self, value: Value) {
+        self.stored_models.push(value);
+    }
+
+    pub(super) fn clear_stored_models(&mut self) {
+        self.stored_models.clear();
+    }
+
+    pub(super) fn stored_models_clone(&self) -> Vec<Value> {
+        self.stored_models.clone()
+    }
+
+    pub(super) fn var_labels(
+        &self,
+        df_name: &str,
+    ) -> Option<std::collections::HashMap<String, String>> {
+        self.labels.get(df_name).cloned()
+    }
+
+    pub(super) fn set_var_label(&mut self, df_name: &str, var_name: &str, description: &str) {
+        self.labels
+            .entry(df_name.to_string())
+            .or_default()
+            .insert(var_name.to_string(), description.to_string());
+    }
+
     pub fn set_auto_display(&mut self, enabled: bool) {
         self.auto_display = enabled;
     }
