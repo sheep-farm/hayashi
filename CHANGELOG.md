@@ -376,6 +376,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Remaining panel/time-series estimators moved to `hay-econ`:** the core
+  `estimators_panel`, `estimators_panel/panel_diagnostics`,
+  `estimators_panel/rolling_recursive` and `estimators_timeseries` modules now
+  live in `crates/hay-econ/src/legacy_estimators.rs` behind an
+  `EstimatorHost` wrapper. Bootstrap/bootse, panel tests and estimators
+  (`fe`/`re`/`be`, GMM/system-GMM/FE-IV/PCSE/XT-GLS, Hausman, SUR, rolling/
+  recursive), GARCH/VARMA/STL/MSTL/UCM/DFM/SVAR/3SLS, time-series
+  diagnostics, normality/functional-form tests and proportion tests are now
+  language-layer orchestration in `hay-econ`; the core no longer contains
+  any `estimators_*.rs` module.
 - **Miscellaneous estimator adapters moved to `hay-econ`:** ETS/pthresh,
   descriptive/weighted stats, tabstat/xtsum, nonparametric tests,
   business-cycle filters, ridge/lasso/elasticnet, unit-root/cointegration

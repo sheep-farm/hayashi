@@ -172,6 +172,25 @@ impl<'a> HostContext<'a> {
     pub fn t_pvalue_two(t: f64, df: f64) -> f64 {
         Interpreter::stats_t_pvalue_two(t, df)
     }
+    pub fn f_pvalue(stat: f64, df1: f64, df2: f64) -> f64 {
+        Interpreter::stats_f_pvalue(stat, df1, df2)
+    }
+
+    pub fn f64_list_value(values: &[f64]) -> Value {
+        Interpreter::f64_list_value(values)
+    }
+
+    pub fn helper_bool(value: &Value, key: &str) -> Result<bool> {
+        Interpreter::helper_bool(value, key)
+    }
+
+    pub fn helper_bool_vec(value: &Value, key: &str) -> Result<Vec<bool>> {
+        Interpreter::helper_bool_vec(value, key)
+    }
+
+    pub fn transform_f64_vec(value: &Value) -> Result<Vec<f64>> {
+        Interpreter::transform_f64_vec(value)
+    }
 
     pub fn chi2_pvalue(stat: f64, df: f64) -> f64 {
         Interpreter::stats_chi2_pvalue(stat, df)
@@ -300,6 +319,53 @@ impl<'a> HostContext<'a> {
 
     pub fn diag_with(rendered: String, fields: HashMap<String, Value>) -> Value {
         Value::DiagResult(Arc::new(DiagResult { rendered, fields }))
+    }
+    pub fn call_panel_helper(
+        &mut self,
+        op: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Value> {
+        self.interp.call_panel_helper(op, args, options)
+    }
+
+    pub fn equation_value_table(&self, y: &Array1<f64>, x: &Array2<f64>) -> Result<Value> {
+        self.interp.equation_value_table(y, x)
+    }
+
+    pub fn get_rng(&mut self) -> Box<dyn rand::RngCore> {
+        self.interp.get_rng()
+    }
+
+    pub fn eval_call(&mut self, func: &str, args: &[Expr], opts: &[Opt]) -> Result<Value> {
+        self.interp.eval_call(func, args, opts)
+    }
+
+    pub fn eval_col_expr(&mut self, expr: &Expr, df: &DataFrame) -> Result<Vec<f64>> {
+        self.interp.eval_col_expr(expr, df)
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn extract_panel_args(
+        &mut self,
+        args: &[Expr],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<(Formula, Arc<DataFrame>, String, String)> {
+        self.interp.extract_panel_args(args, opt_map)
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn extract_panel_args_allow_no_intercept(
+        &mut self,
+        args: &[Expr],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<(Formula, Arc<DataFrame>, String, String)> {
+        self.interp
+            .extract_panel_args_allow_no_intercept(args, opt_map)
+    }
+
+    pub fn get_time_col(&self, df_name: &str, opt_map: &HashMap<String, Value>) -> Result<String> {
+        self.interp.get_time_col(df_name, opt_map)
     }
 }
 

@@ -574,7 +574,7 @@ impl Interpreter {
 
     // ── Evaluate expression element-wise over DataFrame columns ────────────
 
-    pub(super) fn eval_col_expr(&mut self, expr: &Expr, df: &DataFrame) -> Result<Vec<f64>> {
+    pub(crate) fn eval_col_expr(&mut self, expr: &Expr, df: &DataFrame) -> Result<Vec<f64>> {
         match self.eval_col_expr_typed(expr, df)? {
             ColResult::Float(v) => Ok(v),
             ColResult::String(_) => Err(HayashiError::Type(

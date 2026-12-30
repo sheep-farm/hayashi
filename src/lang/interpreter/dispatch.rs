@@ -2,7 +2,7 @@ use super::*;
 use std::sync::Arc;
 
 impl Interpreter {
-    pub(super) fn eval_call(&mut self, func: &str, args: &[Expr], opts: &[Opt]) -> Result<Value> {
+    pub(crate) fn eval_call(&mut self, func: &str, args: &[Expr], opts: &[Opt]) -> Result<Value> {
         if let Some(pos) = func.find("::") {
             let ns = &func[..pos];
             let member = &func[pos + 2..];
@@ -64,10 +64,8 @@ impl Interpreter {
             };
         }
         try_group!(eval_call_visualization);
-        try_group!(eval_call_estimators_timeseries);
         try_group!(eval_call_data_manipulation);
         try_group!(eval_call_descriptive_lang);
-        try_group!(eval_call_estimators_panel);
         try_group!(eval_call_builtins);
         if let Some(v) = self.call_extensions(func, args, opts, &opt_map)? {
             return Ok(v);
@@ -217,7 +215,7 @@ impl Interpreter {
 
     // ── Panel helpers (depend on interpreter state) ───────────────────────
 
-    pub(super) fn extract_panel_args(
+    pub(crate) fn extract_panel_args(
         &mut self,
         args: &[Expr],
         opt_map: &HashMap<String, Value>,
@@ -226,7 +224,7 @@ impl Interpreter {
     }
 
     #[allow(dead_code)]
-    pub(super) fn extract_panel_args_allow_no_intercept(
+    pub(crate) fn extract_panel_args_allow_no_intercept(
         &mut self,
         args: &[Expr],
         opt_map: &HashMap<String, Value>,
@@ -274,7 +272,7 @@ impl Interpreter {
         Ok((formula_ast, df, df_name, id_col))
     }
 
-    pub(super) fn get_time_col(
+    pub(crate) fn get_time_col(
         &self,
         df_name: &str,
         opt_map: &HashMap<String, Value>,

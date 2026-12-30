@@ -55,8 +55,6 @@ mod data_manipulation;
 mod descriptive_lang;
 mod dispatch;
 mod env;
-mod estimators_panel;
-mod estimators_timeseries;
 mod eval_expr;
 mod execution;
 mod helpers;
@@ -1933,18 +1931,6 @@ impl Interpreter {
         Ok(formula)
     }
 
-    fn extract_binary_args_filtered(
-        &mut self,
-        args: &[Expr],
-        opts: &[Opt],
-    ) -> Result<(Formula, Arc<DataFrame>)> {
-        self.extract_binary_args_filtered_with_policy(
-            args,
-            opts,
-            FormulaInterceptPolicy::RequireIntercept,
-        )
-    }
-
     pub(super) fn stats_t_pvalue_two(t: f64, df: f64) -> f64 {
         t_pvalue_two(t, df)
     }
@@ -1955,6 +1941,9 @@ impl Interpreter {
 
     pub(super) fn stats_norm_cdf(x: f64) -> f64 {
         norm_cdf(x)
+    }
+    pub(super) fn stats_f_pvalue(stat: f64, df1: f64, df2: f64) -> f64 {
+        f_pvalue(stat, df1, df2)
     }
 
     pub(super) fn stats_nan_last_cmp(a: &f64, b: &f64) -> std::cmp::Ordering {

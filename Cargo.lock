@@ -1857,7 +1857,9 @@ version = "0.3.0-dev"
 dependencies = [
  "hay-data",
  "hayashi-lang",
+ "indexmap",
  "ndarray",
+ "rand 0.8.7",
  "serde_json",
 ]
 

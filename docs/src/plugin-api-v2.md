@@ -128,9 +128,10 @@ adaptation, Stock-Yogo display and orchestration for `weak_iv`,
 `autoreg`, `ardl`, `kalman`, `forecast`, the `predict` statement, and
 estimator adapters for discrete/count/robust/GLM/NLS/frontier/survival,
 panel, time-series, causal, ML, spatial, cross-section and miscellaneous
-statistical/filter/penalized-regression commands, while the numeric work
-stays in the `micro_diag`, `margins_peer`, `predict`, `ols_inference` and
-plugin-builtin operations. Official
+statistical/filter/penalized-regression commands, and the remaining
+panel/time-series estimators and diagnostics, while the numeric work stays in
+the `micro_diag`, `margins_peer`, `panel_diag`, `predict`, `ols_inference`
+and plugin-builtin operations. Official
 `hay` binaries register `EconExtension`; a third-party host can use
 `hayashi-lang` with only its own plugin and extension crates.
 

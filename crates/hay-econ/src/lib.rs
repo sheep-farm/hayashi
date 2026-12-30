@@ -10,6 +10,7 @@ mod diagnostics;
 mod discrete;
 mod finance;
 mod iv;
+mod legacy_estimators;
 mod margins;
 mod micro_timeseries;
 mod misc;
@@ -623,7 +624,14 @@ impl HostExtension for EconExtension {
             "za" => Some(misc::za(host, func, args, opts, opt_map)?),
             "zivot" => Some(misc::za(host, func, args, opts, opt_map)?),
             "zivot_andrews" => Some(misc::za(host, func, args, opts, opt_map)?),
-            _ => None,
+            _ => {
+                let mut rt = legacy_estimators::EstimatorHost { host };
+                if let Some(value) = rt.eval_call_estimators_panel(func, args, opts, opt_map)? {
+                    return Ok(Some(value));
+                }
+                let mut rt = legacy_estimators::EstimatorHost { host };
+                rt.eval_call_estimators_timeseries(func, args, opts, opt_map)?
+            }
         };
         Ok(value)
     }
