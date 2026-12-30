@@ -185,35 +185,18 @@ impl Interpreter {
             }
         };
 
-        let p = match opt_map.get("p") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-        let q = match opt_map.get("q") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-        let use_t_dist = matches!(
-            opt_map.get("dist"),
-            Some(Value::Str(s)) if s == "t"
-        );
-
-        let y = Array1::from(self.eval_col_expr(&Expr::Var(col_name), &df)?);
-
-        let result = match (func, use_t_dist) {
-            ("garch", false) => greeners::garch::GARCH::fit(&y, p, q),
-            ("garch", true) => greeners::garch::GARCH::fit_t(&y, p, q),
-            ("egarch", false) => greeners::garch::EGARCH::fit(&y, p, q),
-            ("egarch", true) => greeners::garch::EGARCH::fit_t(&y, p, q),
-            ("gjrgarch", false) => greeners::garch::GJRGARCH::fit(&y, p, q),
-            ("gjrgarch", true) => greeners::garch::GJRGARCH::fit_t(&y, p, q),
-            _ => unreachable!(),
-        };
-
-        Ok(Value::GarchResult(Arc::new(
-            result.map_err(|e| self.rt_err(format!("{func}: {e}")))?,
+        let mut plugin_options = HashMap::new();
+        for key in ["p", "q", "dist"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(col_name)];
+        if let Some(value) = self.call_builtin_plugin(func, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{func}: no plugin registered for builtin '{func}' (register GreenersPlugin as 'greeners')"
         )))
     }
 
@@ -245,15 +228,28 @@ impl Interpreter {
             }
             // GARCH standardized residuals
             #[cfg(feature = "greeners-timeseries")]
-            Value::GarchResult(m) => m.standardized_residuals.clone(),
+            Value::Model(m) if m.type_name() == "GarchResult" => {
+                let view = m.to_model_view();
+                Array1::from(view.extra_vec("standardized_residuals").ok_or_else(|| {
+                    HayashiError::Runtime("GARCH model has no standardized residuals".into())
+                })?)
+            }
             // ARIMA residuals
             #[cfg(feature = "greeners-timeseries")]
             Value::ArimaResult(m) => Array1::from_vec(m.residuals().to_vec()),
             // OLS residuals
-            Value::Model(m) => m
-                .residuals()
-                .ok_or_else(|| HayashiError::Runtime("model has no residuals".into()))?
-                .clone(),
+            Value::Model(m) => {
+                if m.type_name() == "GarchResult" {
+                    let view = m.to_model_view();
+                    Array1::from(view.extra_vec("standardized_residuals").ok_or_else(|| {
+                        HayashiError::Runtime("GARCH model has no standardized residuals".into())
+                    })?)
+                } else {
+                    m.residuals()
+                        .ok_or_else(|| HayashiError::Runtime("model has no residuals".into()))?
+                        .clone()
+                }
+            }
             _ => {
                 return Err(HayashiError::Type(
                     "ljungbox(): argument must be a DataFrame, GARCH, ARIMA, or OLS".into(),
@@ -832,14 +828,20 @@ impl Interpreter {
                 };
                 Array1::from(self.eval_col_expr(&Expr::Var(col_name), &df)?)
             }
-            Value::Model(m) => m
-                .residuals()
-                .ok_or_else(|| HayashiError::Runtime("model has no residuals".into()))?
-                .clone(),
+            Value::Model(m) => {
+                if m.type_name() == "GarchResult" {
+                    let view = m.to_model_view();
+                    Array1::from(view.extra_vec("standardized_residuals").ok_or_else(|| {
+                        HayashiError::Runtime("GARCH model has no standardized residuals".into())
+                    })?)
+                } else {
+                    m.residuals()
+                        .ok_or_else(|| HayashiError::Runtime("model has no residuals".into()))?
+                        .clone()
+                }
+            }
             #[cfg(feature = "greeners-timeseries")]
             Value::ArimaResult(m) => Array1::from_vec(m.residuals().to_vec()),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::GarchResult(m) => m.standardized_residuals.clone(),
             _ => {
                 return Err(HayashiError::Type(
                     "jb(): argument must be a DataFrame, OLS, ARIMA, or GARCH".into(),
@@ -977,7 +979,12 @@ impl Interpreter {
             // uses standardized residuals z_t = ε_t/√h_t — under H₀ of
             // correct specification, z_t² should have no autocorrelation
             #[cfg(feature = "greeners-timeseries")]
-            Value::GarchResult(m) => m.standardized_residuals.clone(),
+            Value::Model(m) if m.type_name() == "GarchResult" => {
+                let view = m.to_model_view();
+                Array1::from(view.extra_vec("standardized_residuals").ok_or_else(|| {
+                    HayashiError::Runtime("GARCH model has no standardized residuals".into())
+                })?)
+            }
             _ => {
                 return Err(HayashiError::Type(
                     "archtest(): first argument must be a DataFrame or GARCH model".into(),
@@ -1080,12 +1087,18 @@ impl Interpreter {
                 };
                 Array1::from(self.eval_col_expr(&Expr::Var(col_name), &df)?)
             }
-            Value::Model(m) => m
-                .residuals()
-                .ok_or_else(|| HayashiError::Runtime("model has no residuals".into()))?
-                .clone(),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::GarchResult(m) => m.standardized_residuals.clone(),
+            Value::Model(m) => {
+                if m.type_name() == "GarchResult" {
+                    let view = m.to_model_view();
+                    Array1::from(view.extra_vec("standardized_residuals").ok_or_else(|| {
+                        HayashiError::Runtime("GARCH model has no standardized residuals".into())
+                    })?)
+                } else {
+                    m.residuals()
+                        .ok_or_else(|| HayashiError::Runtime("model has no residuals".into()))?
+                        .clone()
+                }
+            }
             #[cfg(feature = "greeners-timeseries")]
             Value::ArimaResult(m) => Array1::from_vec(m.residuals().to_vec()),
             _ => {
@@ -1128,12 +1141,18 @@ impl Interpreter {
                 };
                 Array1::from(self.eval_col_expr(&Expr::Var(col_name), &df)?)
             }
-            Value::Model(m) => m
-                .residuals()
-                .ok_or_else(|| HayashiError::Runtime("model has no residuals".into()))?
-                .clone(),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::GarchResult(m) => m.standardized_residuals.clone(),
+            Value::Model(m) => {
+                if m.type_name() == "GarchResult" {
+                    let view = m.to_model_view();
+                    Array1::from(view.extra_vec("standardized_residuals").ok_or_else(|| {
+                        HayashiError::Runtime("GARCH model has no standardized residuals".into())
+                    })?)
+                } else {
+                    m.residuals()
+                        .ok_or_else(|| HayashiError::Runtime("model has no residuals".into()))?
+                        .clone()
+                }
+            }
             #[cfg(feature = "greeners-timeseries")]
             Value::ArimaResult(m) => Array1::from_vec(m.residuals().to_vec()),
             _ => {
@@ -1219,39 +1238,109 @@ impl Interpreter {
             ));
         }
 
-        let model = match self.eval_expr(&args[0])? {
-            #[cfg(feature = "greeners-timeseries")]
-            Value::GarchResult(m) => m,
+        let model_val = self.eval_expr(&args[0])?;
+        let model = match &model_val {
+            Value::Model(m) if m.type_name() == "GarchResult" => m,
             _ => {
                 return Err(HayashiError::Type(
                     "forecast_vol() requires a GARCH/EGARCH/GJRGARCH model".into(),
                 ))
             }
         };
-
+        let view = model.to_model_view();
         let steps = match opt_map.get("steps") {
             Some(Value::Int(v)) => *v as usize,
             Some(Value::Float(v)) => *v as usize,
             _ => 10,
         };
-
-        let vol = model.forecast_volatility(steps);
-
-        let model_label = match model.model_type {
-            greeners::GarchModelType::GARCH => "GARCH",
-            greeners::GarchModelType::EGARCH => "EGARCH",
-            greeners::GarchModelType::GJRGARCH => "GJR-GARCH",
+        let mut helper_options = HashMap::new();
+        helper_options.insert("steps".into(), Value::Int(steps as i64));
+        let forecast_value = self
+            .call_builtin_peer(
+                "garch",
+                "garch_forecast",
+                vec![model_val.clone()],
+                helper_options,
+            )?
+            .ok_or_else(|| {
+                HayashiError::Runtime(
+                    "forecast_vol: no plugin registered for builtin 'garch' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                )
+            })?;
+        let vol_values: Vec<f64> = match &forecast_value {
+            Value::Series(series) => series
+                .values
+                .iter()
+                .map(|value| match value {
+                    Value::Float(v) => Some(*v),
+                    Value::Int(v) => Some(*v as f64),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    HayashiError::Runtime("forecast_vol: non-numeric forecast".into())
+                })?,
+            Value::List(items) => items
+                .iter()
+                .map(|value| match value {
+                    Value::Float(v) => Some(*v),
+                    Value::Int(v) => Some(*v as f64),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    HayashiError::Runtime("forecast_vol: non-numeric forecast".into())
+                })?,
+            _ => {
+                return Err(HayashiError::Runtime(
+                    "forecast_vol: plugin returned an unexpected forecast value".into(),
+                ))
+            }
         };
-        let dist_label = match model.dist {
-            greeners::GarchDist::Normal => "Normal",
-            greeners::GarchDist::StudentT => "Student-t",
+        let vol = Array1::from(vol_values);
+        let model_label = match view.extras.get("model_type") {
+            Some(Value::Str(kind)) => match kind.as_str() {
+                "GARCH" => "GARCH",
+                "EGARCH" => "EGARCH",
+                "GJRGARCH" => "GJR-GARCH",
+                _ => "GARCH",
+            },
+            _ => {
+                return Err(HayashiError::Runtime(
+                    "forecast_vol: model is missing model_type metadata".into(),
+                ))
+            }
         };
+        let dist_label = match view.extras.get("dist") {
+            Some(Value::Str(kind)) => match kind.as_str() {
+                "Normal" => "Normal",
+                "StudentT" => "Student-t",
+                _ => "Normal",
+            },
+            _ => {
+                return Err(HayashiError::Runtime(
+                    "forecast_vol: model is missing distribution metadata".into(),
+                ))
+            }
+        };
+        let fit_usize = |key: &str| -> Result<usize> {
+            match view.fit.get(key) {
+                Some(Value::Float(value)) => Ok(*value as usize),
+                Some(Value::Int(value)) => Ok(*value as usize),
+                _ => Err(HayashiError::Runtime(format!(
+                    "forecast_vol: model is missing '{key}'"
+                ))),
+            }
+        };
+        let p = fit_usize("p")?;
+        let q = fit_usize("q")?;
 
         let sep = "─".repeat(40);
         let mut display = String::new();
         display.push_str(&format!(
             "\nVolatility Forecast — {model_label}({}, {}) [{dist_label}]  {steps} steps\n",
-            model.p, model.q
+            p, q
         ));
         display.push_str(&format!("{sep}\n"));
         display.push_str(&format!(
@@ -1274,7 +1363,7 @@ impl Interpreter {
         let volatility = vol.mapv(|v| v.sqrt());
         let summary = format!(
             "Volatility Forecast({}({},{}), {}, steps={}), distribution={}",
-            model_label, model.p, model.q, dist_label, steps, dist_label
+            model_label, p, q, dist_label, steps, dist_label
         );
         let fields: Vec<(String, Value)> = vec![
             (
@@ -1288,8 +1377,8 @@ impl Interpreter {
             (
                 "fit".into(),
                 model_expansion::fit_dict(&[
-                    ("p", Value::Int(model.p as i64)),
-                    ("q", Value::Int(model.q as i64)),
+                    ("p", Value::Int(p as i64)),
+                    ("q", Value::Int(q as i64)),
                     ("steps", Value::Int(steps as i64)),
                     ("distribution", Value::Str(dist_label.to_string())),
                 ]),
@@ -1340,6 +1429,7 @@ impl Interpreter {
                     "IvResult" => self.diagnostics_iv(&view, &thick, &thin)?,
                     "PanelResult" => self.diagnostics_panel(&view, &thick, &thin)?,
                     "ReResult" => self.diagnostics_re(&view, &thick, &thin)?,
+                    "GarchResult" => self.diagnostics_garch(&view, &thick, &thin)?,
                     _ => {
                         let ols = OlsView::from_model_view(view).ok_or_else(|| {
                             HayashiError::Type(
@@ -1351,8 +1441,6 @@ impl Interpreter {
                     }
                 }
             }
-            #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-timeseries"))]
-            Value::GarchResult(ref m) => self.diagnostics_garch(m, &thick, &thin)?,
             #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-timeseries"))]
             Value::ArimaResult(ref m) => self.diagnostics_arima(m, &thick, &thin)?,
             #[cfg(feature = "greeners-timeseries")]
@@ -1619,32 +1707,51 @@ impl Interpreter {
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-timeseries"))]
     pub(super) fn diagnostics_garch(
         &mut self,
-        m: &greeners::garch::GarchResult,
+        m: &crate::lang::interpreter::model_view::ModelView,
         thick: &str,
         thin: &str,
     ) -> Result<HashMap<String, Value>> {
         let mut diagnostics: HashMap<String, Value> = HashMap::new();
-        let model_label = match m.model_type {
-            greeners::GarchModelType::GARCH => "GARCH",
-            greeners::GarchModelType::EGARCH => "EGARCH",
-            greeners::GarchModelType::GJRGARCH => "GJR-GARCH",
+        let model_label = match m.extras.get("model_type") {
+            Some(Value::Str(kind)) => match kind.as_str() {
+                "GARCH" => "GARCH",
+                "EGARCH" => "EGARCH",
+                "GJRGARCH" => "GJR-GARCH",
+                _ => "GARCH",
+            },
+            _ => {
+                return Err(HayashiError::Runtime(
+                    "diagnostics: GARCH model is missing model_type metadata".into(),
+                ))
+            }
         };
+        let fit_usize = |key: &str| -> Result<usize> {
+            match m.fit.get(key) {
+                Some(Value::Float(value)) => Ok(*value as usize),
+                Some(Value::Int(value)) => Ok(*value as usize),
+                _ => Err(HayashiError::Runtime(format!(
+                    "diagnostics: GARCH model is missing '{key}'"
+                ))),
+            }
+        };
+        let p = fit_usize("p")?;
+        let q = fit_usize("q")?;
+        let n_obs = fit_usize("n_obs")?;
         println!("\n{thick}");
-        println!(
-            " DIAGNOSTICS — {model_label}({}, {})  (n={})",
-            m.p, m.q, m.n_obs
-        );
+        println!(" DIAGNOSTICS — {model_label}({}, {})  (n={})", p, q, n_obs);
         println!("{thick}");
 
         diagnostics.insert("model".into(), Value::Str(model_label.into()));
-        diagnostics.insert("p".into(), Value::Int(m.p as i64));
-        diagnostics.insert("q".into(), Value::Int(m.q as i64));
-        diagnostics.insert("n".into(), Value::Int(m.n_obs as i64));
+        diagnostics.insert("p".into(), Value::Int(p as i64));
+        diagnostics.insert("q".into(), Value::Int(q as i64));
+        diagnostics.insert("n".into(), Value::Int(n_obs as i64));
 
-        let std_res = &m.standardized_residuals;
-        diagnostics.insert("ljung_box".into(), self.garch_ljung_box(std_res)?);
-        diagnostics.insert("arch_test".into(), self.garch_arch_test(std_res)?);
-        diagnostics.insert("jarque_bera".into(), self.garch_jarque_bera(std_res)?);
+        let std_res = Array1::from(m.extra_vec("standardized_residuals").ok_or_else(|| {
+            HayashiError::Runtime("diagnostics: GARCH model has no standardized residuals".into())
+        })?);
+        diagnostics.insert("ljung_box".into(), self.garch_ljung_box(&std_res)?);
+        diagnostics.insert("arch_test".into(), self.garch_arch_test(&std_res)?);
+        diagnostics.insert("jarque_bera".into(), self.garch_jarque_bera(&std_res)?);
 
         println!("\n{thin}");
         println!("  *** p<0.01  ** p<0.05  * p<0.10");

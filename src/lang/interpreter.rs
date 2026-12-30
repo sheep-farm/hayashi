@@ -1146,13 +1146,41 @@ impl Interpreter {
         let Some((namespace, function)) = self.builtin_bindings.get(builtin).cloned() else {
             return Ok(None);
         };
-        let Some(mut plugin) = self.plugins.remove(&namespace) else {
+        self.call_plugin_in_namespace(&namespace, &function, args, options)
+    }
+
+    /// Calls a helper function on the same plugin that owns `builtin`.
+    ///
+    /// Used for post-estimation helpers (forecasts, IRF/FEVD, etc.) so the
+    /// host does not need to know the plugin namespace or touch Greeners
+    /// result structs directly.
+    pub(super) fn call_builtin_peer(
+        &mut self,
+        builtin: &str,
+        function: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        let Some((namespace, _)) = self.builtin_bindings.get(builtin).cloned() else {
+            return Ok(None);
+        };
+        self.call_plugin_in_namespace(&namespace, function, args, options)
+    }
+
+    fn call_plugin_in_namespace(
+        &mut self,
+        namespace: &str,
+        function: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        let Some(mut plugin) = self.plugins.remove(namespace) else {
             return Ok(None);
         };
         let result = plugin
-            .call_with_options(&function, &args, &options)
+            .call_with_options(function, &args, &options)
             .map_err(|error| HayashiError::Runtime(format!("plugin '{namespace}' error: {error}")));
-        self.plugins.insert(namespace, plugin);
+        self.plugins.insert(namespace.to_string(), plugin);
         result.map(Some)
     }
 

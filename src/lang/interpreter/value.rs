@@ -219,8 +219,6 @@ pub enum Value {
     VarResult(Arc<greeners::var::VarResult>),
     #[cfg(feature = "greeners-timeseries")]
     VecmResult(Arc<greeners::vecm::VecmResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    GarchResult(Arc<greeners::garch::GarchResult>),
     DiagResult(Arc<DiagResult>),
     #[cfg(feature = "greeners-timeseries")]
     SVarResult(Arc<greeners::svar::SVarResult>),
@@ -522,8 +520,6 @@ impl std::fmt::Display for Value {
             Value::VarResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::VecmResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::GarchResult(r) => write!(f, "{r}"),
             Value::DiagResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::SVarResult(r) => write!(f, "{r}"),

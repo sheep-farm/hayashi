@@ -311,6 +311,12 @@ rolling and recursive least squares. Coefficient histories and R² history or
 CUSUM series travel in extras; rolling tidy keeps the long `(date, term)`
 layout, and prediction exposes rolling residuals and recursive residuals/CUSUM.
 
+`greeners::garch`, `greeners::egarch` and `greeners::gjrgarch` expose
+GARCH-family volatility models (`GarchResult`). Conditional variance and
+standardized residual series travel in extras; `forecast_vol` calls the
+plugin forecast helper, and residual-based commands (`ljungbox`, `jb`,
+`archtest`, `acf`, `pacf`, `diagnostics`) read the standardized residuals
+through the generic model view.
 `greeners::lpdid` (`lpdid`) exposes local-projections difference-in-differences.
 The event-study and scalar coefficient tables travel in extras
 (`event_coefficients`, `scalar_coefficients`) together with the metadata `fit`
@@ -382,8 +388,8 @@ rejects direct Greeners data/formula references in core code.
 `feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit`, `gmm`, `autoreg`, `ardl`, `ets`, `decompose`,
 `stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma`, `locallevel`, `kmeans`, `dbscan`, `gmm_clust`,
 `kde`, `isotonic`, `bart`, `gp`, `hclust`, `spectral`, `lowess`, `mice`,
-`rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `lpdid`, `rolling` and
-`recursive` in this way, so registering it makes the corresponding
+`rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `lpdid`, `rolling`,
+`recursive`, `garch`, `egarch` and `gjrgarch` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

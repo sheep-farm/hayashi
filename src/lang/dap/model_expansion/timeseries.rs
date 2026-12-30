@@ -49,46 +49,6 @@ pub fn arima_fit_dict(r: &greeners::arima::ArimaResult) -> Value {
     }
     fit_dict(&entries)
 }
-#[cfg(feature = "greeners-timeseries")]
-pub fn garch_children(r: &greeners::garch::GarchResult) -> Vec<(String, Value)> {
-    let mut vars = regression_children(RegressionCtx {
-        names: r.variable_names.clone(),
-        params: &r.params,
-        std_errors: &r.std_errors,
-        test_values: &r.z_values,
-        p_values: &r.p_values,
-        conf_lower: Some(&r.conf_lower),
-        conf_upper: Some(&r.conf_upper),
-        fit: garch_fit_dict(r),
-        residuals: Some(&r.residuals),
-        fitted_values: None,
-        x: None,
-    });
-    vars.push((
-        "conditional_variance".into(),
-        array1_to_series("conditional_variance", &r.conditional_variance),
-    ));
-    vars.push((
-        "standardized_residuals".into(),
-        array1_to_series("standardized_residuals", &r.standardized_residuals),
-    ));
-    vars
-}
-#[cfg(feature = "greeners-timeseries")]
-pub fn garch_fit_dict(r: &greeners::garch::GarchResult) -> Value {
-    fit_dict(&[
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("n_iter", Value::Int(r.n_iter as i64)),
-        ("converged", Value::Bool(r.converged)),
-        ("p", Value::Int(r.p as i64)),
-        ("q", Value::Int(r.q as i64)),
-        ("model_type", Value::Str(format!("{:?}", r.model_type))),
-        ("dist", Value::Str(format!("{:?}", r.dist))),
-    ])
-}
 #[cfg(feature = "greeners-panel")]
 #[cfg(feature = "greeners-timeseries")]
 pub fn var_children(r: &greeners::var::VarResult) -> Vec<(String, Value)> {

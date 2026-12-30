@@ -236,6 +236,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   the remaining pooled-OLS/FE diagnostics and Fama-MacBeth paths consume
   neutral tables/plugin models. Deleted `src/lang/greeners_bridge.rs`; core has
   no direct Greeners DataFrame/Formula conversion anymore.
+- **GARCH plugin:** `garch`, `egarch` and `gjrgarch` now run through
+  `GreenersPlugin`. Removed `Value::GarchResult`; conditional variance and
+  standardized residuals travel in extras, forecast volatility and residual
+  diagnostics use the generic model/plugin peer paths, and fit metadata stays
+  available to `glance()`, `lrtest` and DAP.
 
 ### Changed
 

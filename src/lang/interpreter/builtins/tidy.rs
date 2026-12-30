@@ -313,16 +313,6 @@ impl Interpreter {
                             map = self.build_tidy_simple(names, &params, &se, &tv, &pv);
                         }
                         #[cfg(feature = "greeners-timeseries")]
-                        Value::GarchResult(r) => {
-                            map = self.build_tidy_simple(
-                                r.variable_names.clone(),
-                                &r.params,
-                                &r.std_errors,
-                                &r.z_values,
-                                &r.p_values,
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
                         Value::VarResult(r) => {
                             // VAR: params is (1+k*p) x k matrix — flatten column by column
                             let k = r.n_vars;

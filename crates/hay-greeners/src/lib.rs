@@ -324,6 +324,18 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "garch",
+                function: "garch",
+            },
+            PluginBuiltin {
+                name: "egarch",
+                function: "egarch",
+            },
+            PluginBuiltin {
+                name: "gjrgarch",
+                function: "gjrgarch",
+            },
+            PluginBuiltin {
                 name: "lpdid",
                 function: "lpdid",
             },
@@ -418,6 +430,10 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "garch" => handle_garch("garch", args, options),
+            "egarch" => handle_garch("egarch", args, options),
+            "gjrgarch" => handle_garch("gjrgarch", args, options),
+            "garch_forecast" => handle_garch_forecast(args, options),
             "lpdid" => handle_lpdid(args, options),
             "rolling" => handle_rolling(args, options),
             "recursive" => handle_recursive(args, options),
@@ -5252,6 +5268,239 @@ fn handle_cox(
         .extras
         .insert("converged".into(), PluginValue::Bool(result.converged));
     Ok(PluginValue::Model(model))
+}
+
+fn handle_garch(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["p", "q", "dist"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: column name must be a string")))?;
+    let p = match options.get("p") {
+        Some(PluginValue::Int(value)) => *value as usize,
+        Some(PluginValue::Float(value)) => *value as usize,
+        None | Some(PluginValue::Nil) => 1,
+        _ => return Err(PluginError::new(format!("{kind}: p must be an integer"))),
+    };
+    let q = match options.get("q") {
+        Some(PluginValue::Int(value)) => *value as usize,
+        Some(PluginValue::Float(value)) => *value as usize,
+        None | Some(PluginValue::Nil) => 1,
+        _ => return Err(PluginError::new(format!("{kind}: q must be an integer"))),
+    };
+    let use_t_dist = matches!(
+        option_string(options, "dist")?.as_deref(),
+        Some("t") | Some("studentt") | Some("student_t")
+    );
+    let y = Array1::from(column_f64(table, y_name)?);
+    let result = match (kind, use_t_dist) {
+        ("garch", false) => greeners::garch::GARCH::fit(&y, p, q),
+        ("garch", true) => greeners::garch::GARCH::fit_t(&y, p, q),
+        ("egarch", false) => greeners::garch::EGARCH::fit(&y, p, q),
+        ("egarch", true) => greeners::garch::EGARCH::fit_t(&y, p, q),
+        ("gjrgarch", false) => greeners::garch::GJRGARCH::fit(&y, p, q),
+        ("gjrgarch", true) => greeners::garch::GJRGARCH::fit_t(&y, p, q),
+        _ => return Err(PluginError::new(format!("unknown GARCH variant '{kind}'"))),
+    }
+    .map_err(|error| PluginError::new(format!("{kind}: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "{}({}, p={}, q={}), n={}",
+        result.model_type, result.dist, result.p, result.q, result.n_obs
+    );
+    let model_type = format!("{:?}", result.model_type);
+    let dist = format!("{:?}", result.dist);
+    let mut model = PluginModel::new("GarchResult", summary)
+        .with_coefficients(
+            result.variable_names.clone(),
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.z_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.conf_lower = Some(result.conf_lower.to_vec());
+    model.conf_upper = Some(result.conf_upper.to_vec());
+    model.residuals = Some(result.residuals.to_vec());
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("p".into(), result.p as f64);
+    model.fit.insert("q".into(), result.q as f64);
+    model.fit.insert("n_iter".into(), result.n_iter as f64);
+    model
+        .extras
+        .insert("model_type".into(), PluginValue::Text(model_type.clone()));
+    model
+        .extras
+        .insert("dist".into(), PluginValue::Text(dist.clone()));
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
+    model.extras.insert(
+        "conditional_variance".into(),
+        PluginValue::float_array(result.conditional_variance.to_vec()),
+    );
+    model.extras.insert(
+        "standardized_residuals".into(),
+        PluginValue::float_array(result.standardized_residuals.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("log_lik", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_iter", PluginValue::Int(result.n_iter as i64)),
+            ("converged", PluginValue::Bool(result.converged)),
+            ("p", PluginValue::Int(result.p as i64)),
+            ("q", PluginValue::Int(result.q as i64)),
+            ("model_type", PluginValue::Text(model_type)),
+            ("dist", PluginValue::Text(dist)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn plugin_value_f64_vec(value: &PluginValue, name: &str) -> Result<Vec<f64>, PluginError> {
+    match value {
+        PluginValue::Array(array) => {
+            if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+                Ok(values
+                    .iter()
+                    .map(|value| value.unwrap_or(f64::NAN))
+                    .collect())
+            } else if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+                Ok(values
+                    .iter()
+                    .map(|value| value.unwrap_or(0) as f64)
+                    .collect())
+            } else {
+                Err(PluginError::new(format!("{name} must be numeric")))
+            }
+        }
+        PluginValue::List(items) => items
+            .iter()
+            .map(|item| {
+                item.as_f64()
+                    .ok_or_else(|| PluginError::new(format!("{name} must be numeric")))
+            })
+            .collect(),
+        _ => Err(PluginError::new(format!("{name} must be an array"))),
+    }
+}
+
+fn handle_garch_forecast(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["steps"])?;
+    let model = match arg(args, 0, "model")? {
+        PluginValue::Model(model) => model,
+        _ => {
+            return Err(PluginError::new(
+                "garch_forecast: first argument must be a GARCH model",
+            ))
+        }
+    };
+    let steps = match options.get("steps") {
+        Some(PluginValue::Int(value)) => *value as usize,
+        Some(PluginValue::Float(value)) => *value as usize,
+        None | Some(PluginValue::Nil) => 10,
+        _ => return Err(PluginError::new("garch_forecast: steps must be an integer")),
+    };
+    let fit_number = |key: &str| -> Result<f64, PluginError> {
+        model
+            .fit
+            .get(key)
+            .copied()
+            .ok_or_else(|| PluginError::new(format!("garch_forecast: missing fit '{key}'")))
+    };
+    let text_extra = |key: &str| -> Result<String, PluginError> {
+        match model.extras.get(key) {
+            Some(PluginValue::Text(text)) => Ok(text.clone()),
+            _ => Err(PluginError::new(format!(
+                "garch_forecast: missing extra '{key}'"
+            ))),
+        }
+    };
+    let model_type = match text_extra("model_type")?.as_str() {
+        "GARCH" => greeners::GarchModelType::GARCH,
+        "EGARCH" => greeners::GarchModelType::EGARCH,
+        "GJRGARCH" => greeners::GarchModelType::GJRGARCH,
+        other => {
+            return Err(PluginError::new(format!(
+                "garch_forecast: unknown model_type '{other}'"
+            )))
+        }
+    };
+    let dist = match text_extra("dist")?.as_str() {
+        "Normal" => greeners::GarchDist::Normal,
+        "StudentT" => greeners::GarchDist::StudentT,
+        other => {
+            return Err(PluginError::new(format!(
+                "garch_forecast: unknown distribution '{other}'"
+            )))
+        }
+    };
+    let conditional_variance = match model.extras.get("conditional_variance") {
+        Some(value) => plugin_value_f64_vec(value, "conditional_variance")?,
+        None => {
+            return Err(PluginError::new(
+                "garch_forecast: missing conditional_variance",
+            ))
+        }
+    };
+    let standardized_residuals = match model.extras.get("standardized_residuals") {
+        Some(value) => plugin_value_f64_vec(value, "standardized_residuals")?,
+        None => {
+            return Err(PluginError::new(
+                "garch_forecast: missing standardized_residuals",
+            ))
+        }
+    };
+    let params_len = model.estimates.len();
+    let nan_vec = || vec![f64::NAN; params_len];
+    let result = greeners::garch::GarchResult {
+        params: Array1::from(model.estimates.clone()),
+        std_errors: Array1::from(model.std_errors.clone()),
+        z_values: Array1::from(model.test_values.clone()),
+        p_values: Array1::from(model.p_values.clone()),
+        conf_lower: Array1::from(model.conf_lower.clone().unwrap_or_else(nan_vec)),
+        conf_upper: Array1::from(model.conf_upper.clone().unwrap_or_else(nan_vec)),
+        log_likelihood: fit_number("log_likelihood").unwrap_or(0.0),
+        aic: fit_number("aic").unwrap_or(0.0),
+        bic: fit_number("bic").unwrap_or(0.0),
+        n_iter: fit_number("n_iter").unwrap_or(0.0) as usize,
+        converged: matches!(model.extras.get("converged"), Some(PluginValue::Bool(true))),
+        residuals: Array1::from(model.residuals.clone().unwrap_or_default()),
+        conditional_variance: Array1::from(conditional_variance),
+        standardized_residuals: Array1::from(standardized_residuals),
+        n_obs: fit_number("n_obs")? as usize,
+        p: fit_number("p")? as usize,
+        q: fit_number("q")? as usize,
+        model_type,
+        dist,
+        variable_names: model.terms.clone(),
+    };
+    let vol = result.forecast_volatility(steps);
+    Ok(PluginValue::float_array(vol.to_vec()))
 }
 
 fn handle_lpdid(

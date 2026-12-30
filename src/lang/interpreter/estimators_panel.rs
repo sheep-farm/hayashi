@@ -1244,9 +1244,6 @@ impl Interpreter {
                 (ll, mv.params.len())
             }
 
-                        #[cfg(feature = "greeners-glm")]
-                        #[cfg(feature = "greeners-timeseries")]
-Value::GarchResult(r) => (r.log_likelihood, r.params.len()),
                         #[cfg(feature = "greeners-timeseries")]
 Value::ArimaResult(r) => {
                 (r.log_likelihood, r.ar_params.len() + r.ma_params.len() + 1)

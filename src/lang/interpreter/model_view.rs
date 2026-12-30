@@ -263,8 +263,6 @@ impl Value {
     pub fn to_model_view(&self) -> Option<ModelView> {
         match self {
             #[cfg(feature = "greeners-timeseries")]
-            Value::GarchResult(r) => Some(model_view_from_garch(r)),
-            #[cfg(feature = "greeners-timeseries")]
             Value::VarResult(r) => Some(model_view_from_var(r)),
             #[cfg(feature = "greeners-timeseries")]
             Value::VecmResult(r) => Some(model_view_from_vecm(r)),
@@ -351,43 +349,6 @@ impl ModelView {
 }
 
 // ── Arc<GreenersResult> converters ───────────────────────────────────────────#[cfg(feature = "greeners-glm")]#[cfg(feature = "greeners-timeseries")]
-#[cfg(feature = "greeners-timeseries")]
-fn model_view_from_garch(r: &Arc<greeners::garch::GarchResult>) -> ModelView {
-    let mut fit = HashMap::new();
-    fit.insert("n_obs".into(), Value::Int(r.n_obs as i64));
-    fit.insert("log_likelihood".into(), Value::Float(r.log_likelihood));
-    fit.insert("aic".into(), Value::Float(r.aic));
-    fit.insert("bic".into(), Value::Float(r.bic));
-    fit.insert("p".into(), Value::Int(r.p as i64));
-    fit.insert("q".into(), Value::Int(r.q as i64));
-
-    let mut extras = HashMap::new();
-    extras.insert(
-        "model_type".into(),
-        Value::Str(format!("{:?}", r.model_type)),
-    );
-    extras.insert("dist".into(), Value::Str(format!("{:?}", r.dist)));
-
-    ModelView {
-        type_name: "GarchResult".into(),
-        summary: format!(
-            "{}({}, p={}, q={}), n={}",
-            r.model_type, r.dist, r.p, r.q, r.n_obs
-        ),
-        variable_names: r.variable_names.clone(),
-        params: r.params.clone(),
-        std_errors: r.std_errors.clone(),
-        test_values: r.z_values.clone(),
-        p_values: r.p_values.clone(),
-        conf_lower: Some(r.conf_lower.clone()),
-        conf_upper: Some(r.conf_upper.clone()),
-        fit,
-        residuals: Some(r.residuals.clone()),
-        fitted_values: None,
-        x: None,
-        extras,
-    }
-}
 #[cfg(feature = "greeners-timeseries")]
 #[cfg(feature = "greeners-timeseries")]
 fn flatten_var_params(r: &greeners::var::VarResult) -> (Vec<String>, Array1<f64>, Array1<f64>) {

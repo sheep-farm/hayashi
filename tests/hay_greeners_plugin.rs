@@ -892,3 +892,33 @@ assert(abs(dm.event_coefficients["coef"][0] - m.event_coefficients["coef"][0]) <
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_garch_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "r": [0.01,-0.02,0.015,-0.01,0.005,-0.03,0.02,0.012,-0.015,0.008,
+        0.018,-0.022,0.011,-0.006,0.004,-0.025,0.016,0.009,-0.012,0.007,
+        0.014,-0.019,0.013,-0.008,0.006,-0.028,0.019,0.01,-0.014,0.009,
+        0.017,-0.021,0.012,-0.007,0.005,-0.026,0.015,0.011,-0.013,0.008]
+})
+let g = garch(df, r, p=1, q=1)
+assert(glance(g)["n_obs"][0] == 40, "garch n")
+assert(glance(g)["p"][0] == 1, "garch p")
+assert(nrow(tidy(g)) == 4, "garch tidy rows")
+let dg = greeners::garch(df, "r", p=1, q=1)
+assert(abs(glance(dg)["aic"][0] - glance(g)["aic"][0]) < 1e-8, "direct garch matches global")
+let fv = forecast_vol(g, steps=5)
+assert(fv.fit["steps"] == 5, "forecast_vol steps")
+let d = diagnostics(g)
+assert(d["p"] == 1 && d["n"] == 40, "garch diagnostics")
+let a = acf(g, lags=5)
+assert(len(a) == 6, "garch acf length")
+let gt = garch(df, r, p=1, q=1, dist=t)
+assert(glance(gt)["n_obs"][0] == 40, "garch t dist")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
