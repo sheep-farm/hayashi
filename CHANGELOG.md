@@ -256,6 +256,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   now run through `GreenersPlugin`, returning generic plugin models with
   coefficient/matrix extras and fit metadata instead of core-side Greeners
   calls and `ModelResult` packaging.
+- **Micro time-series plugin batch:** `midas`, `tvp`, `setar`, `modwt`,
+  `copula`, `nardl`, `dcc_garch`, `msvar`, `favar`, `johansen_break`,
+  `tvp_var`, `qvar`, `tvar`, `bvar`, `tvcopula`, `sv` and `hawkes` now run
+  through `GreenersPlugin`, with tensor/list/table metadata exposed through
+  generic plugin models.
+- **Spatial plugin batch:** experimental `spatial_panel_sar`/`sem`,
+  `spatial_durbin`, `spatial_durbin_error` and `spatial_sar`/`sem` now run
+  through `GreenersPlugin`; weight-matrix parsing and effect/fit tables are
+  handled through the plugin model layer.
 
 ### Changed
 

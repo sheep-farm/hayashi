@@ -326,6 +326,98 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "msvar",
+                function: "msvar",
+            },
+            PluginBuiltin {
+                name: "favar",
+                function: "favar",
+            },
+            PluginBuiltin {
+                name: "johansen_break",
+                function: "johansen_break",
+            },
+            PluginBuiltin {
+                name: "tvp_var",
+                function: "tvp_var",
+            },
+            PluginBuiltin {
+                name: "qvar",
+                function: "qvar",
+            },
+            PluginBuiltin {
+                name: "tvar",
+                function: "tvar",
+            },
+            PluginBuiltin {
+                name: "bvar",
+                function: "bvar",
+            },
+            PluginBuiltin {
+                name: "tvcopula",
+                function: "tvcopula",
+            },
+            PluginBuiltin {
+                name: "midas",
+                function: "midas",
+            },
+            PluginBuiltin {
+                name: "tvp",
+                function: "tvp",
+            },
+            PluginBuiltin {
+                name: "setar",
+                function: "setar",
+            },
+            PluginBuiltin {
+                name: "modwt",
+                function: "modwt",
+            },
+            PluginBuiltin {
+                name: "copula",
+                function: "copula",
+            },
+            PluginBuiltin {
+                name: "nardl",
+                function: "nardl",
+            },
+            PluginBuiltin {
+                name: "dcc_garch",
+                function: "dcc_garch",
+            },
+            PluginBuiltin {
+                name: "sv",
+                function: "sv",
+            },
+            PluginBuiltin {
+                name: "hawkes",
+                function: "hawkes",
+            },
+            PluginBuiltin {
+                name: "spatial_panel_sar",
+                function: "spatial_panel_sar",
+            },
+            PluginBuiltin {
+                name: "spatial_panel_sem",
+                function: "spatial_panel_sem",
+            },
+            PluginBuiltin {
+                name: "spatial_durbin",
+                function: "spatial_durbin",
+            },
+            PluginBuiltin {
+                name: "spatial_durbin_error",
+                function: "spatial_durbin_error",
+            },
+            PluginBuiltin {
+                name: "spatial_sar",
+                function: "spatial_sar",
+            },
+            PluginBuiltin {
+                name: "spatial_sem",
+                function: "spatial_sem",
+            },
+            PluginBuiltin {
                 name: "fmols",
                 function: "fmols",
             },
@@ -488,6 +580,29 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "msvar" => handle_msvar(args, options),
+            "favar" => handle_favar(args, options),
+            "johansen_break" => handle_johansen_break(args, options),
+            "tvp_var" => handle_tvp_var(args, options),
+            "qvar" => handle_qvar(args, options),
+            "tvar" => handle_tvar(args, options),
+            "bvar" => handle_bvar(args, options),
+            "tvcopula" => handle_tvcopula(args, options),
+            "midas" => handle_midas(args, options),
+            "tvp" => handle_tvp(args, options),
+            "setar" => handle_setar(args, options),
+            "modwt" => handle_modwt(args, options),
+            "copula" => handle_copula(args, options),
+            "nardl" => handle_nardl(args, options),
+            "dcc_garch" => handle_dcc_garch(args, options),
+            "sv" => handle_sv(args, options),
+            "hawkes" => handle_hawkes(args, options),
+            "spatial_panel_sar" => handle_spatial_panel("sar", args, options),
+            "spatial_panel_sem" => handle_spatial_panel("sem", args, options),
+            "spatial_durbin" => handle_spatial_durbin(args, options),
+            "spatial_durbin_error" => handle_spatial_durbin_error(args, options),
+            "spatial_sar" => handle_spatial("sar", args, options),
+            "spatial_sem" => handle_spatial("sem", args, options),
             "fmols" => handle_fmols(args, options),
             "fcoef" => handle_fcoef(args, options),
             "mfvar" => handle_mfvar(args, options),
@@ -5370,6 +5485,2008 @@ fn column_bool_like(
     Err(PluginError::new(format!(
         "{context}: column '{name}' must be numeric or boolean"
     )))
+}
+
+fn array3_to_plugin_tables(
+    arr: &ndarray::Array3<f64>,
+    names: &[String],
+) -> Result<PluginValue, PluginError> {
+    let (slices, rows, cols) = arr.dim();
+    let mut list = Vec::with_capacity(slices);
+    for slice in 0..slices {
+        let mut columns = Vec::with_capacity(cols);
+        for col in 0..cols {
+            let values: Vec<f64> = (0..rows).map(|row| arr[[slice, row, col]]).collect();
+            let name = names
+                .get(col)
+                .cloned()
+                .unwrap_or_else(|| format!("col{col}"));
+            columns.push((name, Arc::new(Float64Array::from(values)) as ArrayRef));
+        }
+        list.push(PluginValue::Table(PluginTable::try_new(columns)?));
+    }
+    Ok(PluginValue::List(list))
+}
+
+fn var_param_names_plugin(k: usize, p: usize, var_names: &[String]) -> Vec<String> {
+    let mut names = Vec::with_capacity(1 + k * p);
+    names.push("const".to_string());
+    for lag in 1..=p {
+        for name in var_names.iter().take(k) {
+            names.push(format!("L{lag}.{name}"));
+        }
+    }
+    names
+}
+
+fn parse_nonneg_option(
+    options: &BTreeMap<String, PluginValue>,
+    key: &str,
+    default: usize,
+    context: &str,
+) -> Result<usize, PluginError> {
+    match options.get(key) {
+        Some(PluginValue::Int(value)) if *value >= 0 => Ok(*value as usize),
+        Some(PluginValue::Float(value)) if *value >= 0.0 => Ok(*value as usize),
+        None | Some(PluginValue::Nil) => Ok(default),
+        _ => Err(PluginError::new(format!(
+            "{context}: {key} must be a non-negative integer"
+        ))),
+    }
+}
+
+fn handle_msvar(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["regimes", "lags"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "msvar: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("msvar: column list is empty"))?;
+    let n_regimes = parse_nonneg_option(options, "regimes", 2, "msvar")?;
+    let lags = parse_nonneg_option(options, "lags", 1, "msvar")?;
+    let y_mat = table_column_matrix(table, &columns, "msvar")?;
+    let result = greeners::ms_var::MSVAR::fit(&y_mat, n_regimes, lags, Some(columns))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let var_names = &result.var_names;
+    let lag_names: Vec<String> = var_param_names_plugin(result.n_vars, result.lags, var_names)
+        .into_iter()
+        .skip(1)
+        .collect();
+    let regime_names: Vec<String> = (0..result.n_regimes)
+        .map(|i| format!("Regime{i}"))
+        .collect();
+    let summary = format!(
+        "MSVAR(regimes={}, lags={}), n={}, vars={}",
+        result.n_regimes, result.lags, result.n_obs, result.n_vars
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("MsVarResult", summary).with_display(display);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model
+        .fit
+        .insert("n_regimes".into(), result.n_regimes as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model.extras.insert(
+        "regime_intercepts".into(),
+        PluginValue::Table(matrix_table(&result.regime_intercepts, var_names)?),
+    );
+    model.extras.insert(
+        "ar_coeffs".into(),
+        PluginValue::Table(matrix_table(&result.ar_coeffs, &lag_names)?),
+    );
+    model.extras.insert(
+        "regime_covariances".into(),
+        array3_to_plugin_tables(&result.regime_covariances, var_names)?,
+    );
+    model.extras.insert(
+        "transition_matrix".into(),
+        PluginValue::Table(matrix_table(&result.transition_matrix, &regime_names)?),
+    );
+    model.extras.insert(
+        "filtered_probs".into(),
+        PluginValue::Table(matrix_table(&result.filtered_probs, &regime_names)?),
+    );
+    model.extras.insert(
+        "smoothed_probs".into(),
+        PluginValue::Table(matrix_table(&result.smoothed_probs, &regime_names)?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+            ("n_regimes", PluginValue::Int(result.n_regimes as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_favar(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["factors", "lags", "irf", "observed"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "favar: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let x_cols = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("favar: column list is empty"))?;
+    let observed_col = option_string(options, "observed")?
+        .ok_or_else(|| PluginError::new("favar() requires observed=\"column\" option"))?;
+    let n_factors = parse_nonneg_option(options, "factors", 2, "favar")?;
+    let lags = parse_nonneg_option(options, "lags", 1, "favar")?;
+    let irf_steps = parse_nonneg_option(options, "irf", 0, "favar")?;
+    let x_mat = table_column_matrix(table, &x_cols, "favar")?;
+    let obs_vec = column_f64(table, &observed_col).map_err(|error| {
+        PluginError::new(format!("favar: observed column '{observed_col}': {error}"))
+    })?;
+    let obs_mat = Array2::from_shape_vec((obs_vec.len(), 1), obs_vec)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let result = greeners::favar::FAVAR::fit(
+        &x_mat,
+        &obs_mat,
+        n_factors,
+        lags,
+        irf_steps,
+        None,
+        Some(vec![observed_col]),
+    )
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let all_names: Vec<String> = result
+        .factor_names
+        .iter()
+        .chain(result.observed_names.iter())
+        .cloned()
+        .collect();
+    let k = all_names.len();
+    let var_names = var_param_names_plugin(k, result.lags, &all_names);
+    let summary = format!(
+        "FAVAR(factors={}, observed={}, lags={}), n={}, R2={:.4}",
+        result.n_factors,
+        result.n_observed,
+        result.lags,
+        result.n_obs,
+        result.total_variance_explained
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("FavarResult", summary).with_display(display);
+    model.fit.insert(
+        "total_variance_explained".into(),
+        result.total_variance_explained,
+    );
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_series".into(), result.n_series as f64);
+    model
+        .fit
+        .insert("n_factors".into(), result.n_factors as f64);
+    model
+        .fit
+        .insert("n_observed".into(), result.n_observed as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model.extras.insert(
+        "factors".into(),
+        PluginValue::Table(matrix_table(&result.factors, &result.factor_names)?),
+    );
+    model.extras.insert(
+        "loadings".into(),
+        PluginValue::Table(matrix_table(&result.loadings, &result.factor_names)?),
+    );
+    model.extras.insert(
+        "var_coeffs".into(),
+        PluginValue::Table(matrix_table(&result.var_coeffs, &var_names)?),
+    );
+    model.extras.insert(
+        "var_sigma".into(),
+        PluginValue::Table(matrix_table(&result.var_sigma, &all_names)?),
+    );
+    model.extras.insert(
+        "irf".into(),
+        if irf_steps > 0 {
+            array3_to_plugin_tables(&result.irf, &all_names)?
+        } else {
+            PluginValue::List(Vec::new())
+        },
+    );
+    model.extras.insert(
+        "variance_explained".into(),
+        PluginValue::float_array(result.variance_explained.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            (
+                "total_variance_explained",
+                PluginValue::Float(result.total_variance_explained),
+            ),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_series", PluginValue::Int(result.n_series as i64)),
+            ("n_factors", PluginValue::Int(result.n_factors as i64)),
+            ("n_observed", PluginValue::Int(result.n_observed as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_johansen_break(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "breaks"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "johansen_break: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("johansen_break: column list is empty"))?;
+    let lags = parse_nonneg_option(options, "lags", 1, "johansen_break")?;
+    let break_points: Vec<usize> = match options.get("breaks") {
+        Some(PluginValue::Array(array)) => {
+            if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+                values
+                    .iter()
+                    .filter_map(|value| value.map(|v| v as usize))
+                    .collect()
+            } else if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+                values
+                    .iter()
+                    .filter_map(|value| value.map(|v| v as usize))
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        }
+        Some(PluginValue::List(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                PluginValue::Int(value) => Some(*value as usize),
+                PluginValue::Float(value) => Some(*value as usize),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let y_mat = table_column_matrix(table, &columns, "johansen_break")?;
+    let result = greeners::johansen_break::JohansenBreak::fit(&y_mat, lags, &break_points)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let cv_names: Vec<String> = (0..result.cointegration_rank)
+        .map(|i| format!("CV{}", i + 1))
+        .collect();
+    let summary = format!(
+        "JohansenBreak(rank={}, breaks={}), n={}, vars={}",
+        result.cointegration_rank, result.n_breaks, result.n_obs, result.n_vars
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("JohansenBreakResult", summary).with_display(display);
+    model.fit.insert(
+        "cointegration_rank".into(),
+        result.cointegration_rank as f64,
+    );
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model.fit.insert("n_breaks".into(), result.n_breaks as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.extras.insert(
+        "trace_stats".into(),
+        PluginValue::float_array(result.trace_stats.to_vec()),
+    );
+    model.extras.insert(
+        "lambda_max_stats".into(),
+        PluginValue::float_array(result.lambda_max_stats.to_vec()),
+    );
+    model.extras.insert(
+        "trace_cv_5".into(),
+        PluginValue::float_array(result.trace_cv_5.to_vec()),
+    );
+    model.extras.insert(
+        "lambda_max_cv_5".into(),
+        PluginValue::float_array(result.lambda_max_cv_5.to_vec()),
+    );
+    model.extras.insert(
+        "eigenvalues".into(),
+        PluginValue::float_array(result.eigenvalues.to_vec()),
+    );
+    model.extras.insert(
+        "cointegrating_vectors".into(),
+        PluginValue::Table(matrix_table(&result.cointegrating_vectors, &cv_names)?),
+    );
+    model.extras.insert(
+        "break_points".into(),
+        PluginValue::int_array(
+            result
+                .break_points
+                .iter()
+                .map(|value| *value as i64)
+                .collect(),
+        ),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            (
+                "cointegration_rank",
+                PluginValue::Int(result.cointegration_rank as i64),
+            ),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+            ("n_breaks", PluginValue::Int(result.n_breaks as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_tvp_var(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "tvp_var: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("tvp_var: column list is empty"))?;
+    let lags = parse_nonneg_option(options, "lags", 1, "tvp_var")?;
+    let y_mat = table_column_matrix(table, &columns, "tvp_var")?;
+    let result = greeners::tvp_var::TvpVar::fit(&y_mat, lags, Some(columns))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let var_names = &result.var_names;
+    let summary = format!(
+        "TVP-VAR(lags={}), n={}, vars={}",
+        result.lags, result.n_obs, result.n_vars
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("TvpVarResult", summary).with_display(display);
+    model.fit.insert("q_scale".into(), result.q_scale);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model
+        .fit
+        .insert("n_regressors".into(), result.n_regressors as f64);
+    model.extras.insert(
+        "beta_smoothed".into(),
+        array3_to_plugin_tables(&result.beta_smoothed, var_names)?,
+    );
+    model.extras.insert(
+        "sigma".into(),
+        PluginValue::Table(matrix_table(&result.sigma, var_names)?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("q_scale", PluginValue::Float(result.q_scale)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+            ("n_regressors", PluginValue::Int(result.n_regressors as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_qvar(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "tau", "boot"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "qvar: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("qvar: column list is empty"))?;
+    let lags = parse_nonneg_option(options, "lags", 1, "qvar")?;
+    let tau = match options.get("tau") {
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        None | Some(PluginValue::Nil) => 0.5,
+        _ => return Err(PluginError::new("qvar: tau must be numeric")),
+    };
+    let n_boot = parse_nonneg_option(options, "boot", 100, "qvar")?;
+    let y_mat = table_column_matrix(table, &columns, "qvar")?;
+    let result = greeners::quantile_var::QuantileVAR::fit(&y_mat, lags, tau, n_boot, Some(columns))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let var_names = &result.var_names;
+    let param_names = var_param_names_plugin(result.n_vars, result.lags, var_names);
+    let summary = format!(
+        "QVAR(tau={:.2}, lags={}), n={}, vars={}",
+        result.tau, result.lags, result.n_obs, result.n_vars
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("QuantileVarResult", summary).with_display(display);
+    model.fit.insert("tau".into(), result.tau);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model.extras.insert(
+        "coeffs".into(),
+        PluginValue::Table(matrix_table(&result.coeffs, &param_names)?),
+    );
+    model.extras.insert(
+        "std_errors".into(),
+        PluginValue::Table(matrix_table(&result.std_errors, &param_names)?),
+    );
+    model.extras.insert(
+        "t_values".into(),
+        PluginValue::Table(matrix_table(&result.t_values, &param_names)?),
+    );
+    model.extras.insert(
+        "p_values".into(),
+        PluginValue::Table(matrix_table(&result.p_values, &param_names)?),
+    );
+    model.extras.insert(
+        "pseudo_r2".into(),
+        PluginValue::float_array(result.pseudo_r2.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("tau", PluginValue::Float(result.tau)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_tvar(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "delay", "q"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "tvar: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("tvar: column list is empty"))?;
+    let lags = parse_nonneg_option(options, "lags", 1, "tvar")?;
+    let max_delay = parse_nonneg_option(options, "delay", 1, "tvar")?;
+    let q_col = option_string(options, "q")?
+        .ok_or_else(|| PluginError::new("tvar() requires q=\"threshold_var\" option"))?;
+    let y_mat = table_column_matrix(table, &columns, "tvar")?;
+    let q = Array1::from(column_f64(table, &q_col).map_err(|error| {
+        PluginError::new(format!("tvar: threshold variable '{q_col}': {error}"))
+    })?);
+    let result = greeners::tvar::TVAR::fit(&y_mat, &q, lags, max_delay, Some(columns))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let var_names = &result.var_names;
+    let lag_names: Vec<String> = var_param_names_plugin(result.n_vars, result.lags, var_names)
+        .into_iter()
+        .skip(1)
+        .collect();
+    let summary = format!(
+        "TVAR(threshold={:.4}, delay={}), vars={}",
+        result.threshold, result.delay, result.n_vars
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("TvarResult", summary).with_display(display);
+    model.fit.insert("threshold".into(), result.threshold);
+    model.fit.insert("delay".into(), result.delay as f64);
+    model.fit.insert("n_low".into(), result.n_low as f64);
+    model.fit.insert("n_high".into(), result.n_high as f64);
+    model.fit.insert("rss".into(), result.rss);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model.extras.insert(
+        "coeffs_low".into(),
+        PluginValue::Table(matrix_table(&result.coeffs_low, &lag_names)?),
+    );
+    model.extras.insert(
+        "coeffs_high".into(),
+        PluginValue::Table(matrix_table(&result.coeffs_high, &lag_names)?),
+    );
+    model.extras.insert(
+        "se_low".into(),
+        PluginValue::Table(matrix_table(&result.se_low, &lag_names)?),
+    );
+    model.extras.insert(
+        "se_high".into(),
+        PluginValue::Table(matrix_table(&result.se_high, &lag_names)?),
+    );
+    model.extras.insert(
+        "t_low".into(),
+        PluginValue::Table(matrix_table(&result.t_low, &lag_names)?),
+    );
+    model.extras.insert(
+        "t_high".into(),
+        PluginValue::Table(matrix_table(&result.t_high, &lag_names)?),
+    );
+    model.extras.insert(
+        "p_low".into(),
+        PluginValue::Table(matrix_table(&result.p_low, &lag_names)?),
+    );
+    model.extras.insert(
+        "p_high".into(),
+        PluginValue::Table(matrix_table(&result.p_high, &lag_names)?),
+    );
+    model.extras.insert(
+        "cov_low".into(),
+        PluginValue::Table(matrix_table(&result.cov_low, var_names)?),
+    );
+    model.extras.insert(
+        "cov_high".into(),
+        PluginValue::Table(matrix_table(&result.cov_high, var_names)?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("threshold", PluginValue::Float(result.threshold)),
+            ("delay", PluginValue::Int(result.delay as i64)),
+            ("n_low", PluginValue::Int(result.n_low as i64)),
+            ("n_high", PluginValue::Int(result.n_high as i64)),
+            ("rss", PluginValue::Float(result.rss)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+            (
+                "threshold_var",
+                PluginValue::Text(result.threshold_var.clone()),
+            ),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_bvar(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "lambda1", "lambda2", "lambda3"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "bvar: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("bvar: column list is empty"))?;
+    let lags = parse_nonneg_option(options, "lags", 1, "bvar")?;
+    let lambda = |key: &str| -> Result<Option<f64>, PluginError> {
+        match options.get(key) {
+            Some(PluginValue::Float(value)) => Ok(Some(*value)),
+            Some(PluginValue::Int(value)) => Ok(Some(*value as f64)),
+            None | Some(PluginValue::Nil) => Ok(None),
+            _ => Err(PluginError::new(format!("bvar: {key} must be numeric"))),
+        }
+    };
+    let lambda1 = lambda("lambda1")?;
+    let lambda2 = lambda("lambda2")?;
+    let lambda3 = lambda("lambda3")?;
+    let y_mat = table_column_matrix(table, &columns, "bvar")?;
+    let result = greeners::bvar::BVAR::fit(&y_mat, lags, lambda1, lambda2, lambda3, Some(columns))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let var_names = &result.var_names;
+    let n_vars = result.n_vars;
+    let lags = result.lags;
+    let params: Vec<f64> = result.coeffs.iter().copied().collect();
+    let std_errors: Vec<f64> = result.std_errors.iter().copied().collect();
+    let t_values: Vec<f64> = result.t_values.iter().copied().collect();
+    let p_values: Vec<f64> = result.p_values.iter().copied().collect();
+    let mut variable_names = Vec::with_capacity(params.len());
+    for eq in var_names.iter() {
+        for lag in 1..=lags {
+            for name in var_names.iter() {
+                variable_names.push(format!("{eq}_L{lag}.{name}"));
+            }
+        }
+    }
+    let param_names = var_param_names_plugin(n_vars, lags, var_names);
+    let table_names: Vec<String> = param_names.iter().skip(1).cloned().collect();
+    let summary = format!(
+        "BVAR(lags={}), n={}, vars={}",
+        result.lags, result.n_obs, result.n_vars
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("BvarResult", summary)
+        .with_coefficients(variable_names, params, std_errors, t_values, p_values)
+        .with_display(display);
+    let lambda1 = result.hyperparams.first().copied().unwrap_or(0.0);
+    let lambda2 = result.hyperparams.get(1).copied().unwrap_or(0.0);
+    let lambda3 = result.hyperparams.get(2).copied().unwrap_or(0.0);
+    let mu = result.hyperparams.get(3).copied().unwrap_or(0.0);
+    model.fit.insert("lambda1".into(), lambda1);
+    model.fit.insert("lambda2".into(), lambda2);
+    model.fit.insert("lambda3".into(), lambda3);
+    model.fit.insert("mu".into(), mu);
+    model.fit.insert("log_marginal".into(), result.log_marginal);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model.extras.insert(
+        "coeffs".into(),
+        PluginValue::Table(matrix_table(&result.coeffs, &table_names)?),
+    );
+    model.extras.insert(
+        "std_errors".into(),
+        PluginValue::Table(matrix_table(&result.std_errors, &table_names)?),
+    );
+    model.extras.insert(
+        "t_values".into(),
+        PluginValue::Table(matrix_table(&result.t_values, &table_names)?),
+    );
+    model.extras.insert(
+        "p_values".into(),
+        PluginValue::Table(matrix_table(&result.p_values, &table_names)?),
+    );
+    model.extras.insert(
+        "resid_cov".into(),
+        PluginValue::Table(matrix_table(&result.resid_cov, var_names)?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("lambda1", PluginValue::Float(lambda1)),
+            ("lambda2", PluginValue::Float(lambda2)),
+            ("lambda3", PluginValue::Float(lambda3)),
+            ("mu", PluginValue::Float(mu)),
+            ("log_marginal", PluginValue::Float(result.log_marginal)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_tvcopula(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["type"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "tvcopula: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("tvcopula: column list is empty"))?;
+    let copula_type = match option_string(options, "type")?.as_deref() {
+        None | Some("gaussian") | Some("normal") => greeners::tv_copula::TvCopulaType::Gaussian,
+        Some("clayton") => greeners::tv_copula::TvCopulaType::Clayton,
+        Some("gumbel") => greeners::tv_copula::TvCopulaType::Gumbel,
+        Some(_) => {
+            return Err(PluginError::new(
+                "tvcopula: type must be gaussian, clayton, or gumbel",
+            ))
+        }
+    };
+    let x_mat = table_column_matrix(table, &columns, "tvcopula")?;
+    let result = greeners::tv_copula::TvCopula::fit(&x_mat, copula_type, Some(columns))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "TvCopula({:?}), n={}, vars={}",
+        result.copula_type, result.n_obs, result.n_vars
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("TvCopulaResult", summary).with_display(display);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("mean_theta".into(), result.mean_theta);
+    model.fit.insert("std_theta".into(), result.std_theta);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.extras.insert(
+        "theta_path".into(),
+        PluginValue::float_array(result.theta_path.to_vec()),
+    );
+    model.extras.insert(
+        "kendall_tau_path".into(),
+        PluginValue::float_array(result.kendall_tau_path.to_vec()),
+    );
+    model.extras.insert(
+        "dynamics_params".into(),
+        PluginValue::float_array(result.dynamics_params.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            (
+                "copula_type",
+                PluginValue::Text(format!("{:?}", result.copula_type)),
+            ),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("mean_theta", PluginValue::Float(result.mean_theta)),
+            ("std_theta", PluginValue::Float(result.std_theta)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_midas(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["freq", "lags", "poly"])?;
+    let y_table = match arg(args, 0, "y data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "midas: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_col = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("midas: y column must be a string"))?;
+    let x_table = match arg(args, 2, "x data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "midas: third argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let x_col = arg(args, 3, "x")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("midas: x column must be a string"))?;
+    let freq = parse_nonneg_option(options, "freq", 3, "midas")?;
+    let n_lags = parse_nonneg_option(options, "lags", 12, "midas")?;
+    let poly = parse_nonneg_option(options, "poly", 2, "midas")?;
+    let y = Array1::from(column_f64(y_table, y_col)?);
+    let x = Array1::from(column_f64(x_table, x_col)?);
+    let result = greeners::midas::Midas::fit(&y, &x, freq, n_lags, poly)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "MIDAS(beta={:.4}, R2={:.4}), n={}, lags={}",
+        result.beta, result.r_squared, result.n_obs, result.n_lags
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("MidasResult", summary).with_display(display);
+    model.fit.insert("alpha".into(), result.alpha);
+    model.fit.insert("beta".into(), result.beta);
+    model.fit.insert("alpha_se".into(), result.alpha_se);
+    model.fit.insert("beta_se".into(), result.beta_se);
+    model.fit.insert("beta_t".into(), result.beta_t);
+    model.fit.insert("beta_p".into(), result.beta_p);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("adj_r_squared".into(), result.adj_r_squared);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_lags".into(), result.n_lags as f64);
+    model
+        .fit
+        .insert("freq_ratio".into(), result.freq_ratio as f64);
+    model
+        .fit
+        .insert("poly_degree".into(), result.poly_degree as f64);
+    model.extras.insert(
+        "weights".into(),
+        PluginValue::float_array(result.weights.to_vec()),
+    );
+    model.extras.insert(
+        "gamma".into(),
+        PluginValue::float_array(result.gamma.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("alpha", PluginValue::Float(result.alpha)),
+            ("beta", PluginValue::Float(result.beta)),
+            ("alpha_se", PluginValue::Float(result.alpha_se)),
+            ("beta_se", PluginValue::Float(result.beta_se)),
+            ("beta_t", PluginValue::Float(result.beta_t)),
+            ("beta_p", PluginValue::Float(result.beta_p)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("adj_r_squared", PluginValue::Float(result.adj_r_squared)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_lags", PluginValue::Int(result.n_lags as i64)),
+            ("freq_ratio", PluginValue::Int(result.freq_ratio as i64)),
+            ("poly_degree", PluginValue::Int(result.poly_degree as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_tvp(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "tvp: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("tvp: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("tvp: regressor list is empty"))?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "tvp",
+    )?;
+    let result = greeners::tvp::TVP::fit(&y, &x, Some(x_names))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let names = result.variable_names.clone().unwrap_or_default();
+    let summary = format!(
+        "TVP(sigma_eps={:.4}, sigma_eta={:.4}), n={}, k={}",
+        result.sigma_epsilon,
+        result.sigma_eta,
+        result.n_obs,
+        result.k()
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("TvpResult", summary).with_display(display);
+    model
+        .fit
+        .insert("sigma_epsilon".into(), result.sigma_epsilon);
+    model.fit.insert("sigma_eta".into(), result.sigma_eta);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_regressors".into(), result.k() as f64);
+    model.extras.insert(
+        "beta_smoothed".into(),
+        PluginValue::Table(matrix_table(&result.beta_smoothed, &names)?),
+    );
+    model.extras.insert(
+        "beta_se".into(),
+        PluginValue::Table(matrix_table(&result.beta_se, &names)?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("sigma_epsilon", PluginValue::Float(result.sigma_epsilon)),
+            ("sigma_eta", PluginValue::Float(result.sigma_eta)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_regressors", PluginValue::Int(result.k() as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_setar(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["order", "delay"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "setar: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("setar: y column must be a string"))?;
+    let ar_order = parse_nonneg_option(options, "order", 2, "setar")?;
+    let delay = parse_nonneg_option(options, "delay", 1, "setar")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let result = greeners::setar::SETAR::fit(&y, ar_order, delay)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut names = vec!["const".to_string()];
+    for i in 1..=result.ar_order {
+        names.push(format!("AR.L{i}"));
+    }
+    let summary = format!(
+        "SETAR(threshold={:.4}, delay={}), n={}, R2={:.4}",
+        result.threshold, result.delay, result.n_obs, result.r_squared
+    );
+    let display = result.to_string();
+    let low = coef_table(
+        &names,
+        result.beta_low.as_slice().unwrap_or(&[]),
+        result.se_low.as_slice().unwrap_or(&[]),
+        result.t_low.as_slice().unwrap_or(&[]),
+        result.p_low.as_slice().unwrap_or(&[]),
+    )?;
+    let high = coef_table(
+        &names,
+        result.beta_high.as_slice().unwrap_or(&[]),
+        result.se_high.as_slice().unwrap_or(&[]),
+        result.t_high.as_slice().unwrap_or(&[]),
+        result.p_high.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("SetarResult", summary).with_display(display);
+    model.fit.insert("threshold".into(), result.threshold);
+    model.fit.insert("delay".into(), result.delay as f64);
+    model.fit.insert("ar_order".into(), result.ar_order as f64);
+    model.fit.insert("n_low".into(), result.n_low as f64);
+    model.fit.insert("n_high".into(), result.n_high as f64);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("sigma".into(), result.sigma);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .extras
+        .insert("regime_low".into(), PluginValue::Table(low));
+    model
+        .extras
+        .insert("regime_high".into(), PluginValue::Table(high));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("threshold", PluginValue::Float(result.threshold)),
+            ("delay", PluginValue::Int(result.delay as i64)),
+            ("ar_order", PluginValue::Int(result.ar_order as i64)),
+            ("n_low", PluginValue::Int(result.n_low as i64)),
+            ("n_high", PluginValue::Int(result.n_high as i64)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("sigma", PluginValue::Float(result.sigma)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_modwt(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["scales"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "modwt: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("modwt: variable must be a string"))?;
+    let scales = parse_nonneg_option(options, "scales", 4, "modwt")?;
+    let y = Array1::from(column_f64(table, var_name)?);
+    let result = greeners::wavelet::MODWT::fit(&y, scales)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "MODWT({}), n={}, scales={}",
+        result.wavelet, result.n_obs, result.n_scales
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("ModwtResult", summary).with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_scales".into(), result.n_scales as f64);
+    model.extras.insert(
+        "wavelet_coeffs".into(),
+        PluginValue::List(
+            result
+                .wavelet_coeffs
+                .iter()
+                .map(|values| PluginValue::float_array(values.to_vec()))
+                .collect(),
+        ),
+    );
+    model.extras.insert(
+        "details".into(),
+        PluginValue::List(
+            result
+                .details
+                .iter()
+                .map(|values| PluginValue::float_array(values.to_vec()))
+                .collect(),
+        ),
+    );
+    model.extras.insert(
+        "scaling_coeffs".into(),
+        PluginValue::float_array(result.scaling_coeffs.to_vec()),
+    );
+    model.extras.insert(
+        "smooth".into(),
+        PluginValue::float_array(result.smooth.to_vec()),
+    );
+    model.extras.insert(
+        "energy".into(),
+        PluginValue::float_array(result.energy.clone()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("wavelet", PluginValue::Text(result.wavelet.clone())),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_scales", PluginValue::Int(result.n_scales as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_copula(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["type"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "copula: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("copula: column list is empty"))?;
+    let copula_type = match option_string(options, "type")?.as_deref() {
+        None | Some("gaussian") | Some("normal") => greeners::copula::CopulaType::Gaussian,
+        Some("clayton") => greeners::copula::CopulaType::Clayton,
+        Some("gumbel") => greeners::copula::CopulaType::Gumbel,
+        Some("frank") => greeners::copula::CopulaType::Frank,
+        Some(_) => {
+            return Err(PluginError::new(
+                "copula: type must be gaussian, clayton, gumbel, or frank",
+            ))
+        }
+    };
+    let x = table_column_matrix(table, &columns, "copula")?;
+    let result = greeners::copula::Copula::fit(&x, copula_type, Some(columns))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let var_names = result.var_names.clone();
+    let summary = format!(
+        "Copula({}), theta={:.4}, n={}, vars={}",
+        result.copula_type, result.theta, result.n_obs, result.n_vars
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("CopulaResult", summary).with_display(display);
+    model.fit.insert("theta".into(), result.theta);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model
+        .extras
+        .insert("theta".into(), PluginValue::Float(result.theta));
+    model.extras.insert(
+        "corr_matrix".into(),
+        PluginValue::Table(matrix_table(&result.corr_matrix, &var_names)?),
+    );
+    model.extras.insert(
+        "kendall_tau".into(),
+        PluginValue::Table(matrix_table(&result.kendall_tau, &var_names)?),
+    );
+    model.extras.insert(
+        "spearman_rho".into(),
+        PluginValue::Table(matrix_table(&result.spearman_rho, &var_names)?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            (
+                "copula_type",
+                PluginValue::Text(result.copula_type.to_string()),
+            ),
+            ("theta", PluginValue::Float(result.theta)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_nardl(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "nardl: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("nardl: y column must be a string"))?;
+    let x_name = arg(args, 2, "x")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("nardl: x column must be a string"))?;
+    let lags = parse_nonneg_option(options, "lags", 1, "nardl")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let x = Array1::from(column_f64(table, x_name)?);
+    let result = greeners::nardl::NARDL::fit(&y, &x, lags)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "NARDL(beta_pos={:.4}, beta_neg={:.4}), n={}, lags={}",
+        result.beta_pos, result.beta_neg, result.n_obs, result.lags
+    );
+    let display = result.to_string();
+    let coefficients = coef_table(
+        &result.coef_names,
+        result.coefficients.as_slice().unwrap_or(&[]),
+        result.std_errors.as_slice().unwrap_or(&[]),
+        result.t_values.as_slice().unwrap_or(&[]),
+        result.p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("NardlResult", summary)
+        .with_coefficients(
+            result.coef_names.clone(),
+            result.coefficients.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("beta_pos".into(), result.beta_pos);
+    model.fit.insert("beta_neg".into(), result.beta_neg);
+    model.fit.insert("rho".into(), result.rho);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("lr_asym_f".into(), result.lr_asym_f);
+    model.fit.insert("lr_asym_p".into(), result.lr_asym_p);
+    model.fit.insert("sr_asym_f".into(), result.sr_asym_f);
+    model.fit.insert("sr_asym_p".into(), result.sr_asym_p);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "theta_pos".into(),
+        PluginValue::float_array(result.theta_pos.to_vec()),
+    );
+    model.extras.insert(
+        "theta_neg".into(),
+        PluginValue::float_array(result.theta_neg.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("beta_pos", PluginValue::Float(result.beta_pos)),
+            ("beta_neg", PluginValue::Float(result.beta_neg)),
+            ("rho", PluginValue::Float(result.rho)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("lr_asym_f", PluginValue::Float(result.lr_asym_f)),
+            ("lr_asym_p", PluginValue::Float(result.lr_asym_p)),
+            ("sr_asym_f", PluginValue::Float(result.sr_asym_f)),
+            ("sr_asym_p", PluginValue::Float(result.sr_asym_p)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_dcc_garch(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "dcc_garch: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let columns = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("dcc_garch: column list is empty"))?;
+    let r_mat = table_column_matrix(table, &columns, "dcc_garch")?;
+    let result = greeners::dcc_garch::DCCGARCH::fit(&r_mat, Some(columns))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let var_names = result.var_names.clone();
+    let garch_names = vec!["omega".to_string(), "alpha".to_string(), "beta".to_string()];
+    let summary = format!(
+        "DCC-GARCH(alpha={:.4}, beta={:.4}), n={}, series={}",
+        result.dcc_alpha, result.dcc_beta, result.n_obs, result.n_series
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("DccGarchResult", summary).with_display(display);
+    model.fit.insert("dcc_alpha".into(), result.dcc_alpha);
+    model.fit.insert("dcc_beta".into(), result.dcc_beta);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_series".into(), result.n_series as f64);
+    model.extras.insert(
+        "garch_params".into(),
+        PluginValue::Table(matrix_table(&result.garch_params, &garch_names)?),
+    );
+    model.extras.insert(
+        "conditional_vols".into(),
+        PluginValue::Table(matrix_table(&result.conditional_vols, &var_names)?),
+    );
+    model.extras.insert(
+        "dcc_correlations".into(),
+        array3_to_plugin_tables(&result.dcc_correlations, &var_names)?,
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("dcc_alpha", PluginValue::Float(result.dcc_alpha)),
+            ("dcc_beta", PluginValue::Float(result.dcc_beta)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_series", PluginValue::Int(result.n_series as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_sv(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["iter"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "sv: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("sv: variable must be a string"))?;
+    let n_iter = parse_nonneg_option(options, "iter", 100, "sv")?;
+    let y = Array1::from(column_f64(table, var_name)?);
+    let result = greeners::sv::SV::fit(&y, n_iter, Some(var_name.to_string()))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "SV(mu={:.4}, phi={:.4}, sigma_eta={:.4}), n={}",
+        result.mu, result.phi, result.sigma_eta, result.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("SvResult", summary).with_display(display);
+    model.fit.insert("mu".into(), result.mu);
+    model.fit.insert("phi".into(), result.phi);
+    model.fit.insert("sigma_eta".into(), result.sigma_eta);
+    model.fit.insert("mu_se".into(), result.mu_se);
+    model.fit.insert("phi_se".into(), result.phi_se);
+    model.fit.insert("sigma_eta_se".into(), result.sigma_eta_se);
+    model.fit.insert("phi_t".into(), result.phi_t);
+    model.fit.insert("phi_p".into(), result.phi_p);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_iter".into(), result.n_iter as f64);
+    model.extras.insert(
+        "log_vol".into(),
+        PluginValue::float_array(result.log_vol.to_vec()),
+    );
+    model.extras.insert(
+        "cond_vol".into(),
+        PluginValue::float_array(result.cond_vol.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("mu", PluginValue::Float(result.mu)),
+            ("phi", PluginValue::Float(result.phi)),
+            ("sigma_eta", PluginValue::Float(result.sigma_eta)),
+            ("mu_se", PluginValue::Float(result.mu_se)),
+            ("phi_se", PluginValue::Float(result.phi_se)),
+            ("sigma_eta_se", PluginValue::Float(result.sigma_eta_se)),
+            ("phi_t", PluginValue::Float(result.phi_t)),
+            ("phi_p", PluginValue::Float(result.phi_p)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_iter", PluginValue::Int(result.n_iter as i64)),
+            ("var_name", PluginValue::Text(result.var_name.clone())),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_hawkes(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["T"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "hawkes: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("hawkes: variable must be a string"))?;
+    let t_window = match options.get("T") {
+        Some(PluginValue::Float(value)) => Some(*value),
+        Some(PluginValue::Int(value)) => Some(*value as f64),
+        None | Some(PluginValue::Nil) => None,
+        _ => return Err(PluginError::new("hawkes: T must be numeric")),
+    };
+    let event_times = column_f64(table, var_name)?;
+    let result = greeners::hawkes::Hawkes::fit(&event_times, t_window)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "Hawkes(mu={:.4}, alpha={:.4}, beta={:.4}), n={}, eta={:.4}",
+        result.mu, result.alpha, result.beta, result.n_events, result.branching_ratio
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("HawkesResult", summary).with_display(display);
+    model.fit.insert("mu".into(), result.mu);
+    model.fit.insert("alpha".into(), result.alpha);
+    model.fit.insert("beta".into(), result.beta);
+    model
+        .fit
+        .insert("branching_ratio".into(), result.branching_ratio);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("n_events".into(), result.n_events as f64);
+    model.fit.insert("time_window".into(), result.time_window);
+    model.extras.insert(
+        "intensity_at_events".into(),
+        PluginValue::float_array(result.intensity_at_events.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("mu", PluginValue::Float(result.mu)),
+            ("alpha", PluginValue::Float(result.alpha)),
+            ("beta", PluginValue::Float(result.beta)),
+            (
+                "branching_ratio",
+                PluginValue::Float(result.branching_ratio),
+            ),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("n_events", PluginValue::Int(result.n_events as i64)),
+            ("time_window", PluginValue::Float(result.time_window)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn plugin_weight_matrix(value: &PluginValue, context: &str) -> Result<Array2<f64>, PluginError> {
+    let rows = match value {
+        PluginValue::List(rows) => rows,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{context}: W must be a list of lists (matrix)"
+            )))
+        }
+    };
+    let n = rows.len();
+    let mut matrix = Array2::<f64>::zeros((n, n));
+    for (i, row) in rows.iter().enumerate() {
+        let values: Vec<f64> = match row {
+            PluginValue::Array(array) => {
+                if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+                    values
+                        .iter()
+                        .map(|value| value.unwrap_or(f64::NAN))
+                        .collect()
+                } else if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+                    values
+                        .iter()
+                        .map(|value| value.unwrap_or(0) as f64)
+                        .collect()
+                } else {
+                    return Err(PluginError::new(format!(
+                        "{context}: W matrix contains non-numeric values"
+                    )));
+                }
+            }
+            PluginValue::List(items) => items
+                .iter()
+                .map(|item| {
+                    item.as_f64().ok_or_else(|| {
+                        PluginError::new(format!("{context}: W matrix contains non-numeric values"))
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+            _ => {
+                return Err(PluginError::new(format!(
+                    "{context}: W must be a list of lists (matrix)"
+                )))
+            }
+        };
+        if values.len() != n {
+            return Err(PluginError::new(format!(
+                "{context}: W must be square, row {i} has {} cols, expected {n}",
+                values.len()
+            )));
+        }
+        for (j, value) in values.into_iter().enumerate() {
+            matrix[[i, j]] = value;
+        }
+    }
+    Ok(matrix)
+}
+
+fn handle_spatial_panel(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let context = format!("spatial_panel_{kind}");
+    reject_unknown_options(options, &["id", "w", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{context}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{context}: y column must be a string")))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new(format!("{context}: regressor list is empty")))?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        &context,
+    )?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new(format!("{context}() requires id=\"column\" option")))?;
+    let entity_ids = entity_ids_i64(table, &id_col, &context)?;
+    let w = plugin_weight_matrix(
+        options.get("w").ok_or_else(|| {
+            PluginError::new(format!(
+                "{context}() requires w=W option with a spatial weights matrix (list of lists)"
+            ))
+        })?,
+        &context,
+    )?;
+    let result = if kind == "sar" {
+        greeners::spatial_panel::SpatialPanel::fit_sar(&y, &x, &w, &entity_ids, Some(x_names))
+    } else {
+        greeners::spatial_panel::SpatialPanel::fit_sem(&y, &x, &w, &entity_ids, Some(x_names))
+    }
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let result_names = result.variable_names.clone().unwrap_or_default();
+    let summary = format!(
+        "SpatialPanel{}(k={}, n={}, N={}), R2={:.4}",
+        if result.model_type == "sar" {
+            "SAR"
+        } else {
+            "SEM"
+        },
+        result.beta.len(),
+        result.n_obs,
+        result.n_entities,
+        result.r_squared
+    );
+    let display = result.to_string();
+    let coefficients = coef_table(
+        &result_names,
+        result.beta.as_slice().unwrap_or(&[]),
+        result.std_errors.as_slice().unwrap_or(&[]),
+        result.t_values.as_slice().unwrap_or(&[]),
+        result.p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("SpatialPanelResult", summary)
+        .with_coefficients(
+            result_names,
+            result.beta.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model
+        .fit
+        .insert("spatial_param".into(), result.spatial_param);
+    model.fit.insert("spatial_se".into(), result.spatial_se);
+    model.fit.insert("spatial_t".into(), result.spatial_t);
+    model.fit.insert("spatial_p".into(), result.spatial_p);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("sigma".into(), result.sigma);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_entities".into(), result.n_entities as f64);
+    model
+        .fit
+        .insert("n_periods".into(), result.n_periods as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("model_type", PluginValue::Text(result.model_type.clone())),
+            ("spatial_param", PluginValue::Float(result.spatial_param)),
+            ("spatial_se", PluginValue::Float(result.spatial_se)),
+            ("spatial_t", PluginValue::Float(result.spatial_t)),
+            ("spatial_p", PluginValue::Float(result.spatial_p)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("sigma", PluginValue::Float(result.sigma)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_entities", PluginValue::Int(result.n_entities as i64)),
+            ("n_periods", PluginValue::Int(result.n_periods as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_spatial_durbin(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["id", "w", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "spatial_durbin: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("spatial_durbin: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("spatial_durbin: regressor list is empty"))?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "spatial_durbin",
+    )?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("spatial_durbin() requires id=\"column\" option"))?;
+    let entity_ids = entity_ids_i64(table, &id_col, "spatial_durbin")?;
+    let w = plugin_weight_matrix(
+        options.get("w").ok_or_else(|| {
+            PluginError::new(
+                "spatial_durbin() requires w=W option with a spatial weights matrix (list of lists)",
+            )
+        })?,
+        "spatial_durbin",
+    )?;
+    let result =
+        greeners::spatial_durbin::SpatialDurbin::fit(&y, &x, &w, &entity_ids, Some(x_names))
+            .map_err(|error| PluginError::new(error.to_string()))?;
+    let result_names = result.variable_names.clone();
+    let summary = format!(
+        "SpatialDurbin(k={}, n={}, N={}), rho={:.4}",
+        result.beta.len(),
+        result.n_obs,
+        result.n_entities,
+        result.rho
+    );
+    let display = result.to_string();
+    let direct = coef_table(
+        &result_names,
+        result.beta.as_slice().unwrap_or(&[]),
+        result.beta_se.as_slice().unwrap_or(&[]),
+        result.beta_t.as_slice().unwrap_or(&[]),
+        result.beta_p.as_slice().unwrap_or(&[]),
+    )?;
+    let indirect = coef_table(
+        &result_names,
+        result.theta.as_slice().unwrap_or(&[]),
+        result.theta_se.as_slice().unwrap_or(&[]),
+        result.theta_t.as_slice().unwrap_or(&[]),
+        result.theta_p.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("SpatialDurbinResult", summary)
+        .with_coefficients(
+            result_names,
+            result.beta.to_vec(),
+            result.beta_se.to_vec(),
+            result.beta_t.to_vec(),
+            result.beta_p.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("rho".into(), result.rho);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_entities".into(), result.n_entities as f64);
+    model
+        .fit
+        .insert("n_regressors".into(), result.n_regressors as f64);
+    model
+        .extras
+        .insert("direct_effects".into(), PluginValue::Table(direct));
+    model
+        .extras
+        .insert("indirect_effects".into(), PluginValue::Table(indirect));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("rho", PluginValue::Float(result.rho)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_entities", PluginValue::Int(result.n_entities as i64)),
+            ("n_regressors", PluginValue::Int(result.n_regressors as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_spatial_durbin_error(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["id", "w", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "spatial_durbin_error: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("spatial_durbin_error: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("spatial_durbin_error: regressor list is empty"))?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "spatial_durbin_error",
+    )?;
+    let id_col = option_string(options, "id")?
+        .ok_or_else(|| PluginError::new("spatial_durbin_error() requires id=\"column\" option"))?;
+    let entity_ids = entity_ids_i64(table, &id_col, "spatial_durbin_error")?;
+    let w = plugin_weight_matrix(
+        options.get("w").ok_or_else(|| {
+            PluginError::new(
+                "spatial_durbin_error() requires w=W option with a spatial weights matrix (list of lists)",
+            )
+        })?,
+        "spatial_durbin_error",
+    )?;
+    let result = greeners::spatial_durbin_error::SpatialDurbinError::fit(
+        &y,
+        &x,
+        &w,
+        &entity_ids,
+        Some(x_names),
+    )
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let result_names = result.variable_names.clone();
+    let summary = format!(
+        "SpatialDurbinError(k={}, n={}, N={}), lambda={:.4}",
+        result.beta.len(),
+        result.n_obs,
+        result.n_entities,
+        result.lambda
+    );
+    let display = result.to_string();
+    let direct = coef_table(
+        &result_names,
+        result.beta.as_slice().unwrap_or(&[]),
+        result.beta_se.as_slice().unwrap_or(&[]),
+        result.beta_t.as_slice().unwrap_or(&[]),
+        result.beta_p.as_slice().unwrap_or(&[]),
+    )?;
+    let indirect = coef_table(
+        &result_names,
+        result.theta.as_slice().unwrap_or(&[]),
+        result.theta_se.as_slice().unwrap_or(&[]),
+        result.theta_t.as_slice().unwrap_or(&[]),
+        result.theta_p.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("SpatialDurbinErrorResult", summary)
+        .with_coefficients(
+            result_names,
+            result.beta.to_vec(),
+            result.beta_se.to_vec(),
+            result.beta_t.to_vec(),
+            result.beta_p.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("lambda".into(), result.lambda);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_entities".into(), result.n_entities as f64);
+    model
+        .fit
+        .insert("n_regressors".into(), result.n_regressors as f64);
+    model
+        .extras
+        .insert("direct_effects".into(), PluginValue::Table(direct));
+    model
+        .extras
+        .insert("indirect_effects".into(), PluginValue::Table(indirect));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("lambda", PluginValue::Float(result.lambda)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_entities", PluginValue::Int(result.n_entities as i64)),
+            ("n_regressors", PluginValue::Int(result.n_regressors as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_spatial(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let context = format!("spatial_{kind}");
+    reject_unknown_options(options, &["w", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{context}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{context}: y column must be a string")))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new(format!("{context}: regressor list is empty")))?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        &context,
+    )?;
+    let w = plugin_weight_matrix(
+        options.get("w").ok_or_else(|| {
+            PluginError::new(format!(
+                "{context}() requires w=W option with a spatial weights matrix (list of lists)"
+            ))
+        })?,
+        &context,
+    )?;
+    let mut var_names = x_names;
+    var_names.insert(0, "_cons".into());
+    let result = if kind == "sar" {
+        greeners::spatial::Spatial::fit_sar(&y, &x, &w, Some(var_names))
+    } else {
+        greeners::spatial::Spatial::fit_sem(&y, &x, &w, Some(var_names))
+    }
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut coef_names = vec![if result.model_type == "sar" {
+        "rho".to_string()
+    } else {
+        "lambda".to_string()
+    }];
+    coef_names.extend(result.variable_names.clone().unwrap_or_default());
+    let summary = format!(
+        "Spatial{}(k={}, n={}), R2={:.4}",
+        if result.model_type == "sar" {
+            "SAR"
+        } else {
+            "SEM"
+        },
+        result.params.len(),
+        result.n_obs,
+        result.r_squared
+    );
+    let display = result.to_string();
+    let coefficients = coef_table(
+        &coef_names,
+        result.params.as_slice().unwrap_or(&[]),
+        result.std_errors.as_slice().unwrap_or(&[]),
+        result.t_values.as_slice().unwrap_or(&[]),
+        result.p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("SpatialResult", summary)
+        .with_coefficients(
+            coef_names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model
+        .fit
+        .insert("spatial_param".into(), result.spatial_param);
+    model.fit.insert("spatial_se".into(), result.spatial_se);
+    model.fit.insert("spatial_t".into(), result.spatial_t);
+    model.fit.insert("spatial_p".into(), result.spatial_p);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("model_type", PluginValue::Text(result.model_type.clone())),
+            ("spatial_param", PluginValue::Float(result.spatial_param)),
+            ("spatial_se", PluginValue::Float(result.spatial_se)),
+            ("spatial_t", PluginValue::Float(result.spatial_t)),
+            ("spatial_p", PluginValue::Float(result.spatial_p)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("converged", PluginValue::Bool(result.converged)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn handle_fmols(

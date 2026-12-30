@@ -253,6 +253,13 @@ random effects are exposed as the `random_effects` extra table and fit
 metadata (`log_lik`, `aic`, `bic`, `var_resid`, `n_groups`) supports
 `glance()`, DAP, `ic()` and `esttab()` (`MixedLM`).
 
+`greeners::spatial_panel_sar`, `greeners::spatial_panel_sem`,
+`greeners::spatial_durbin`, `greeners::spatial_durbin_error`,
+`greeners::spatial_sar` and `greeners::spatial_sem` expose the experimental
+spatial panel and cross-section estimators; the host converts the `w=W`
+matrix and formula table into neutral plugin inputs and the plugin returns
+effect/fit tables in generic models.
+
 `greeners::panel_tobit`, `greeners::panel_heckman`, `greeners::panel_qreg`,
 `greeners::pstr`, `greeners::pvar`, plus experimental `greeners::fmols`,
 `greeners::fcoef`, `greeners::mfvar` and `greeners::fapanel` expose the
@@ -279,6 +286,14 @@ conditional-choice models (`ConditionalResult`) with `group` required (and
 prediction stays unsupported. `greeners::gmm` exposes linear GMM
 (`GmmResult`) taking outcome and instrument tables separately, with intercept
 flags and J-statistic/overidentification metadata in fit/extras.
+
+`greeners::midas`, `greeners::tvp`, `greeners::setar`, `greeners::modwt`,
+`greeners::copula`, `greeners::nardl`, `greeners::dcc_garch`,
+`greeners::msvar`, `greeners::favar`, `greeners::johansen_break`,
+`greeners::tvp_var`, `greeners::qvar`, `greeners::tvar`, `greeners::bvar`,
+`greeners::tvcopula`, `greeners::sv` and `greeners::hawkes` expose the
+remaining micro time-series estimators. Their coefficient/regime/volatility
+tables, 3-D tensor lists and fit metadata travel in generic plugin models.
 
 `greeners::autoreg`, `greeners::ardl`, `greeners::ets` (`ets`/`ses`/`hwes`),
 `greeners::decompose`, `greeners::stl`, `greeners::mstl` and `greeners::ucm`
@@ -411,7 +426,11 @@ rejects direct Greeners data/formula references in core code.
 `rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `lpdid`, `rolling`,
 `recursive`, `garch`, `egarch`, `gjrgarch`, `arima`, `sarima`, `var`,
 `vecm`, `svar`, `panel_tobit`, `panel_heckman`, `panel_qreg`, `pstr`, `pvar`,
-`fmols`, `fcoef`, `mfvar` and `fapanel` in this way, so registering it makes the corresponding
+`fmols`, `fcoef`, `mfvar`, `fapanel`, `midas`, `tvp`, `setar`, `modwt`,
+`copula`, `nardl`, `dcc_garch`, `msvar`, `favar`, `johansen_break`, `tvp_var`,
+`qvar`, `tvar`, `bvar`, `tvcopula`, `sv`, `hawkes`, `spatial_panel_sar`,
+`spatial_panel_sem`, `spatial_durbin`, `spatial_durbin_error`, `spatial_sar`
+and `spatial_sem` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding
