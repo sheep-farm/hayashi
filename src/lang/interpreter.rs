@@ -79,7 +79,7 @@ pub use model::Model;
 pub use models::PenalizedModel;
 pub use value::{DiagResult, ErrorValue, ParallelItem, SendValue, Series, UserFn, Value};
 
-fn t_critical_95(df: f64) -> f64 {
+pub(crate) fn t_critical_95(df: f64) -> f64 {
     t_quantile(0.975, df)
 }
 

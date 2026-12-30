@@ -7,6 +7,7 @@
 mod diagnostics;
 mod iv;
 mod margins;
+mod post_estimation;
 
 use hayashi_lang::lang::ast::{Expr, Opt};
 use hayashi_lang::lang::error::Result;
@@ -52,6 +53,8 @@ impl HostExtension for EconExtension {
             "margins",
             "marginsplot",
             "margins_plot",
+            "nlcom",
+            "lincom",
         ]
     }
 
@@ -80,6 +83,8 @@ impl HostExtension for EconExtension {
             "influence" => Some(diagnostics::influence(host, args)?),
             "margins" => Some(margins::margins(host, args, opts, opt_map)?),
             "marginsplot" | "margins_plot" => Some(margins::marginsplot(host, args, opt_map)?),
+            "nlcom" => Some(post_estimation::nlcom(host, args)?),
+            "lincom" => Some(post_estimation::lincom(host, args, opt_map)?),
             _ => None,
         };
         Ok(value)

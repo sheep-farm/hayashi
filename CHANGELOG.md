@@ -376,6 +376,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **`lincom`/`nlcom` moved to `hay-econ`:** linear and delta-method
+  nonlinear post-estimation orchestration, coefficient-name binding,
+  numerical gradients and display now live in `crates/hay-econ`; the core
+  keeps only the neutral OLS inference helper calls.
 - **Margins moved to `hay-econ`:** `margins()` and `marginsplot()` language
   orchestration, option parsing (`dydx`, `at_`, `threshold`, `groups`,
   `width`), DataFrame assembly and display moved out of the core into

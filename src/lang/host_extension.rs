@@ -11,7 +11,7 @@ use crate::lang::error::{HayashiError, Result};
 use crate::lang::interpreter::value::{DiagResult, Value};
 use crate::lang::interpreter::Interpreter;
 use hay_data::{DataFrame, Formula as DataFormula};
-use ndarray::Array2;
+use ndarray::{Array1, Array2};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -92,6 +92,31 @@ impl<'a> HostContext<'a> {
         options: HashMap<String, Value>,
     ) -> Result<Value> {
         self.interp.call_greeners_helper(function, args, options)
+    }
+    pub fn remove_value(&mut self, name: &str) {
+        self.interp.env.remove(name);
+    }
+
+    pub fn ols_t_test(
+        &mut self,
+        ols: &crate::lang::interpreter::ols_view::OlsView,
+        r: &Array1<f64>,
+        q: f64,
+    ) -> Result<(f64, f64)> {
+        self.interp.ols_t_test(ols, r, q)
+    }
+
+    pub fn ols_delta_method(
+        &mut self,
+        ols: &crate::lang::interpreter::ols_view::OlsView,
+        grad: &Array1<f64>,
+        g_hat: f64,
+    ) -> Result<(f64, f64, f64)> {
+        self.interp.ols_delta_method(ols, grad, g_hat)
+    }
+
+    pub fn t_critical_95(df: f64) -> f64 {
+        crate::lang::interpreter::t_critical_95(df)
     }
 
     pub fn matrix_value_table(&self, prefix: &str, matrix: &Array2<f64>) -> Result<Value> {

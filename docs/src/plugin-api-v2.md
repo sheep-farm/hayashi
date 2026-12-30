@@ -120,9 +120,10 @@ use `Session::register_extension`.
 adaptation, Stock-Yogo display and orchestration for `weak_iv`,
 `estat_overid` (`sargan`, `overid`, `sargan_test`), `estat_endog`
 (`endog_test`, `dwh`), binary diagnostics (`estat_classification`, `lroc`,
-`estat_gof`, `linktest`), OLS `influence`, and the `margins`/`marginsplot`
-language orchestration while the numeric work stays in the `micro_diag`,
-`margins_peer` and `predict` peer operations of `GreenersPlugin`. Official
+`estat_gof`, `linktest`), OLS `influence`, `lincom`/`nlcom`, and the
+`margins`/`marginsplot` language orchestration while the numeric work stays in
+the `micro_diag`, `margins_peer`, `predict` and `ols_inference` peer
+operations of `GreenersPlugin`. Official
 `hay` binaries register `EconExtension`; a third-party host can use
 `hayashi-lang` with only its own plugin and extension crates.
 
