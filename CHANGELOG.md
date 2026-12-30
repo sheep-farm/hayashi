@@ -6,6 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+
+- **Host API capture lock:** concurrent `Session::run` calls in one process no
+  longer lose captured stdout/stderr output; the process-wide descriptor
+  redirect is serialized, and the `data_generate` smoke test is active again.
 - **`using namespace` for plugin namespaces:** scripts can add
   `using namespace <ns>` to enable unqualified calls like `capm(...)` for a
   registered plugin namespace, with lexical scoping, local/global builtin

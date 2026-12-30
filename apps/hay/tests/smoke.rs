@@ -909,7 +909,6 @@ display mean(df, Y)
 }
 
 #[test]
-#[test]
 fn rename_and_dropna_command_forms() {
     assert_ok_contains(
         "rename command",
@@ -928,6 +927,7 @@ fn rename_and_dropna_command_forms() {
     );
 }
 
+#[test]
 fn data_generate() {
     assert_ok_contains(
         "generate",
