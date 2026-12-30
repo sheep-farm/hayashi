@@ -5,10 +5,15 @@
 //! orchestration while numerical work stays in registered plugins.
 
 mod diagnostics;
+mod discrete;
 mod iv;
 mod margins;
+mod nls;
 mod post_estimation;
 mod predict;
+mod production;
+mod robust;
+mod survival;
 mod timeseries;
 
 use hayashi_lang::lang::ast::{Expr, Opt, Stmt};
@@ -72,6 +77,46 @@ impl HostExtension for EconExtension {
             "forecast",
             "fcast",
             "predict_h",
+            "logit",
+            "probit",
+            "heckman",
+            "heckit",
+            "tobit",
+            "poisson",
+            "nbreg",
+            "negbin",
+            "ologit",
+            "oprobit",
+            "mlogit",
+            "xtlogit",
+            "xtprobit",
+            "xtpoisson",
+            "xtgee",
+            "zip",
+            "nls_exp",
+            "nls_power",
+            "nls_logistic",
+            "nls_cobb_douglas",
+            "nls_ces",
+            "sfa_production",
+            "sfa_cost",
+            "frontier",
+            "bayes_sfa_production",
+            "bayes_sfa_cost",
+            "bayes_frontier",
+            "bayes_lm",
+            "bayesian_lm",
+            "km",
+            "cox",
+            "rlm",
+            "gee",
+            "mixed",
+            "mixedlm",
+            "glsar",
+            "prais",
+            "betareg",
+            "beta",
+            "glm",
         ]
     }
 
@@ -102,6 +147,39 @@ impl HostExtension for EconExtension {
             "marginsplot" | "margins_plot" => Some(margins::marginsplot(host, args, opt_map)?),
             "nlcom" => Some(post_estimation::nlcom(host, args)?),
             "lincom" => Some(post_estimation::lincom(host, args, opt_map)?),
+            "logit" => Some(discrete::logit(host, func, args, opts, opt_map)?),
+            "probit" => Some(discrete::probit(host, func, args, opts, opt_map)?),
+            "heckman" | "heckit" => Some(discrete::heckman(host, func, args, opts, opt_map)?),
+            "tobit" => Some(discrete::tobit(host, func, args, opts, opt_map)?),
+            "poisson" => Some(discrete::poisson(host, func, args, opts, opt_map)?),
+            "nbreg" | "negbin" => Some(discrete::nbreg(host, func, args, opts, opt_map)?),
+            "ologit" => Some(discrete::ologit(host, func, args, opts, opt_map)?),
+            "oprobit" => Some(discrete::oprobit(host, func, args, opts, opt_map)?),
+            "mlogit" => Some(discrete::mlogit(host, func, args, opts, opt_map)?),
+            "xtlogit" | "xtprobit" | "xtpoisson" | "xtgee" => {
+                Some(discrete::xtlogit(host, func, args, opts, opt_map)?)
+            }
+            "zip" | "zinb" => Some(discrete::zip(host, func, args, opts, opt_map)?),
+            "nls_exp" | "nls_power" | "nls_logistic" | "nls_cobb_douglas" | "nls_ces" => {
+                Some(nls::nls_exp(host, func, args, opts, opt_map)?)
+            }
+            "sfa_production" | "sfa_cost" | "frontier" => {
+                Some(production::sfa_production(host, func, args, opts, opt_map)?)
+            }
+            "bayes_sfa_production" | "bayes_sfa_cost" | "bayes_frontier" => Some(
+                production::bayes_sfa_production(host, func, args, opts, opt_map)?,
+            ),
+            "bayes_lm" | "bayesian_lm" => {
+                Some(production::bayes_lm(host, func, args, opts, opt_map)?)
+            }
+            "km" => Some(survival::km(host, func, args, opts, opt_map)?),
+            "cox" => Some(survival::cox(host, func, args, opts, opt_map)?),
+            "rlm" => Some(robust::rlm(host, func, args, opts, opt_map)?),
+            "gee" => Some(robust::gee(host, func, args, opts, opt_map)?),
+            "mixed" | "mixedlm" => Some(robust::mixed(host, func, args, opts, opt_map)?),
+            "glsar" | "prais" => Some(robust::glsar(host, func, args, opts, opt_map)?),
+            "betareg" | "beta" => Some(robust::betareg(host, func, args, opts, opt_map)?),
+            "glm" => Some(robust::glm(host, func, args, opts, opt_map)?),
             "vecm" => Some(timeseries::vecm(host, args, opt_map)?),
             "var" => Some(timeseries::var(host, args, opt_map)?),
             "irf" => Some(timeseries::irf(host, args, opt_map)?),

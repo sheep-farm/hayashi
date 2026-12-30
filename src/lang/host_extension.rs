@@ -82,6 +82,16 @@ impl<'a> HostContext<'a> {
         self.interp.resolve_var_list(args, df)
     }
 
+    pub fn extract_formula_args(
+        &mut self,
+        args: &[Expr],
+        opts: &[Opt],
+        allow_no_intercept: bool,
+    ) -> Result<(Formula, Arc<DataFrame>)> {
+        self.interp
+            .extract_formula_args(args, opts, allow_no_intercept)
+    }
+
     #[allow(clippy::type_complexity)]
     pub fn prepare_formula(
         &mut self,

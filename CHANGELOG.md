@@ -376,6 +376,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Estimator language adapters moved to `hay-econ`:** discrete-choice and
+  count wrappers (`logit`, `probit`, `heckman`, `tobit`, `poisson`, `nbreg`,
+  `ologit`, `oprobit`, `mlogit`, `xtlogit`/`xtprobit`/`xtpoisson`/`xtgee`,
+  `zip`/`zinb`), robust/GLM wrappers (`rlm`, `gee`, `mixed`, `glsar`,
+  `betareg`, `glm`), nonlinear least squares (`nls_*`), frontier/bayesian
+  linear (`sfa_*`, `bayes_*`) and survival (`km`, `cox`) moved out of the
+  core into `crates/hay-econ`. Formula adaptation and plugin option assembly
+  stay in the extension; the core keeps generic formula materialization and
+  plugin dispatch.
 - **`predict` statement moved to `hay-econ`:** the core gained a generic
   `HostExtension::try_exec_stmt` hook and no longer contains model-specific
   prediction dispatch (`predict_model_values` or any `predict_*_generic`

@@ -1961,6 +1961,20 @@ impl Interpreter {
         )
     }
 
+    pub(super) fn extract_formula_args(
+        &mut self,
+        args: &[Expr],
+        opts: &[Opt],
+        allow_no_intercept: bool,
+    ) -> Result<(Formula, Arc<DataFrame>)> {
+        let policy = if allow_no_intercept {
+            FormulaInterceptPolicy::AllowNoIntercept
+        } else {
+            FormulaInterceptPolicy::RequireIntercept
+        };
+        self.extract_binary_args_filtered_with_policy(args, opts, policy)
+    }
+
     fn extract_binary_args_filtered_with_policy(
         &mut self,
         args: &[Expr],

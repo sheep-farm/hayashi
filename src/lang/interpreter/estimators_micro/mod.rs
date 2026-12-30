@@ -2,21 +2,13 @@ use super::*;
 #[cfg(feature = "causal")]
 mod causal;
 mod cross_section;
-#[cfg(feature = "glm")]
-mod discrete;
 mod finance;
 #[cfg(feature = "ml")]
 mod ml;
-#[cfg(feature = "ols")]
-mod nls;
 #[cfg(feature = "panel")]
 mod panel;
-mod production;
-mod robust;
 #[cfg(all(feature = "spatial", feature = "experimental"))]
 mod spatial;
-#[cfg(feature = "survival")]
-mod survival;
 #[cfg(feature = "timeseries")]
 mod timeseries;
 
@@ -41,14 +33,6 @@ impl Interpreter {
             "ols" => self.ols(func, args, opts, opt_map),
             #[cfg(feature = "ols")]
             "iv" => self.iv(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "logit" => self.logit(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "probit" => self.probit(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "heckman" | "heckit" => self.heckman(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "tobit" => self.tobit(func, args, opts, opt_map),
             #[cfg(feature = "causal")]
             "rd" => self.rd(func, args, opts, opt_map),
             #[cfg(feature = "causal")]
@@ -57,32 +41,14 @@ impl Interpreter {
             "psm" => self.psm(func, args, opts, opt_map),
             #[cfg(feature = "causal")]
             "synth" => self.synth(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "poisson" => self.poisson(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "nbreg" | "negbin" => self.nbreg(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "ologit" => self.ologit(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "oprobit" => self.oprobit(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "mlogit" => self.mlogit(func, args, opts, opt_map),
             #[cfg(feature = "causal")]
             "did" => self.did(func, args, opts, opt_map),
             #[cfg(feature = "causal")]
             "lpdid" => self.lpdid(func, args, opts, opt_map),
             #[cfg(feature = "causal")]
             "eventstudy" | "event_study" | "es" => self.eventstudy(func, args, opts, opt_map),
-            #[cfg(feature = "ols")]
-            "nls_exp" | "nls_power" | "nls_logistic" | "nls_cobb_douglas" | "nls_ces" => {
-                self.nls_exp(func, args, opts, opt_map)
-            }
             #[cfg(feature = "causal")]
             "double_ml" | "dml" => self.double_ml(func, args, opts, opt_map),
-            #[cfg(feature = "timeseries")]
-            "sfa_production" | "sfa_cost" | "frontier" => {
-                self.sfa_production(func, args, opts, opt_map)
-            }
             #[cfg(feature = "panel")]
             "panel_tobit" => self.panel_tobit(func, args, opts, opt_map),
             #[cfg(feature = "panel")]
@@ -90,10 +56,6 @@ impl Interpreter {
             #[cfg(all(feature = "spatial", feature = "experimental"))]
             "spatial_panel_sar" | "spatial_panel_sem" => {
                 self.spatial_panel_sar(func, args, opts, opt_map)
-            }
-            #[cfg(all(feature = "bayesian", feature = "experimental"))]
-            "bayes_sfa_production" | "bayes_sfa_cost" | "bayes_frontier" => {
-                self.bayes_sfa_production(func, args, opts, opt_map)
             }
             #[cfg(feature = "timeseries")]
             "midas" => self.midas(func, args, opts, opt_map),
@@ -201,8 +163,6 @@ impl Interpreter {
             "mice_chained" | "mice_eq" => self.mice_chained(func, args, opts, opt_map),
             #[cfg(feature = "ml")]
             "kmeans" | "k_means" => self.kmeans(func, args, opts, opt_map),
-            #[cfg(feature = "bayesian")]
-            "bayes_lm" | "bayesian_lm" => self.bayes_lm(func, args, opts, opt_map),
             #[cfg(feature = "ml")]
             "dbscan" | "dbscan_clust" => self.dbscan(func, args, opts, opt_map),
             #[cfg(feature = "ml")]
@@ -223,33 +183,11 @@ impl Interpreter {
             "spatial_sar" | "spatial_sem" => self.spatial_sar(func, args, opts, opt_map),
             #[cfg(feature = "ols")]
             "qreg" => self.qreg(func, args, opts, opt_map),
-            #[cfg(feature = "survival")]
-            "km" => self.km(func, args, opts, opt_map),
-            #[cfg(feature = "survival")]
-            "cox" => self.cox(func, args, opts, opt_map),
-            #[cfg(feature = "ols")]
-            "rlm" => self.rlm(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "gee" => self.gee(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "xtlogit" | "xtprobit" | "xtpoisson" | "xtgee" => {
-                self.xtlogit(func, args, opts, opt_map)
-            }
             #[cfg(feature = "ols")]
             "wls" => self.wls(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "zip" | "zinb" => self.zip(func, args, opts, opt_map),
-            #[cfg(feature = "bayesian")]
-            "mixed" | "mixedlm" => self.mixed(func, args, opts, opt_map),
             #[cfg(feature = "diagnostics")]
             "testparm" => self.testparm(func, args, opts, opt_map),
-            #[cfg(feature = "ols")]
-            "glsar" | "prais" => self.glsar(func, args, opts, opt_map),
             "anova" => self.anova(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "betareg" | "beta" => self.betareg(func, args, opts, opt_map),
-            #[cfg(feature = "glm")]
-            "glm" => self.glm(func, args, opts, opt_map),
             #[cfg(feature = "ml")]
             "lowess" => self.lowess(func, args, opts, opt_map),
             #[cfg(feature = "ml")]
