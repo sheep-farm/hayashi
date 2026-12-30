@@ -147,6 +147,20 @@ impl<'a> HostContext<'a> {
     ) -> Result<Option<Value>> {
         self.interp.call_builtin_plugin(builtin, args, options)
     }
+    pub fn call_plugin(
+        &mut self,
+        namespace: &str,
+        function: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        self.interp
+            .call_plugin_in_namespace(namespace, function, args, options)
+    }
+
+    pub fn panel_time(&self, df_name: &str) -> Option<String> {
+        self.interp.panel_time(df_name)
+    }
 
     pub fn call_builtin_peer(
         &mut self,

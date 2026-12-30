@@ -381,6 +381,13 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     if let Some(value) = fields.get("n_obs").cloned() {
         fields.entry("n".to_string()).or_insert(value);
     }
+    // Explicit plugin extras take precedence over generic field aliases such as
+    // coefficient tables (`se`, `t`), so structured extras remain reachable.
+    for (key, value) in &extras {
+        if !key.starts_with('_') {
+            fields.insert(key.clone(), value.clone());
+        }
+    }
     let view = ModelView {
         type_name,
         summary,

@@ -112,7 +112,8 @@ interp.register_extension(std::sync::Arc::new(MyExtension))?;
 
 `HostContext` exposes expression evaluation, formula resolution and
 materialization, neutral value/helper constructors, `call_helper` (with peer
-contract validation), and output capture. Extensions are checked after the
+contract validation), `call_plugin` for explicit namespace calls, panel time
+metadata and output capture. Extensions are checked after the
 core capability groups and before user-defined functions; `Session` hosts can
 use `Session::register_extension`. `HostExtension::try_exec_stmt` lets an
 extension own language statements such as `predict` without changing the
@@ -141,7 +142,9 @@ only on `hay-plugin-api` and `frenchrs` (0.2.0) and exposes:
 - `markowitz_min_variance`, `markowitz_max_sharpe`,
   `markowitz_target_return`, `markowitz_efficient_frontier` / `markowitz_frontier`;
 - `markowitz_prune_cardinality`;
-- `portfolio_risk` and `portfolio_risk_contributions`.
+- `portfolio_risk` and `portfolio_risk_contributions`;
+- `portfolio_sort` and `double_sort` (univariate and bivariate portfolio
+  sorts used by the language-level `portsort`/`doublesort` commands).
 
 It returns generic `PluginModel` for CAPM (usable with `coef`, `se`, `tidy`,
 `glance`) and neutral dict/Arrow tables for portfolio results. The host

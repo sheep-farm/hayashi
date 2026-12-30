@@ -286,6 +286,9 @@ fn unregister_plugin_removes_namespace() {
 fn plugin_builtin_binding_dispatches_global_fmb() {
     let mut session = Session::new();
     session
+        .register_extension(std::sync::Arc::new(hay_econ::EconExtension::new()))
+        .unwrap();
+    session
         .register_plugin("binder", Box::new(FmbBinderPlugin))
         .unwrap();
     let result = session.run(

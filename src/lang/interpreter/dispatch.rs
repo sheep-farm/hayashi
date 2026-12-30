@@ -69,7 +69,6 @@ impl Interpreter {
         try_group!(eval_call_data_manipulation);
         try_group!(eval_call_descriptive_lang);
         try_group!(eval_call_estimators_panel);
-        try_group!(eval_call_estimators_micro);
         try_group!(eval_call_builtins);
         if let Some(v) = self.call_extensions(func, args, opts, &opt_map)? {
             return Ok(v);

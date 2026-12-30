@@ -10,3 +10,4 @@ hay-plugin-api = { path = "../hay-plugin-api" }
 frenchrs = { git = "https://github.com/sheep-farm/Frenchrs.git", branch = "main" }
 arrow = { version = "60", default-features = false, features = ["ffi"] }
 ndarray = "0.17"
+statrs = "0.18"

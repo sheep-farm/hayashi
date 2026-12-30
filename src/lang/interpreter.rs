@@ -55,7 +55,6 @@ mod data_manipulation;
 mod descriptive_lang;
 mod dispatch;
 mod env;
-mod estimators_micro;
 mod estimators_misc;
 mod estimators_panel;
 mod estimators_timeseries;
@@ -1105,7 +1104,7 @@ impl Interpreter {
         self.call_plugin_in_namespace(&namespace, function, args, options)
     }
 
-    fn call_plugin_in_namespace(
+    pub(super) fn call_plugin_in_namespace(
         &mut self,
         namespace: &str,
         function: &str,
@@ -1947,6 +1946,13 @@ impl Interpreter {
             opts,
             FormulaInterceptPolicy::RequireIntercept,
         )
+    }
+
+    pub(super) fn panel_time(&self, df_name: &str) -> Option<String> {
+        self.panel_info
+            .get(df_name)
+            .map(|(_, time)| time.clone())
+            .filter(|time| !time.is_empty())
     }
 
     pub(super) fn extract_formula_args(

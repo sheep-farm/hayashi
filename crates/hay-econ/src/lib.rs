@@ -8,6 +8,7 @@ mod causal;
 mod cross_section;
 mod diagnostics;
 mod discrete;
+mod finance;
 mod iv;
 mod margins;
 mod micro_timeseries;
@@ -254,6 +255,15 @@ impl HostExtension for EconExtension {
             "testparm",
             "anova",
             "manova",
+            "fmb",
+            "fama_macbeth",
+            "xtfmb",
+            "portsort",
+            "portfolio_sort",
+            "psort",
+            "doublesort",
+            "double_sort",
+            "bivariate_sort",
         ]
     }
 
@@ -285,6 +295,15 @@ impl HostExtension for EconExtension {
             "nlcom" => Some(post_estimation::nlcom(host, args)?),
             "lincom" => Some(post_estimation::lincom(host, args, opt_map)?),
             "reg" | "regress" => Some(cross_section::ols(host, func, args, opts, opt_map)?),
+            "fmb" | "fama_macbeth" | "xtfmb" => {
+                Some(finance::fmb(host, func, args, opts, opt_map)?)
+            }
+            "portsort" | "portfolio_sort" | "psort" => {
+                Some(finance::portsort(host, func, args, opts, opt_map)?)
+            }
+            "doublesort" | "double_sort" | "bivariate_sort" => {
+                Some(finance::doublesort(host, func, args, opts, opt_map)?)
+            }
             "ols" => Some(cross_section::ols(host, func, args, opts, opt_map)?),
             "iv" => Some(cross_section::iv(host, func, args, opts, opt_map)?),
             "qreg" => Some(cross_section::qreg(host, func, args, opts, opt_map)?),

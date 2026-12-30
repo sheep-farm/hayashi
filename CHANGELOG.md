@@ -376,6 +376,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Finance adapters and portfolio-sort kernels moved out of the core:**
+  `fmb`/`portsort`/`doublesort` language adaptation, DataFrame column
+  assembly and option parsing moved to `crates/hay-econ/src/finance.rs`;
+  portfolio-sort and double-sort calculations now run in
+  `FrenchrsPlugin` (`frenchrs::portfolio_sort`, `frenchrs::double_sort`) with
+  neutral array inputs and generic models. `HostContext` gained
+  `call_plugin` and `panel_time`, and plugin extras now take precedence over
+  generic field aliases (`se`, `t`). The core `estimators_micro` directory was
+  removed entirely.
 - **Cross-section estimator adapters moved to `hay-econ`:** `ols`/`reg`/
   `regress`, `iv`, `qreg`, `wls`, `testparm`, `anova` and `manova` now live in
   `crates/hay-econ/src/cross_section.rs`; the core `estimators_micro` module

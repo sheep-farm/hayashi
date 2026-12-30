@@ -1868,6 +1868,7 @@ dependencies = [
  "frenchrs",
  "hay-plugin-api",
  "ndarray",
+ "statrs",
 ]
 
 [[package]]

@@ -51,6 +51,8 @@ impl Plugin for FrenchrsPlugin {
             "portfolio_risk_contributions" => handle_risk_contributions(args),
             "rolling_capm_expected_returns" => handle_rolling_capm_expected_returns(args),
             "walk_forward_markowitz" => walk_forward::handle_walk_forward_markowitz(args),
+            "portfolio_sort" => handle_portfolio_sort(args),
+            "double_sort" => handle_double_sort(args),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -897,4 +899,336 @@ fn handle_rolling_capm_expected_returns(args: &[PluginValue]) -> Result<PluginVa
         )));
     }
     Ok(PluginValue::float_array(expected))
+}
+
+fn t_pvalue_two(t: f64, df: f64) -> f64 {
+    use statrs::distribution::{ContinuousCDF, StudentsT};
+    if !t.is_finite() || df <= 0.0 || !df.is_finite() {
+        return f64::NAN;
+    }
+    match StudentsT::new(0.0, 1.0, df) {
+        Ok(dist) => (2.0 * (1.0 - dist.cdf(t.abs()))).clamp(0.0, 1.0),
+        Err(_) => f64::NAN,
+    }
+}
+
+fn nan_last_cmp(a: f64, b: f64) -> std::cmp::Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (false, false) => a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal),
+        (true, false) => std::cmp::Ordering::Greater,
+        (false, true) => std::cmp::Ordering::Less,
+        (true, true) => std::cmp::Ordering::Equal,
+    }
+}
+
+fn named_matrix_table(arr: &Array2<f64>, names: &[String]) -> Result<PluginTable, PluginError> {
+    let mut columns: Vec<(String, ArrayRef)> = Vec::with_capacity(names.len());
+    for (j, name) in names.iter().enumerate() {
+        let values: Vec<f64> = arr.column(j).iter().copied().collect();
+        columns.push((
+            name.clone(),
+            Arc::new(Float64Array::from(values)) as ArrayRef,
+        ));
+    }
+    PluginTable::try_new(columns).map_err(|error| PluginError::new(error.to_string()))
+}
+
+fn opt_str(args: &[PluginValue], index: usize, name: &str) -> Result<String, PluginError> {
+    Ok(arg(args, index, name)?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{name} must be a string")))?
+        .to_string())
+}
+
+fn handle_portfolio_sort(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+    let ret_col = numeric_vec(arg(args, 0, "returns")?, "returns")?;
+    let sort_col = numeric_vec(arg(args, 1, "sort")?, "sort")?;
+    let n_ports = arg(args, 2, "n")?
+        .as_i64()
+        .ok_or_else(|| PluginError::new("portfolio_sort: n must be integer"))?
+        .max(2) as usize;
+    let ret_name = opt_str(args, 3, "ret_name")?;
+    let sort_name = opt_str(args, 4, "sort_name")?;
+    if ret_col.len() != sort_col.len() {
+        return Err(PluginError::new(
+            "portfolio_sort: return and sort columns must have the same length",
+        ));
+    }
+    let mut pairs: Vec<(f64, f64)> = sort_col
+        .iter()
+        .zip(ret_col.iter())
+        .filter(|(s, r)| s.is_finite() && r.is_finite())
+        .map(|(&s, &r)| (s, r))
+        .collect();
+    pairs.sort_by(|a, b| nan_last_cmp(a.0, b.0));
+    let n_valid = pairs.len();
+    let per_port = n_valid / n_ports;
+    if per_port < 1 {
+        return Err(PluginError::new(format!(
+            "portsort: {n_valid} valid obs insufficient for {n_ports} portfolios"
+        )));
+    }
+    struct PortStats {
+        mean: f64,
+        se: f64,
+        n: usize,
+    }
+    let mut ports = Vec::new();
+    for p in 0..n_ports {
+        let start = p * per_port;
+        let end = if p == n_ports - 1 {
+            n_valid
+        } else {
+            (p + 1) * per_port
+        };
+        let rets: Vec<f64> = pairs[start..end].iter().map(|(_, r)| *r).collect();
+        let n = rets.len();
+        let mean = rets.iter().sum::<f64>() / n as f64;
+        let var = rets.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / (n as f64 - 1.0).max(1.0);
+        let se = (var / n as f64).sqrt();
+        ports.push(PortStats { mean, se, n });
+    }
+    let hl_mean = ports.last().unwrap().mean - ports[0].mean;
+    let hl_se = (ports.last().unwrap().se.powi(2) + ports[0].se.powi(2)).sqrt();
+    let hl_t = if hl_se > 1e-15 {
+        hl_mean / hl_se
+    } else {
+        f64::NAN
+    };
+    let hl_p = t_pvalue_two(hl_t, (ports.last().unwrap().n + ports[0].n - 2) as f64);
+    let thick = "═".repeat(60);
+    let thin = "─".repeat(60);
+    let mut display = String::new();
+    display.push_str(&format!("\n{thick}\n"));
+    display.push_str(&format!(
+        "{:^60}\n",
+        format!(" Portfolio Sort: {ret_name} by {sort_name} ({n_ports} groups) ")
+    ));
+    display.push_str(&format!("{thin}\n"));
+    display.push_str(&format!(
+        "{:<12} {:>8} {:>12} {:>10} {:>10}\n",
+        "Portfolio", "N", "Mean", "SE", "t"
+    ));
+    display.push_str(&format!("{thin}\n"));
+    for (i, ps) in ports.iter().enumerate() {
+        let t = if ps.se > 1e-15 {
+            ps.mean / ps.se
+        } else {
+            f64::NAN
+        };
+        let label = if i == 0 {
+            "Low".to_string()
+        } else if i == n_ports - 1 {
+            "High".to_string()
+        } else {
+            format!("P{}", i + 1)
+        };
+        display.push_str(&format!(
+            "{:<12} {:>8} {:>12.4} {:>10.4} {:>10.4}\n",
+            label, ps.n, ps.mean, ps.se, t
+        ));
+    }
+    display.push_str(&format!("{thin}\n"));
+    let sig = if hl_p < 0.01 {
+        "***"
+    } else if hl_p < 0.05 {
+        "**"
+    } else if hl_p < 0.10 {
+        "*"
+    } else {
+        ""
+    };
+    display.push_str(&format!(
+        "{:<12} {:>8} {:>12.4} {:>10.4} {:>10.4} {sig}\n",
+        "H-L", "", hl_mean, hl_se, hl_t
+    ));
+    display.push_str(&format!("{thick}\n"));
+    let means: Vec<f64> = ports.iter().map(|p| p.mean).collect();
+    let ses: Vec<f64> = ports.iter().map(|p| p.se).collect();
+    let ns: Vec<i64> = ports.iter().map(|p| p.n as i64).collect();
+    let ts: Vec<f64> = ports
+        .iter()
+        .map(|p| {
+            if p.se > 1e-15 {
+                p.mean / p.se
+            } else {
+                f64::NAN
+            }
+        })
+        .collect();
+    let labels: Vec<PluginValue> = (0..n_ports)
+        .map(|i| {
+            PluginValue::Text(match i {
+                0 => "Low".into(),
+                i if i == n_ports - 1 => "High".into(),
+                _ => format!("P{}", i + 1),
+            })
+        })
+        .collect();
+    let summary = format!(
+        "PortfolioSort(n_ports={}, n_valid={}), H-L={:.4}, p={:.4}",
+        n_ports, n_valid, hl_mean, hl_p
+    );
+    let mut model = PluginModel::new("PortfolioSortResult", summary).with_display(display);
+    for (key, value) in [
+        ("n_ports", n_ports as f64),
+        ("n_valid", n_valid as f64),
+        ("hl_mean", hl_mean),
+        ("hl_se", hl_se),
+        ("hl_t", hl_t),
+        ("hl_p", hl_p),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model
+        .extras
+        .insert("labels".into(), PluginValue::List(labels));
+    model
+        .extras
+        .insert("means".into(), PluginValue::float_array(means));
+    model
+        .extras
+        .insert("se".into(), PluginValue::float_array(ses));
+    model.extras.insert("n".into(), PluginValue::int_array(ns));
+    model
+        .extras
+        .insert("t".into(), PluginValue::float_array(ts));
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_double_sort(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+    let ret_col = numeric_vec(arg(args, 0, "returns")?, "returns")?;
+    let s1_col = numeric_vec(arg(args, 1, "sort1")?, "sort1")?;
+    let s2_col = numeric_vec(arg(args, 2, "sort2")?, "sort2")?;
+    let n1 = arg(args, 3, "n1")?
+        .as_i64()
+        .ok_or_else(|| PluginError::new("double_sort: n1 must be integer"))?
+        .max(2) as usize;
+    let n2 = arg(args, 4, "n2")?
+        .as_i64()
+        .ok_or_else(|| PluginError::new("double_sort: n2 must be integer"))?
+        .max(2) as usize;
+    let ret_name = opt_str(args, 5, "ret_name")?;
+    let s1_name = opt_str(args, 6, "sort1_name")?;
+    let s2_name = opt_str(args, 7, "sort2_name")?;
+    if ret_col.len() != s1_col.len() || ret_col.len() != s2_col.len() {
+        return Err(PluginError::new(
+            "double_sort: return and sort columns must have the same length",
+        ));
+    }
+    let assign_quantile = |vals: &[f64], n_q: usize| -> Vec<usize> {
+        let mut indexed: Vec<(usize, f64)> = vals
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.is_finite())
+            .map(|(i, &v)| (i, v))
+            .collect();
+        indexed.sort_by(|a, b| nan_last_cmp(a.1, b.1));
+        let n = indexed.len();
+        let mut q = vec![usize::MAX; vals.len()];
+        for (rank, &(orig_i, _)) in indexed.iter().enumerate() {
+            q[orig_i] = (rank * n_q / n).min(n_q - 1);
+        }
+        q
+    };
+    let q1 = assign_quantile(&s1_col, n1);
+    let q2 = assign_quantile(&s2_col, n2);
+    let mut cell_sum = vec![vec![0.0; n2]; n1];
+    let mut cell_n = vec![vec![0usize; n2]; n1];
+    for i in 0..ret_col.len() {
+        if q1[i] < n1 && q2[i] < n2 && ret_col[i].is_finite() {
+            cell_sum[q1[i]][q2[i]] += ret_col[i];
+            cell_n[q1[i]][q2[i]] += 1;
+        }
+    }
+    let n_valid: usize = cell_n.iter().map(|row| row.iter().sum::<usize>()).sum();
+    let row_labels: Vec<String> = (0..n1)
+        .map(|i| match i {
+            0 => "Low".into(),
+            i if i == n1 - 1 => "High".into(),
+            _ => format!("Q{}", i + 1),
+        })
+        .collect();
+    let col_labels: Vec<String> = (0..n2)
+        .map(|j| match j {
+            0 => "Low".into(),
+            j if j == n2 - 1 => "High".into(),
+            _ => format!("Q{}", j + 1),
+        })
+        .collect();
+    let means = Array2::from_shape_fn((n1, n2), |(i, j)| {
+        if cell_n[i][j] > 0 {
+            cell_sum[i][j] / cell_n[i][j] as f64
+        } else {
+            f64::NAN
+        }
+    });
+    let counts = Array2::from_shape_fn((n1, n2), |(i, j)| cell_n[i][j] as f64);
+    let thick = "═".repeat(12 + n2 * 10);
+    let thin = "─".repeat(12 + n2 * 10);
+    let mut display = String::new();
+    display.push_str(&format!("\n{thick}\n"));
+    display.push_str(&format!(
+        " Double Sort: {ret_name} by {s1_name} (rows) × {s2_name} (cols)\n"
+    ));
+    display.push_str(&format!("{thin}\n"));
+    display.push_str(&format!("{:<12}", format!("{s1_name}\\{s2_name}")));
+    for (j, label) in col_labels.iter().enumerate() {
+        let label = if j == 0 {
+            "Low".to_string()
+        } else if j == n2 - 1 {
+            "High".to_string()
+        } else {
+            label.clone()
+        };
+        display.push_str(&format!("{:>10}", label));
+    }
+    display.push('\n');
+    display.push_str(&format!("{thin}\n"));
+    for i in 0..n1 {
+        display.push_str(&format!("{:<12}", row_labels[i]));
+        for j in 0..n2 {
+            let mean = if cell_n[i][j] > 0 {
+                cell_sum[i][j] / cell_n[i][j] as f64
+            } else {
+                f64::NAN
+            };
+            if mean.is_nan() {
+                display.push_str(&format!("{:>10}", "."));
+            } else {
+                display.push_str(&format!("{:>10.4}", mean));
+            }
+        }
+        display.push('\n');
+    }
+    display.push_str(&format!("{thick}\n"));
+    let summary = format!(
+        "DoubleSort(n1={}, n2={}, n_valid={}), ret={}, s1={}, s2={}",
+        n1, n2, n_valid, ret_name, s1_name, s2_name
+    );
+    let mut model = PluginModel::new("DoubleSortResult", summary).with_display(display);
+    for (key, value) in [
+        ("n1", n1 as f64),
+        ("n2", n2 as f64),
+        ("n_valid", n_valid as f64),
+    ] {
+        model.fit.insert(key.into(), value);
+    }
+    model.extras.insert(
+        "means".into(),
+        PluginValue::Table(named_matrix_table(&means, &col_labels)?),
+    );
+    model.extras.insert(
+        "counts".into(),
+        PluginValue::Table(named_matrix_table(&counts, &col_labels)?),
+    );
+    model.extras.insert(
+        "row_labels".into(),
+        PluginValue::List(row_labels.into_iter().map(PluginValue::Text).collect()),
+    );
+    model.extras.insert(
+        "col_labels".into(),
+        PluginValue::List(col_labels.into_iter().map(PluginValue::Text).collect()),
+    );
+    Ok(PluginValue::Model(model))
 }
