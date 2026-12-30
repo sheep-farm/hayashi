@@ -999,3 +999,71 @@ assert(abs(glance(dsv)["aic"][0] - glance(sv)["aic"][0]) < 1e-8, "direct svar ma
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_panel_micro_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "firm": [1.0,1.0,1.0,1.0,2.0,2.0,2.0,2.0,3.0,3.0,3.0,3.0,4.0,4.0,4.0,4.0],
+  "y": [0.0,5.0,8.0,12.0,0.0,3.0,7.0,10.0,2.0,6.0,9.0,11.0,0.0,4.0,8.0,13.0],
+  "x": [1.0,2.0,3.0,4.0,0.5,1.5,2.5,3.5,1.0,2.0,3.0,4.0,0.8,1.8,2.8,3.8],
+  "q": [5.0,6.0,7.0,5.0,6.0,7.0,5.0,6.0,7.0,5.0,6.0,7.0,5.0,6.0,7.0,5.0]
+})
+let pt = panel_tobit(y ~ x, df, id="firm", censor=0)
+assert(glance(pt)["n_obs"][0] > 0, "panel_tobit n")
+let dpt = greeners::panel_tobit(df, "y", ["x"], id="firm", censor=0)
+assert(abs(glance(dpt)["log_likelihood"][0] - glance(pt)["log_likelihood"][0]) < 1e-8, "direct panel_tobit matches")
+
+let pq = panel_qreg(y ~ x, df, id="firm", tau=0.5)
+assert(glance(pq)["n_obs"][0] > 0, "panel_qreg n")
+let dpq = greeners::panel_qreg(df, "y", ["x"], id="firm", tau=0.5)
+assert(abs(glance(dpq)["pseudo_r2"][0] - glance(pq)["pseudo_r2"][0]) < 1e-8, "direct panel_qreg matches")
+
+let ps = pstr(y ~ x, df, q="q", id="firm")
+assert(glance(ps)["n_obs"][0] > 0, "pstr n")
+let dps = greeners::pstr(df, "y", ["x"], q="q", id="firm")
+assert(abs(glance(dps)["r_squared"][0] - glance(ps)["r_squared"][0]) < 1e-8, "direct pstr matches")
+
+let pv = pvar(y ~ x, df, id="firm", lags=1)
+assert(glance(pv)["lags"][0] == 1, "pvar lags")
+let dpv = greeners::pvar(df, "y", ["x"], id="firm", lags=1)
+assert(abs(glance(dpv)["j_stat"][0] - glance(pv)["j_stat"][0]) < 1e-8, "direct pvar matches")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
+
+#[cfg(feature = "experimental")]
+#[test]
+fn greeners_panel_experimental_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "entity": [1.0,1.0,1.0,2.0,2.0,2.0,3.0,3.0,3.0],
+  "period": [1.0,2.0,3.0,1.0,2.0,3.0,1.0,2.0,3.0],
+  "y": [10.0,12.0,15.0,8.0,10.0,13.0,11.0,14.0,17.0],
+  "x": [1.0,2.0,3.0,0.8,1.8,2.8,1.2,2.2,3.2],
+  "z": [5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0]
+})
+let fm = fmols(y ~ x, df)
+assert(glance(fm)["n_obs"][0] == 9, "fmols n")
+let dfm = greeners::fmols(df, "y", ["x"])
+assert(abs(glance(dfm)["r_squared"][0] - glance(fm)["r_squared"][0]) < 1e-8, "direct fmols matches")
+
+let fc = fcoef(y ~ x, df, z="z", points=5)
+assert(glance(fc)["n_points"][0] == 5, "fcoef points")
+let dfc = greeners::fcoef(df, "y", ["x"], z="z", points=5)
+assert(abs(glance(dfc)["r_squared"][0] - glance(fc)["r_squared"][0]) < 1e-8, "direct fcoef matches")
+
+let aux = dataframe({"f1": [1.0,1.5,2.0], "f2": [0.5,0.8,1.2]})
+let fp = fapanel(y ~ x, df, aux="aux", id="entity", period="period", factors=1)
+assert(glance(fp)["n_obs"][0] == 9, "fapanel n")
+let dfp = greeners::fapanel(df, aux, "y", ["x"], id="entity", period="period", factors=1)
+assert(abs(glance(dfp)["r_squared"][0] - glance(fp)["r_squared"][0]) < 1e-8, "direct fapanel matches")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

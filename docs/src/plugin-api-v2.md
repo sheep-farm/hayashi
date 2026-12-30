@@ -253,6 +253,14 @@ random effects are exposed as the `random_effects` extra table and fit
 metadata (`log_lik`, `aic`, `bic`, `var_resid`, `n_groups`) supports
 `glance()`, DAP, `ic()` and `esttab()` (`MixedLM`).
 
+`greeners::panel_tobit`, `greeners::panel_heckman`, `greeners::panel_qreg`,
+`greeners::pstr`, `greeners::pvar`, plus experimental `greeners::fmols`,
+`greeners::fcoef`, `greeners::mfvar` and `greeners::fapanel` expose the
+micro-panel and panel-time-series estimators. Formula/table inputs are
+materialized by the host and converted inside the plugin; coefficient tables,
+regime/factor tables, matrices and fit metadata travel in generic model
+fields/extras.
+
 `greeners::be`, `greeners::pcse`, `greeners::xtgls`, `greeners::feiv`,
 `greeners::ab`, `greeners::sysgmm` and `greeners::pthresh` expose the
 remaining panel estimators. They take the materialized table plus dependent
@@ -402,7 +410,8 @@ rejects direct Greeners data/formula references in core code.
 `kde`, `isotonic`, `bart`, `gp`, `hclust`, `spectral`, `lowess`, `mice`,
 `rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `lpdid`, `rolling`,
 `recursive`, `garch`, `egarch`, `gjrgarch`, `arima`, `sarima`, `var`,
-`vecm` and `svar` in this way, so registering it makes the corresponding
+`vecm`, `svar`, `panel_tobit`, `panel_heckman`, `panel_qreg`, `pstr`, `pvar`,
+`fmols`, `fcoef`, `mfvar` and `fapanel` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

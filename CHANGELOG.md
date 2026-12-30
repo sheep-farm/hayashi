@@ -251,6 +251,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::SVarResult`; coefficient/matrix metadata and fit stats travel in
   generic models/extras, while IRF/FEVD/SIRF/SFEVD reconstruct tensors from
   plugin peer helpers and diagnostics consume the neutral model view.
+- **Micro-panel plugin batch:** `panel_tobit`, `panel_heckman`, `panel_qreg`,
+  `pstr`, `pvar` and the experimental `fmols`, `fcoef`, `mfvar` and `fapanel`
+  now run through `GreenersPlugin`, returning generic plugin models with
+  coefficient/matrix extras and fit metadata instead of core-side Greeners
+  calls and `ModelResult` packaging.
 
 ### Changed
 
