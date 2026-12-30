@@ -1170,3 +1170,28 @@ assert(glance(dx)["n_trees"][0] == 20, "direct xgboost")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_ml_pca_and_factor_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x1": [1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0],
+  "x2": [2.0,1.0,4.0,3.0,6.0,5.0,8.0,7.0],
+  "x3": [3.0,5.0,4.0,7.0,6.0,9.0,8.0,11.0]
+})
+let p = pca(df, x1, x2, x3, n=2)
+assert(glance(p)["n_components"][0] == 2, "pca components")
+predict df pcs = p, "pc1"
+let dp = greeners::pca(df, ["x1", "x2", "x3"], n=2)
+assert(glance(dp)["n_components"][0] == 2, "direct pca")
+
+let f = factor(df, x1, x2, x3, n=2)
+assert(glance(f)["n_factors"][0] == 2, "factor count")
+let dfct = greeners::factor(df, ["x1", "x2", "x3"], n=2, rotation="none")
+assert(glance(dfct)["n_factors"][0] == 2, "direct factor")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

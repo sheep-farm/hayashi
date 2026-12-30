@@ -289,6 +289,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `conformal`, `transformer`, `dr_learner`, `tmle` and `orf` now run through
   `GreenersPlugin` with forecast/CATE/propensity/EIF/importance outputs in
   generic models.
+- **ML dimension-reduction/imputation plugin batch:** `mice_chained`,
+  `reg_path`, `qrf_inf`, `tsne`, `umap`, `biplot`, `pca` and `factor` now run
+  through `GreenersPlugin`; PCA prediction is handled generically from score
+  extras, and `estimators_micro/ml.rs` has no remaining direct Greeners
+  estimator calls.
 
 ### Changed
 

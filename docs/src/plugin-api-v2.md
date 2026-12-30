@@ -339,6 +339,13 @@ and `greeners::isotonic` expose clustering, density and isotonic estimators
 with labels/centroids/responsibilities/support/density/block arrays in model
 extras and fit metadata for `glance()` and DAP expansion.
 
+`greeners::mice_chained`, `greeners::reg_path`, `greeners::qrf_inf`,
+`greeners::tsne`, `greeners::umap`, `greeners::biplot`, `greeners::pca` and
+`greeners::factor` expose imputation, regularization paths, quantile-forest
+inference and dimension-reduction estimators; scores/loadings/embeddings and
+path/importance tables travel in generic plugin models, and PCA prediction
+reads score columns from model extras.
+
 `greeners::lstm`, `greeners::causalforest`, `greeners::grf`,
 `greeners::conformal`, `greeners::transformer`, `greeners::dr_learner`,
 `greeners::tmle` and `greeners::orf` expose the sequence/causal-ML batch;
@@ -471,7 +478,9 @@ rejects direct Greeners data/formula references in core code.
 `nls_cobb_douglas`, `nls_ces`, `cancorr`, `summarize_w`, `hpfilter`,
 `bkfilter`, `cffilter`, `adf`, `kpss`, `pp`, `za`, `granger`, `engle_granger`,
 `johansen`, `rf`, `gbm`, `mlp`, `qrf`, `xgboost`, `lstm`, `causalforest`,
-`grf`, `conformal`, `transformer`, `dr_learner`, `tmle` and `orf` in this way, so registering it makes the corresponding
+`grf`, `conformal`, `transformer`, `dr_learner`, `tmle`, `orf`,
+`mice_chained`, `reg_path`, `qrf_inf`, `tsne`, `umap`, `biplot`, `pca` and
+`factor` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

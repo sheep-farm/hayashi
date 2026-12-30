@@ -1,7 +1,4 @@
-use super::super::helpers::*;
-use super::super::models::FactorModel;
 use super::super::*;
-use crate::lang::dap::model_expansion;
 
 impl Interpreter {
     #[cfg(feature = "greeners-ml")]
@@ -791,7 +788,6 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-
         let vars_str = match opt_map.get("vars") {
             Some(Value::Str(s)) => s.clone(),
             _ => {
@@ -800,86 +796,29 @@ impl Interpreter {
                 )))
             }
         };
-        let var_names: Vec<String> = vars_str.split(',').map(|s| s.trim().to_string()).collect();
-        let m = match opt_map.get("m") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let max_iter = match opt_map.get("iter") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-
-        let n = df.n_rows();
-        let kk = var_names.len();
-        let mut data_mat = ndarray::Array2::<f64>::zeros((n, kk));
-        for (j, vname) in var_names.iter().enumerate() {
-            let col = df
-                .get_column(vname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.to_float();
-            for i in 0..n {
-                data_mat[(i, j)] = vals[i];
+        let var_names: Vec<String> = vars_str
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let mut plugin_options = HashMap::new();
+        for key in ["m", "iter"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-
-        let result = greeners::mice::MiceChained::fit(&data_mat, m, max_iter, Some(var_names))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let summary = format!(
-            "MICE(m={}, iter={}), n={}, missing={}",
-            result.n_imputations, result.n_iterations, result.n_obs, result.n_missing
-        );
-        let fields = vec![
-            (
-                "imputed_data".into(),
-                model_expansion::array2_to_dataframe_named(
-                    &result.imputed_data,
-                    &result.variable_names,
-                ),
-            ),
-            (
-                "missing_per_var".into(),
-                model_expansion::int_series("missing_per_var", &result.missing_per_var),
-            ),
-            (
-                "pooled_mean".into(),
-                model_expansion::array1_to_series("pooled_mean", &result.pooled_mean),
-            ),
-            (
-                "pooled_variance".into(),
-                model_expansion::array1_to_series("pooled_variance", &result.pooled_variance),
-            ),
-            (
-                "within_variance".into(),
-                model_expansion::array1_to_series("within_variance", &result.within_variance),
-            ),
-            (
-                "between_variance".into(),
-                model_expansion::array1_to_series("between_variance", &result.between_variance),
-            ),
-            (
-                "missing_info_rate".into(),
-                model_expansion::array1_to_series("missing_info_rate", &result.missing_info_rate),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("n_imputations", Value::Int(result.n_imputations as i64)),
-                    ("n_iterations", Value::Int(result.n_iterations as i64)),
-                    ("n_missing", Value::Int(result.n_missing as i64)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_vars", Value::Int(result.n_vars as i64)),
-                ]),
-            ),
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "MiceResult",
-            fields,
+        if let Some(value) =
+            self.call_builtin_plugin("mice_chained", plugin_args, plugin_options)?
+        {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "mice_chained: no plugin registered for builtin 'mice_chained' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1065,7 +1004,7 @@ impl Interpreter {
         ))
     }
 
-    #[cfg(all(feature = "greeners-ml", feature = "greeners-ols"))]
+    #[cfg(feature = "greeners-ml")]
     pub(super) fn reg_path(
         &mut self,
         _func: &str,
@@ -1074,90 +1013,36 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let (y_arr, x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = g_formula.independents.clone();
-
-        let reg_type = match opt_map.get("type") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => "lasso".to_string(),
-        };
-        let alpha = match opt_map.get("alpha") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let n_lam = match opt_map.get("nlambda") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-
-        let result = greeners::reg_path::RegPath::fit(
-            &y_arr,
-            &x_arr,
-            &reg_type,
-            alpha,
-            n_lam,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let summary = format!(
-            "RegPath({}), alpha={:.2}, n={}",
-            result.reg_type, result.alpha, result.n_obs
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.into_iter().map(Value::Str).collect(),
+            )),
         );
-        let selected: Vec<Value> = result
-            .selected_vars
-            .iter()
-            .map(|s| Value::Str(s.clone()))
-            .collect();
-        let fields = vec![
-            (
-                "lambdas".into(),
-                model_expansion::array1_to_series("lambdas", &result.lambdas),
-            ),
-            (
-                "intercept_path".into(),
-                model_expansion::array1_to_series("intercept_path", &result.intercept_path),
-            ),
-            (
-                "bic_path".into(),
-                model_expansion::array1_to_series("bic_path", &result.bic_path),
-            ),
-            (
-                "coef_path".into(),
-                model_expansion::array2_to_dataframe_named(
-                    &result.coef_path,
-                    &result.variable_names,
-                ),
-            ),
-            (
-                "optimal_coefs".into(),
-                model_expansion::coefficients_df(&result.variable_names, &result.optimal_coefs),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("optimal_lambda", Value::Float(result.optimal_lambda)),
-                    ("optimal_intercept", Value::Float(result.optimal_intercept)),
-                    ("reg_type", Value::Str(result.reg_type.clone())),
-                    ("alpha", Value::Float(result.alpha)),
-                    ("n_lambdas", Value::Int(result.n_lambdas as i64)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_pred", Value::Int(result.n_pred as i64)),
-                    ("selected_vars", Value::List(Arc::new(selected))),
-                ]),
-            ),
+        if let Some(value) = opt_map.get("type") {
+            plugin_options.insert("type".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("alpha") {
+            plugin_options.insert("alpha".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("nlambda") {
+            plugin_options.insert("nlambda".into(), value.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula.independents.into_iter().map(Value::Str).collect(),
+            )),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "RegPathResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("reg_path", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "reg_path: no plugin registered for builtin 'reg_path' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1170,107 +1055,42 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let (y_arr, x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = g_formula.independents.clone();
-
-        let q_str = match opt_map.get("q") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => "0.1,0.5,0.9".to_string(),
-        };
-        let quantiles: Vec<f64> = q_str
-            .split(',')
-            .map(|s| s.trim().parse::<f64>().unwrap_or(0.5))
-            .collect();
-        let n_boot = match opt_map.get("boot") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let n_trees = match opt_map.get("trees") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let max_depth = match opt_map.get("depth") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let conf = match opt_map.get("conf") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-
-        let result = greeners::qrf_inference::QrfInference::fit(
-            &y_arr,
-            &x_arr,
-            quantiles,
-            n_boot,
-            n_trees,
-            max_depth,
-            conf,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let quantile_names: Vec<String> =
-            result.quantiles.iter().map(|&q| format!("q_{q}")).collect();
-        let summary = format!(
-            "QRFInference(n={}, cov={:.4}, conf={:.4}), boot={}",
-            result.n_obs, result.coverage, result.confidence, result.n_bootstrap
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.into_iter().map(Value::Str).collect(),
+            )),
         );
-        let fields = vec![
-            (
-                "point_estimates".into(),
-                model_expansion::array2_to_dataframe_named(
-                    &result.point_estimates,
-                    &quantile_names,
-                ),
-            ),
-            (
-                "lower".into(),
-                model_expansion::array2_to_dataframe_named(&result.lower, &quantile_names),
-            ),
-            (
-                "upper".into(),
-                model_expansion::array2_to_dataframe_named(&result.upper, &quantile_names),
-            ),
-            (
-                "feature_importance".into(),
-                model_expansion::feature_importance_df(
-                    &result.variable_names,
-                    &result.feature_importance,
-                ),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    (
-                        "quantiles",
-                        Value::List(Arc::new(
-                            result.quantiles.iter().map(|&q| Value::Float(q)).collect(),
-                        )),
-                    ),
-                    ("coverage", Value::Float(result.coverage)),
-                    ("confidence", Value::Float(result.confidence)),
-                    ("n_bootstrap", Value::Int(result.n_bootstrap as i64)),
-                    ("n_trees", Value::Int(result.n_trees as i64)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_features", Value::Int(result.n_features as i64)),
-                    ("oob_r_squared", Value::Float(result.oob_r_squared)),
-                ]),
-            ),
+        if let Some(value) = opt_map.get("q") {
+            plugin_options.insert("q".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("boot") {
+            plugin_options.insert("boot".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("trees") {
+            plugin_options.insert("trees".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("depth") {
+            plugin_options.insert("depth".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("conf") {
+            plugin_options.insert("conf".into(), value.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula.independents.into_iter().map(Value::Str).collect(),
+            )),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "QrfInferenceResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("qrf_inf", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "qrf_inf: no plugin registered for builtin 'qrf_inf' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1336,82 +1156,31 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-
-        let x_str = match opt_map.get("x") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => {
-                return Err(HayashiError::Runtime(format!(
-                    "{func}() requires x=\"x1,x2\" option (features)"
-                )))
-            }
-        };
-        let x_vars: Vec<String> = x_str.split(',').map(|s| s.trim().to_string()).collect();
-        let perplexity = match opt_map.get("perplexity") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let max_iter = match opt_map.get("iter") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let lr = match opt_map.get("lr") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-
-        let n = df.n_rows();
-        let kk = x_vars.len();
-        let mut x_mat = ndarray::Array2::<f64>::zeros((n, kk));
-        for (j, xname) in x_vars.iter().enumerate() {
-            let col = df
-                .get_column(xname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.as_float().ok_or_else(|| {
-                HayashiError::Runtime(format!("{func}: '{xname}' must be numeric"))
-            })?;
-            for i in 0..n {
-                x_mat[(i, j)] = vals[i];
-            }
+        if !matches!(opt_map.get("x"), Some(Value::Str(_))) {
+            return Err(HayashiError::Runtime(format!(
+                "{func}() requires x=\"x1,x2\" option (features)"
+            )));
         }
-
-        let result = greeners::tsne::TSNE::fit(&x_mat, perplexity, None, max_iter, lr)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let dim_names: Vec<String> = vec!["dim0".into(), "dim1".into()];
-        let summary = format!(
-            "t-SNE(kl={:.4}, iter={}), n={}",
-            result.kl_divergence, result.n_iter, result.n_obs
-        );
-        let fields = vec![
-            (
-                "embedding".into(),
-                model_expansion::array2_to_dataframe_named(&result.embedding, &dim_names),
-            ),
-            (
-                "costs".into(),
-                model_expansion::series_from_vec("costs", &result.costs),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("kl_divergence", Value::Float(result.kl_divergence)),
-                    ("n_iter", Value::Int(result.n_iter as i64)),
-                    ("perplexity", Value::Float(result.perplexity)),
-                    ("learning_rate", Value::Float(result.learning_rate)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_features", Value::Int(result.n_features as i64)),
-                    ("n_components", Value::Int(result.n_components as i64)),
-                ]),
-            ),
-        ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "TsneResult",
-            fields,
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("x") {
+            plugin_options.insert("x".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("perplexity") {
+            plugin_options.insert("perplexity".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("iter") {
+            plugin_options.insert("iter".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("lr") {
+            plugin_options.insert("lr".into(), value.clone());
+        }
+        let plugin_args = vec![Value::DataFrame(df)];
+        if let Some(value) = self.call_builtin_plugin("tsne", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "tsne: no plugin registered for builtin 'tsne' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1438,77 +1207,28 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-
-        let x_str = match opt_map.get("x") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => {
-                return Err(HayashiError::Runtime(format!(
-                    "{func}() requires x=\"x1,x2\" option (features)"
-                )))
-            }
-        };
-        let x_vars: Vec<String> = x_str.split(',').map(|s| s.trim().to_string()).collect();
-        let n_neighbors = match opt_map.get("neighbors") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let max_iter = match opt_map.get("iter") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-
-        let n = df.n_rows();
-        let kk = x_vars.len();
-        let mut x_mat = ndarray::Array2::<f64>::zeros((n, kk));
-        for (j, xname) in x_vars.iter().enumerate() {
-            let col = df
-                .get_column(xname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.as_float().ok_or_else(|| {
-                HayashiError::Runtime(format!("{func}: '{xname}' must be numeric"))
-            })?;
-            for i in 0..n {
-                x_mat[(i, j)] = vals[i];
-            }
+        if !matches!(opt_map.get("x"), Some(Value::Str(_))) {
+            return Err(HayashiError::Runtime(format!(
+                "{func}() requires x=\"x1,x2\" option (features)"
+            )));
         }
-
-        let result = greeners::umap::UMAP::fit(&x_mat, n_neighbors, None, None, max_iter)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let dim_names: Vec<String> = vec!["dim0".into(), "dim1".into()];
-        let summary = format!(
-            "UMAP(loss={:.4}, iter={}), n={}",
-            result.loss, result.n_iter, result.n_obs
-        );
-        let fields = vec![
-            (
-                "embedding".into(),
-                model_expansion::array2_to_dataframe_named(&result.embedding, &dim_names),
-            ),
-            (
-                "losses".into(),
-                model_expansion::series_from_vec("losses", &result.losses),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("loss", Value::Float(result.loss)),
-                    ("n_iter", Value::Int(result.n_iter as i64)),
-                    ("n_neighbors", Value::Int(result.n_neighbors as i64)),
-                    ("min_dist", Value::Float(result.min_dist)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_features", Value::Int(result.n_features as i64)),
-                    ("n_components", Value::Int(result.n_components as i64)),
-                ]),
-            ),
-        ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "UmapResult",
-            fields,
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("x") {
+            plugin_options.insert("x".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("neighbors") {
+            plugin_options.insert("neighbors".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("iter") {
+            plugin_options.insert("iter".into(), value.clone());
+        }
+        let plugin_args = vec![Value::DataFrame(df)];
+        if let Some(value) = self.call_builtin_plugin("umap", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "umap: no plugin registered for builtin 'umap' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1535,95 +1255,25 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-
-        let x_str = match opt_map.get("x") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => {
-                return Err(HayashiError::Runtime(format!(
-                    "{func}() requires x=\"x1,x2\" option (features)"
-                )))
-            }
-        };
-        let x_vars: Vec<String> = x_str.split(',').map(|s| s.trim().to_string()).collect();
-        let bp_type = match opt_map.get("type") {
-            Some(Value::Str(s)) => match s.as_str() {
-                "form" => greeners::biplot::BiplotType::Form,
-                "covariance" => greeners::biplot::BiplotType::Covariance,
-                _ => greeners::biplot::BiplotType::Symmetric,
-            },
-            _ => greeners::biplot::BiplotType::Symmetric,
-        };
-
-        let n = df.n_rows();
-        let kk = x_vars.len();
-        let mut x_mat = ndarray::Array2::<f64>::zeros((n, kk));
-        for (j, xname) in x_vars.iter().enumerate() {
-            let col = df
-                .get_column(xname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.as_float().ok_or_else(|| {
-                HayashiError::Runtime(format!("{func}: '{xname}' must be numeric"))
-            })?;
-            for i in 0..n {
-                x_mat[(i, j)] = vals[i];
-            }
+        if !matches!(opt_map.get("x"), Some(Value::Str(_))) {
+            return Err(HayashiError::Runtime(format!(
+                "{func}() requires x=\"x1,x2\" option (features)"
+            )));
         }
-
-        let result = greeners::biplot::Biplot::fit(&x_mat, bp_type, Some(x_vars))
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let dim_names: Vec<String> = vec!["dim0".into(), "dim1".into()];
-        let summary = format!(
-            "Biplot(type={:?}), n={}, vars={}",
-            result.biplot_type, result.n_obs, result.n_vars
-        );
-        let fields = vec![
-            (
-                "scores".into(),
-                model_expansion::array2_to_dataframe_named(&result.scores, &dim_names),
-            ),
-            (
-                "loadings".into(),
-                model_expansion::array2_to_dataframe_named(
-                    &result.loadings,
-                    &result.variable_names,
-                ),
-            ),
-            (
-                "explained_variance_ratio".into(),
-                model_expansion::array1_to_series(
-                    "explained_variance_ratio",
-                    &result.explained_variance_ratio,
-                ),
-            ),
-            (
-                "cumulative_variance".into(),
-                model_expansion::array1_to_series(
-                    "cumulative_variance",
-                    &result.cumulative_variance,
-                ),
-            ),
-            (
-                "ascii_biplot".into(),
-                Value::Str(result.ascii_biplot.clone()),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    (
-                        "biplot_type",
-                        Value::Str(format!("{:?}", result.biplot_type)),
-                    ),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_vars", Value::Int(result.n_vars as i64)),
-                ]),
-            ),
-        ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "BiplotResult",
-            fields,
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("x") {
+            plugin_options.insert("x".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("type") {
+            plugin_options.insert("type".into(), value.clone());
+        }
+        let plugin_args = vec![Value::DataFrame(df)];
+        if let Some(value) = self.call_builtin_plugin("biplot", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "biplot: no plugin registered for builtin 'biplot' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1742,9 +1392,7 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         if args.len() < 2 {
-            return Err(HayashiError::Runtime(
-                "pca(df, x1, x2, x3, ..., n=k)".into(),
-            ));
+            return Err(HayashiError::Runtime("pca(df, x1, x2, ...)".into()));
         }
         let df = match self.eval_expr(&args[0])? {
             Value::DataFrame(d) => d,
@@ -1755,26 +1403,21 @@ impl Interpreter {
             }
         };
         let var_names = self.resolve_var_list(&args[1..], &df)?;
-        let n = df.n_rows();
-        let k = var_names.len();
-        let n_components = match opt_map.get("n") {
-            Some(Value::Int(v)) => (*v as usize).min(k).min(n - 1),
-            Some(Value::Float(v)) => (*v as usize).min(k).min(n - 1),
-            _ => k.min(n - 1),
-        };
-        let mut data = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, vname) in var_names.iter().enumerate() {
-            let col = get_col_f64(&df, vname)?;
-            for (i, &v) in col.iter().enumerate() {
-                data[[i, j]] = v;
-            }
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("n") {
+            plugin_options.insert("n".into(), value.clone());
         }
-        let result = greeners::PCA::fit(&data, n_components)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::Model(Arc::new(PcaModel {
-            result: Arc::new(result),
-            var_names,
-        })))
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("pca", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "pca: no plugin registered for builtin 'pca' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-ml")]
@@ -1786,9 +1429,7 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         if args.len() < 2 {
-            return Err(HayashiError::Runtime(
-                "factor(df, x1, x2, x3, ..., n=k, rotation=none|varimax)".into(),
-            ));
+            return Err(HayashiError::Runtime("factor(df, x1, x2, ...)".into()));
         }
         let df = match self.eval_expr(&args[0])? {
             Value::DataFrame(d) => d,
@@ -1799,37 +1440,23 @@ impl Interpreter {
             }
         };
         let var_names = self.resolve_var_list(&args[1..], &df)?;
-        let n = df.n_rows();
-        let k = var_names.len();
-        let n_factors = match opt_map.get("n") {
-            Some(Value::Int(v)) => (*v as usize).min(k),
-            Some(Value::Float(v)) => (*v as usize).min(k),
-            _ => k.min(2),
-        };
-        let rotation = match opt_map.get("rotation") {
-            Some(Value::Str(s)) => match s.as_str() {
-                "varimax" => greeners::Rotation::Varimax,
-                "none" => greeners::Rotation::None,
-                other => {
-                    return Err(HayashiError::Runtime(format!(
-                        "factor: rotation='{other}' unknown — use: none, varimax"
-                    )))
-                }
-            },
-            _ => greeners::Rotation::None,
-        };
-        let mut data = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, vname) in var_names.iter().enumerate() {
-            let col = get_col_f64(&df, vname)?;
-            for (i, &v) in col.iter().enumerate() {
-                data[[i, j]] = v;
-            }
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("n") {
+            plugin_options.insert("n".into(), value.clone());
         }
-        let result = greeners::FactorAnalysis::fit(&data, n_factors, rotation)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        Ok(Value::Model(Arc::new(FactorModel {
-            result: Arc::new(result),
-            var_names,
-        })))
+        if let Some(value) = opt_map.get("rotation") {
+            plugin_options.insert("rotation".into(), value.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("factor", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "factor: no plugin registered for builtin 'factor' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 }
