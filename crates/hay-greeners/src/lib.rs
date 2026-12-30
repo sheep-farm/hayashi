@@ -807,6 +807,7 @@ impl Plugin for GreenersPlugin {
             "margins_peer" => peer_helpers::handle_margins_peer(args, options),
             "state_space" => peer_helpers::handle_state_space(args, options),
             "rolling_covariance" => kernels::handle_rolling_covariance(args),
+            "predict" => peer_helpers::handle_predict(args, options),
             "ols_inference" => peer_helpers::handle_ols_inference(args, options),
             "sur" => panel_models::handle_sur(args, options),
             "threesl" => panel_models::handle_threesl(args, options),

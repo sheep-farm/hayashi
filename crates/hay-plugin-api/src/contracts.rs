@@ -269,6 +269,22 @@ pub const PEER_RECORD_SPECS: &[RecordSpec] = &[
         ]),
     },
     RecordSpec {
+        id: "predict.beta",
+        shape: RecordShape::Record(&["values"]),
+    },
+    RecordSpec {
+        id: "predict.cox",
+        shape: RecordShape::Record(&["values"]),
+    },
+    RecordSpec {
+        id: "predict.ordered",
+        shape: RecordShape::Record(&["values"]),
+    },
+    RecordSpec {
+        id: "predict.zero_inflated",
+        shape: RecordShape::Record(&["values"]),
+    },
+    RecordSpec {
         id: "stats_helper.anova_oneway",
         shape: RecordShape::Record(&[
             "df_between",

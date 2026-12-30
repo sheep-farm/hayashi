@@ -1196,6 +1196,214 @@ pub(super) fn handle_margins_peer(
     ]))
 }
 
+pub(super) fn handle_predict(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    let op = option_string(options, "op")?
+        .ok_or_else(|| PluginError::new("predict: op option is required"))?;
+    let kind = arg(args, 0, "kind")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("predict: kind must be a string"))?;
+    let values = match op.as_str() {
+        "ordered" => predict_ordered(kind, args)?,
+        "beta" => predict_beta(kind, args)?,
+        "zero_inflated" => predict_zero_inflated(kind, args)?,
+        "cox" => predict_cox(kind, args)?,
+        other => return Err(PluginError::new(format!("predict: unknown op '{other}'"))),
+    };
+    Ok(PluginValue::dict(vec![(
+        "values",
+        PluginValue::float_array(values),
+    )]))
+}
+
+fn predict_ordered(kind: &str, args: &[PluginValue]) -> Result<Vec<f64>, PluginError> {
+    use statrs::distribution::{ContinuousCDF, Normal};
+
+    let params = Array1::from(plugin_value_f64_vec(arg(args, 1, "params")?, "params")?);
+    let x = matrix_arg(args, 2, "x")?;
+    let cuts = plugin_value_f64_vec(arg(args, 3, "cuts")?, "cuts")?;
+    let n_categories = arg(args, 4, "n_categories")?
+        .as_i64()
+        .ok_or_else(|| PluginError::new("predict: n_categories must be integer"))?;
+    let model_name = arg(args, 5, "model_name")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("predict: model_name must be a string"))?;
+    if n_categories <= 0 || x.ncols() != params.len() {
+        return Err(PluginError::new(
+            "predict Ordered: invalid model dimensions",
+        ));
+    }
+    let n_categories = n_categories as usize;
+    let is_logit = model_name.to_lowercase().contains("logit");
+    let normal = Normal::new(0.0, 1.0)
+        .map_err(|e| PluginError::new(format!("predict Ordered: normal distribution: {e}")))?;
+    let link_cdf = |u: f64| -> f64 {
+        if is_logit {
+            greeners::distributions::logistic(u)
+        } else {
+            normal.cdf(u)
+        }
+    };
+    let probs_row = |i: usize| -> Vec<f64> {
+        let xb = x.row(i).dot(&params);
+        let mut probs = Vec::with_capacity(n_categories);
+        let mut prev = 0.0;
+        for cut in cuts.iter().take(n_categories.saturating_sub(1)) {
+            let cur = link_cdf(cut - xb);
+            probs.push((cur - prev).max(1e-15));
+            prev = cur;
+        }
+        probs.push((1.0 - prev).max(1e-15));
+        probs
+    };
+    match kind {
+        "xb" => Ok(x.dot(&params).to_vec()),
+        "yhat" => Ok((0..x.nrows())
+            .map(|i| {
+                let probs = probs_row(i);
+                let (cat, _) = probs
+                    .iter()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| nan_last_cmp(a, b))
+                    .unwrap_or((0, &0.0));
+                (cat + 1) as f64
+            })
+            .collect()),
+        s if s.starts_with("pr") && s.len() > 2 => {
+            let cat: usize = s[2..].parse::<usize>().map_err(|_| {
+                PluginError::new(format!(
+                    "predict Ordered: '{s}' — use prN where N is the category (1-indexed)"
+                ))
+            })?;
+            if cat == 0 || cat > n_categories {
+                return Err(PluginError::new(format!(
+                    "predict Ordered: category {cat} out of range 1..{n_categories}"
+                )));
+            }
+            Ok((0..x.nrows()).map(|i| probs_row(i)[cat - 1]).collect())
+        }
+        "pr" => {
+            let last = n_categories - 1;
+            Ok((0..x.nrows()).map(|i| probs_row(i)[last]).collect())
+        }
+        k => Err(PluginError::new(format!(
+            "predict Ordered: kind '{k}' unknown — use: pr, prN, yhat, xb"
+        ))),
+    }
+}
+
+fn nan_last_cmp(a: &f64, b: &f64) -> std::cmp::Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (false, false) => a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal),
+        (true, false) => std::cmp::Ordering::Greater,
+        (false, true) => std::cmp::Ordering::Less,
+        (true, true) => std::cmp::Ordering::Equal,
+    }
+}
+
+fn predict_beta(kind: &str, args: &[PluginValue]) -> Result<Vec<f64>, PluginError> {
+    use statrs::distribution::{ContinuousCDF, Normal};
+
+    let params = Array1::from(plugin_value_f64_vec(arg(args, 1, "params")?, "params")?);
+    let x = matrix_arg(args, 2, "x")?;
+    let link = arg(args, 3, "link")?.as_str().unwrap_or("logit");
+    if x.ncols() != params.len() {
+        return Err(PluginError::new(
+            "predict BetaReg: design matrix dimension mismatch",
+        ));
+    }
+    let eta = x.dot(&params);
+    match kind {
+        "pr" | "mu" | "fitted" => {
+            let normal = Normal::new(0.0, 1.0).map_err(|e| {
+                PluginError::new(format!("predict BetaReg: normal distribution: {e}"))
+            })?;
+            Ok(eta
+                .iter()
+                .map(|&value| match link {
+                    "probit" => normal.cdf(value),
+                    "cloglog" => 1.0 - (-value.exp()).exp(),
+                    _ => greeners::distributions::logistic(value),
+                })
+                .collect())
+        }
+        "xb" => Ok(eta.to_vec()),
+        k => Err(PluginError::new(format!(
+            "predict BetaReg: kind '{k}' unknown — use: pr, xb"
+        ))),
+    }
+}
+
+fn predict_zero_inflated(kind: &str, args: &[PluginValue]) -> Result<Vec<f64>, PluginError> {
+    let count_params = Array1::from(plugin_value_f64_vec(
+        arg(args, 1, "count_params")?,
+        "count_params",
+    )?);
+    let x_count = matrix_arg(args, 2, "x_count")?;
+    let inflate_params = Array1::from(plugin_value_f64_vec(
+        arg(args, 3, "inflate_params")?,
+        "inflate_params",
+    )?);
+    let x_inflate = matrix_arg(args, 4, "x_inflate")?;
+    let alpha = match arg(args, 5, "alpha")? {
+        PluginValue::Float(value) => Some(*value),
+        PluginValue::Int(value) => Some(*value as f64),
+        _ => None,
+    };
+    if x_count.ncols() != count_params.len()
+        || x_inflate.ncols() != inflate_params.len()
+        || x_count.nrows() != x_inflate.nrows()
+    {
+        return Err(PluginError::new(
+            "predict ZIP/ZINB: design matrix dimension mismatch",
+        ));
+    }
+    let mu = x_count.dot(&count_params).mapv(f64::exp);
+    let pi = x_inflate
+        .dot(&inflate_params)
+        .mapv(greeners::distributions::logistic);
+    match kind {
+        "count" | "mu" | "fitted" => Ok(((1.0 - &pi) * mu).to_vec()),
+        "pr0" => {
+            let n = mu.len();
+            let mut out = Vec::with_capacity(n);
+            for i in 0..n {
+                let f0 = match alpha {
+                    Some(alpha) if alpha > 0.0 => {
+                        let r = 1.0 / alpha;
+                        (r / (r + mu[i])).powf(r)
+                    }
+                    _ => (-mu[i]).exp(),
+                };
+                out.push(pi[i] + (1.0 - pi[i]) * f0);
+            }
+            Ok(out)
+        }
+        k => Err(PluginError::new(format!(
+            "predict ZIP/ZINB: kind '{k}' unknown — use: count, pr0"
+        ))),
+    }
+}
+
+fn predict_cox(kind: &str, args: &[PluginValue]) -> Result<Vec<f64>, PluginError> {
+    let params = Array1::from(plugin_value_f64_vec(arg(args, 1, "params")?, "params")?);
+    let x = matrix_arg(args, 2, "x")?;
+    if x.ncols() != params.len() {
+        return Err(PluginError::new(
+            "predict Cox: design matrix dimension mismatch",
+        ));
+    }
+    match kind {
+        "loghr" | "xb" => Ok(x.dot(&params).to_vec()),
+        "hr" | "hazard" => Ok(x.dot(&params).mapv(f64::exp).to_vec()),
+        k => Err(PluginError::new(format!(
+            "predict Cox: kind '{k}' unknown — use: loghr, hr"
+        ))),
+    }
+}
+
 pub(super) fn handle_state_space(
     args: &[PluginValue],
     options: &BTreeMap<String, PluginValue>,

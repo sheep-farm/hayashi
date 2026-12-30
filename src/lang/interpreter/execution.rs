@@ -633,7 +633,7 @@ impl Interpreter {
 
     #[cfg(feature = "ols")]
     fn predict_model_values(
-        &self,
+        &mut self,
         model_val: &Value,
         kind: &str,
         df: &DataFrame,
@@ -667,13 +667,13 @@ impl Interpreter {
         }
         match (model_val, kind) {
             (Value::Model(m), k) if m.type_name() == "OrderedResult" => {
-                Self::predict_ordered_generic(&m.to_model_view(), k, df)
+                self.predict_ordered_generic(&m.to_model_view(), k, df)
             }
             (Value::Model(m), k) if m.type_name() == "ZeroInflatedResult" => {
-                Self::predict_zero_inflated_generic(&m.to_model_view(), k, df)
+                self.predict_zero_inflated_generic(&m.to_model_view(), k, df)
             }
             (Value::Model(m), k) if m.type_name() == "BetaResult" => {
-                Self::predict_beta_generic(&m.to_model_view(), k, df)
+                self.predict_beta_generic(&m.to_model_view(), k, df)
             }
             (Value::Model(m), k) if m.type_name() == "ThresholdResult" => Err(
                 HayashiError::Runtime(format!(
@@ -693,7 +693,7 @@ impl Interpreter {
                 Self::predict_recursive_generic(&m.to_model_view(), k)
             }
             (Value::Model(m), k) if m.type_name() == "CoxResult" => {
-                Self::predict_cox_generic(&m.to_model_view(), k, df)
+                self.predict_cox_generic(&m.to_model_view(), k, df)
             }
             (Value::Model(m), k) if m.type_name() == "LowessResult" => {
                 Self::predict_lowess_generic(&m.to_model_view(), k)
@@ -737,7 +737,17 @@ impl Interpreter {
         }
     }
 
+    fn predict_peer_values(&mut self, op: &str, args: Vec<Value>) -> Result<Vec<f64>> {
+        let helper = self.call_greeners_helper(
+            "predict",
+            args,
+            HashMap::from([("op".to_string(), Value::Str(op.to_string()))]),
+        )?;
+        Self::helper_vec_f64(&helper, "values")
+    }
+
     fn predict_ordered_generic(
+        &mut self,
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
         df: &DataFrame,
@@ -780,61 +790,19 @@ impl Interpreter {
             Some(Value::Str(name)) => name.clone(),
             _ => "Ordered".to_string(),
         };
-        let is_logit = model_name.to_lowercase().contains("logit");
-        let link_cdf = |u: f64| -> f64 {
-            if is_logit {
-                1.0 / (1.0 + (-u).exp())
-            } else {
-                norm_cdf(u)
-            }
-        };
         let x = build_x_from_varnames(df, &slope_names)?;
-        let probs_row = |i: usize| -> Vec<f64> {
-            let xb = x.row(i).dot(&beta);
-            let mut probs = Vec::with_capacity(n_categories);
-            let mut prev = 0.0;
-            for cut in cuts.iter().take(n_categories.saturating_sub(1)) {
-                let cur = link_cdf(cut - xb);
-                probs.push((cur - prev).max(1e-15));
-                prev = cur;
-            }
-            probs.push((1.0 - prev).max(1e-15));
-            probs
-        };
-        match kind {
-            "xb" => Ok(x.dot(&beta).to_vec()),
-            "yhat" => Ok((0..x.nrows())
-                .map(|i| {
-                    let probs = probs_row(i);
-                    let (cat, _) = probs
-                        .iter()
-                        .enumerate()
-                        .max_by(|(_, a), (_, b)| nan_last_cmp(a, b))
-                        .unwrap_or((0, &0.0));
-                    (cat + 1) as f64
-                })
-                .collect()),
-            s if s.starts_with("pr") && s.len() > 2 => {
-                let cat: usize = s[2..].parse::<usize>().map_err(|_| {
-                    HayashiError::Runtime(format!(
-                        "predict Ordered: '{s}' — use prN where N is the category (1-indexed)"
-                    ))
-                })?;
-                if cat == 0 || cat > n_categories {
-                    return Err(HayashiError::Runtime(format!(
-                        "predict Ordered: category {cat} out of range 1..{n_categories}"
-                    )));
-                }
-                Ok((0..x.nrows()).map(|i| probs_row(i)[cat - 1]).collect())
-            }
-            "pr" => {
-                let last = n_categories - 1;
-                Ok((0..x.nrows()).map(|i| probs_row(i)[last]).collect())
-            }
-            k => Err(HayashiError::Runtime(format!(
-                "predict Ordered: kind '{k}' unknown — use: pr, prN, yhat, xb"
-            ))),
-        }
+        let x_table = self.matrix_value_table("x", &x)?;
+        self.predict_peer_values(
+            "ordered",
+            vec![
+                Value::Str(kind.to_string()),
+                Self::f64_value_list(&beta.to_vec()),
+                x_table,
+                Self::f64_value_list(&cuts),
+                Value::Int(n_categories as i64),
+                Value::Str(model_name),
+            ],
+        )
     }
     fn predict_rolling_generic(
         view: &crate::lang::interpreter::model_view::ModelView,
@@ -875,18 +843,21 @@ impl Interpreter {
     }
 
     fn predict_cox_generic(
+        &mut self,
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
         df: &DataFrame,
     ) -> Result<Vec<f64>> {
         let x = build_x_from_varnames(df, &view.variable_names)?;
-        match kind {
-            "loghr" | "xb" => Ok(x.dot(&view.params).to_vec()),
-            "hr" | "hazard" => Ok(x.dot(&view.params).mapv(f64::exp).to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict Cox: kind '{k}' unknown — use: loghr, hr"
-            ))),
-        }
+        let x_table = self.matrix_value_table("x", &x)?;
+        self.predict_peer_values(
+            "cox",
+            vec![
+                Value::Str(kind.to_string()),
+                Self::f64_value_list(&view.params.to_vec()),
+                x_table,
+            ],
+        )
     }
 
     fn predict_lowess_generic(
@@ -1267,35 +1238,30 @@ impl Interpreter {
     }
 
     fn predict_beta_generic(
+        &mut self,
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
         df: &DataFrame,
     ) -> Result<Vec<f64>> {
         let x = build_x_from_varnames(df, &view.variable_names)?;
-        match kind {
-            "pr" | "mu" | "fitted" => {
-                let eta = x.dot(&view.params);
-                let link = match view.extras.get("link") {
-                    Some(Value::Str(name)) => name.as_str(),
-                    _ => "logit",
-                };
-                Ok(eta
-                    .iter()
-                    .map(|&value| match link {
-                        "probit" => norm_cdf(value),
-                        "cloglog" => 1.0 - (-value.exp()).exp(),
-                        _ => 1.0 / (1.0 + (-value).exp()),
-                    })
-                    .collect())
-            }
-            "xb" => Ok(x.dot(&view.params).to_vec()),
-            k => Err(HayashiError::Runtime(format!(
-                "predict BetaReg: kind '{k}' unknown — use: pr, xb"
-            ))),
-        }
+        let link = match view.extras.get("link") {
+            Some(Value::Str(name)) => name.clone(),
+            _ => "logit".to_string(),
+        };
+        let x_table = self.matrix_value_table("x", &x)?;
+        self.predict_peer_values(
+            "beta",
+            vec![
+                Value::Str(kind.to_string()),
+                Self::f64_value_list(&view.params.to_vec()),
+                x_table,
+                Value::Str(link),
+            ],
+        )
     }
 
     fn predict_zero_inflated_generic(
+        &mut self,
         view: &crate::lang::interpreter::model_view::ModelView,
         kind: &str,
         df: &DataFrame,
@@ -1333,36 +1299,24 @@ impl Interpreter {
         let inflate_params = list_f64("inflate_params");
         let x_count = build_x_from_varnames(df, &count_names)?;
         let x_inflate = build_x_from_varnames(df, &inflate_names)?;
-        let mu = x_count.dot(&Array1::from(count_params)).mapv(f64::exp);
-        let pi = x_inflate
-            .dot(&Array1::from(inflate_params))
-            .mapv(|v| 1.0 / (1.0 + (-v).exp()));
-        match kind {
-            "count" | "mu" | "fitted" => Ok(((1.0 - &pi) * mu).to_vec()),
-            "pr0" => {
-                let alpha = match view.fit.get("alpha") {
-                    Some(Value::Float(value)) => Some(*value),
-                    Some(Value::Int(value)) => Some(*value as f64),
-                    _ => None,
-                };
-                let n = mu.len();
-                let mut out = Vec::with_capacity(n);
-                for i in 0..n {
-                    let f0 = match alpha {
-                        Some(alpha) if alpha > 0.0 => {
-                            let r = 1.0 / alpha;
-                            (r / (r + mu[i])).powf(r)
-                        }
-                        _ => (-mu[i]).exp(),
-                    };
-                    out.push(pi[i] + (1.0 - pi[i]) * f0);
-                }
-                Ok(out)
-            }
-            k => Err(HayashiError::Runtime(format!(
-                "predict ZIP/ZINB: kind '{k}' unknown — use: count, pr0"
-            ))),
-        }
+        let x_count_table = self.matrix_value_table("x_count", &x_count)?;
+        let x_inflate_table = self.matrix_value_table("x_inflate", &x_inflate)?;
+        let alpha = match view.fit.get("alpha") {
+            Some(Value::Float(value)) => Some(*value),
+            Some(Value::Int(value)) => Some(*value as f64),
+            _ => None,
+        };
+        self.predict_peer_values(
+            "zero_inflated",
+            vec![
+                Value::Str(kind.to_string()),
+                Self::f64_value_list(&count_params),
+                x_count_table,
+                Self::f64_value_list(&inflate_params),
+                x_inflate_table,
+                alpha.map(Value::Float).unwrap_or(Value::Nil),
+            ],
+        )
     }
     #[cfg(feature = "timeseries")]
     fn unsupported_predict(model: &str, detail: &str) -> Result<Vec<f64>> {
