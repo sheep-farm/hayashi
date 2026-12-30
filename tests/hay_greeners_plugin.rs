@@ -953,3 +953,49 @@ assert(len(a) == 6, "arima acf length")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_var_vecm_svar_plugins_and_global_builtins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y1": [1.0,1.4,1.9,2.3,2.8,3.1,3.7,4.0,4.6,4.9,5.5,5.8,6.4,6.7,7.3,7.6,
+         8.2,8.5,9.1,9.4,10.0,10.3,10.9,11.2,11.8,12.1,12.7,13.0,13.6,13.9,
+         14.5,14.8,15.4,15.7,16.3,16.6,17.2,17.5,18.1,18.4],
+  "y2": [2.1,2.6,2.8,3.5,3.7,4.4,4.6,5.3,5.5,6.2,6.4,7.1,7.3,8.0,8.2,8.9,
+         9.1,9.8,10.0,10.7,10.9,11.6,11.8,12.5,12.7,13.4,13.6,14.3,14.5,15.2,
+         15.4,16.1,16.3,17.0,17.2,17.9,18.1,18.8,19.0,19.7]
+})
+let v = var(df, y1, y2, lags=1)
+assert(glance(v)["n_vars"][0] == 2, "var n_vars")
+assert(glance(v)["lags"][0] == 1, "var lags")
+let ir = irf(v, steps=5)
+assert(nrow(ir) == 20, "var irf rows")
+let fd = fevd(v, steps=5)
+assert(nrow(fd) == 20, "var fevd rows")
+let vd = diagnostics(v)
+assert(vd["model"] == "VAR", "var diagnostics")
+let dv = greeners::var(df, ["y1", "y2"], lags=1)
+assert(abs(glance(dv)["aic"][0] - glance(v)["aic"][0]) < 1e-8, "direct var matches global")
+
+let c = vecm(df, y1, y2, lags=2, rank=1)
+assert(glance(c)["rank"][0] == 1, "vecm rank")
+assert(nrow(tidy(c)) > 0, "vecm tidy rows")
+let cd = diagnostics(c)
+assert(cd["model"] == "VECM", "vecm diagnostics")
+let dc = greeners::vecm(df, ["y1", "y2"], lags=2, rank=1)
+assert(abs(glance(dc)["n_obs"][0] - glance(c)["n_obs"][0]) < 1e-8, "direct vecm n matches global")
+
+let sv = svar(df, y1, y2, lags=1)
+assert(glance(sv)["n_vars"][0] == 2, "svar n_vars")
+let si = sirf(sv, steps=4)
+assert(nrow(si) == 16, "svar irf rows")
+let sf = sfevd(sv, steps=4)
+assert(nrow(sf) == 16, "svar fevd rows")
+let dsv = greeners::svar(df, ["y1", "y2"], lags=1)
+assert(abs(glance(dsv)["aic"][0] - glance(sv)["aic"][0]) < 1e-8, "direct svar matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

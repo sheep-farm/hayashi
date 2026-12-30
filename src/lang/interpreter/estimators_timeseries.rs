@@ -4,6 +4,30 @@ use crate::lang::dap::model_expansion;
 #[allow(unused_imports)]
 use crate::lang::interpreter::ols_view::OlsView;
 
+fn extra_f64_matrix(value: Option<&Value>, label: &str) -> Result<Vec<Vec<f64>>> {
+    match value {
+        Some(Value::DataFrame(df)) => {
+            let names = df.column_names();
+            if names.is_empty() {
+                return Ok(Vec::new());
+            }
+            let mut columns = Vec::with_capacity(names.len());
+            for name in names {
+                columns.push(get_col_f64(df, &name)?);
+            }
+            let rows = columns[0].len();
+            let mut matrix = Vec::with_capacity(rows);
+            for row in 0..rows {
+                matrix.push(columns.iter().map(|column| column[row]).collect());
+            }
+            Ok(matrix)
+        }
+        _ => Err(HayashiError::Runtime(format!(
+            "model is missing '{label}' matrix metadata"
+        ))),
+    }
+}
+
 /// GARCH/EGARCH/GJR-GARCH, VARMA, seasonal decomposition, MSTL, proportion
 /// tests, multiple tests, UCM, GAM, MICE, Markov Switching, SVAR, 3SLS,
 /// DFM and minor normality / functional-form diagnostics.
@@ -1422,6 +1446,8 @@ impl Interpreter {
                     "ReResult" => self.diagnostics_re(&view, &thick, &thin)?,
                     "GarchResult" => self.diagnostics_garch(&view, &thick, &thin)?,
                     "ArimaResult" => self.diagnostics_arima(&view, &thick, &thin)?,
+                    "VarResult" => self.diagnostics_var(&view, &thick, &thin)?,
+                    "VecmResult" => self.diagnostics_vecm(&view, &thick, &thin)?,
                     _ => {
                         let ols = OlsView::from_model_view(view).ok_or_else(|| {
                             HayashiError::Type(
@@ -1433,10 +1459,6 @@ impl Interpreter {
                     }
                 }
             }
-            #[cfg(feature = "greeners-timeseries")]
-            Value::VarResult(ref m) => self.diagnostics_var(m, &thick, &thin)?,
-            #[cfg(feature = "greeners-timeseries")]
-            Value::VecmResult(ref m) => self.diagnostics_vecm(m, &thick, &thin)?,
             _ => {
                 return Err(HayashiError::Type(
                     "diagnostics() suporta OLS, GARCH, ARIMA, VAR, VECM, IV, FE e RE".into(),
@@ -1897,29 +1919,62 @@ impl Interpreter {
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn diagnostics_var(
         &mut self,
-        m: &greeners::var::VarResult,
+        m: &crate::lang::interpreter::model_view::ModelView,
         thick: &str,
         thin: &str,
     ) -> Result<HashMap<String, Value>> {
         let mut diagnostics: HashMap<String, Value> = HashMap::new();
-        let k = m.n_vars;
+        let fit_usize = |key: &str| -> Result<usize> {
+            match m.fit.get(key) {
+                Some(Value::Float(value)) => Ok(*value as usize),
+                Some(Value::Int(value)) => Ok(*value as usize),
+                _ => Err(HayashiError::Runtime(format!(
+                    "diagnostics: VAR model missing '{key}'"
+                ))),
+            }
+        };
+        let fit_f64 = |key: &str| -> Result<f64> {
+            match m.fit.get(key) {
+                Some(Value::Float(value)) => Ok(*value),
+                Some(Value::Int(value)) => Ok(*value as f64),
+                _ => Err(HayashiError::Runtime(format!(
+                    "diagnostics: VAR model missing '{key}'"
+                ))),
+            }
+        };
+        let k = fit_usize("n_vars")?;
+        let lags = fit_usize("lags")?;
+        let n_obs = fit_usize("n_obs")?;
+        let aic = fit_f64("aic")?;
+        let bic = fit_f64("bic")?;
+        let var_names: Vec<String> = match m.extras.get("var_names") {
+            Some(Value::List(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::Str(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let sigma_u = extra_f64_matrix(m.extras.get("sigma_u"), "sigma_u")?;
         println!("\n{thick}");
-        println!(" DIAGNOSTICS — VAR({})  (n={}  k={})", m.lags, m.n_obs, k);
+        println!(" DIAGNOSTICS — VAR({})  (n={}  k={})", lags, n_obs, k);
         println!("{thick}");
 
         diagnostics.insert("model".into(), Value::Str("VAR".into()));
-        diagnostics.insert("lags".into(), Value::Int(m.lags as i64));
-        diagnostics.insert("n".into(), Value::Int(m.n_obs as i64));
+        diagnostics.insert("lags".into(), Value::Int(lags as i64));
+        diagnostics.insert("n".into(), Value::Int(n_obs as i64));
         diagnostics.insert("k".into(), Value::Int(k as i64));
-        diagnostics.insert("aic".into(), Value::Float(m.aic));
-        diagnostics.insert("bic".into(), Value::Float(m.bic));
+        diagnostics.insert("aic".into(), Value::Float(aic));
+        diagnostics.insert("bic".into(), Value::Float(bic));
 
         // ── Residual standard deviation by equation (diagonal of Σ_u)
         println!("\n── Residual Standard Deviation by Equation");
         let mut sd_var = Vec::new();
         let mut sd_val = Vec::new();
-        for (i, name) in m.var_names.iter().enumerate() {
-            let sd = m.sigma_u[[i, i]].sqrt();
+        for (i, name) in var_names.iter().enumerate().take(k) {
+            let sd = sigma_u[i][i].sqrt();
             println!("   {:<22} σ = {:.6}", name, sd);
             sd_var.push(Value::Str(name.clone()));
             sd_val.push(Value::Float(sd));
@@ -1943,10 +1998,10 @@ impl Interpreter {
                     let r = if i == j {
                         1.0
                     } else {
-                        m.sigma_u[[i, j]] / (m.sigma_u[[i, i]] * m.sigma_u[[j, j]]).sqrt()
+                        sigma_u[i][j] / (sigma_u[i][i] * sigma_u[j][j]).sqrt()
                     };
-                    corr_var1.push(Value::Str(m.var_names[i].clone()));
-                    corr_var2.push(Value::Str(m.var_names[j].clone()));
+                    corr_var1.push(Value::Str(var_names[i].clone()));
+                    corr_var2.push(Value::Str(var_names[j].clone()));
                     corr_val.push(Value::Float(r));
                 }
             }
@@ -1971,14 +2026,28 @@ impl Interpreter {
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn diagnostics_vecm(
         &mut self,
-        m: &greeners::vecm::VecmResult,
+        m: &crate::lang::interpreter::model_view::ModelView,
         thick: &str,
         thin: &str,
     ) -> Result<HashMap<String, Value>> {
         let mut diagnostics: HashMap<String, Value> = HashMap::new();
-        let k = m.n_vars;
-        let r = m.rank;
-        let n = m.n_obs;
+        let fit_usize = |key: &str| -> Result<usize> {
+            match m.fit.get(key) {
+                Some(Value::Float(value)) => Ok(*value as usize),
+                Some(Value::Int(value)) => Ok(*value as usize),
+                _ => Err(HayashiError::Runtime(format!(
+                    "diagnostics: VECM model missing '{key}'"
+                ))),
+            }
+        };
+        let k = fit_usize("n_vars")?;
+        let r = fit_usize("rank")?;
+        let n = fit_usize("n_obs")?;
+        let eigenvalues = Array1::from(m.extra_vec("eigenvalues").ok_or_else(|| {
+            HayashiError::Runtime("diagnostics: VECM model missing eigenvalues".into())
+        })?);
+        let alpha = extra_f64_matrix(m.extras.get("alpha"), "alpha")?;
+        let beta = extra_f64_matrix(m.extras.get("beta"), "beta")?;
 
         println!("\n{thick}");
         println!(" DIAGNOSTICS — VECM  (n={}  k={}  rank={})", n, k, r);
@@ -1988,9 +2057,12 @@ impl Interpreter {
         diagnostics.insert("n".into(), Value::Int(n as i64));
         diagnostics.insert("k".into(), Value::Int(k as i64));
         diagnostics.insert("rank".into(), Value::Int(r as i64));
-        diagnostics.insert("johansen".into(), self.vecm_johansen(m)?);
-        diagnostics.insert("alpha".into(), self.vecm_alpha(m)?);
-        diagnostics.insert("beta".into(), self.vecm_beta(m)?);
+        diagnostics.insert(
+            "johansen".into(),
+            self.vecm_johansen(&eigenvalues, n as f64, k)?,
+        );
+        diagnostics.insert("alpha".into(), self.vecm_alpha(&alpha, k, r)?);
+        diagnostics.insert("beta".into(), self.vecm_beta(&beta, k, r)?);
 
         println!("\n── Note");
         println!("   VecmResult does not store variable names or residuals.");
@@ -2001,10 +2073,8 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-timeseries")]
-    fn vecm_johansen(&self, m: &greeners::vecm::VecmResult) -> Result<Value> {
-        let k = m.n_vars;
-        let n = m.n_obs as f64;
-        let eig = &m.eigenvalues; // ordenados decrescente
+    fn vecm_johansen(&self, eig: &Array1<f64>, n: f64, k: usize) -> Result<Value> {
+        // eig ordenados decrescente
 
         // λ_trace(r₀) = -n Σ_{i=r₀}^{k-1} ln(1 - λ_i)  H₀: rank ≤ r₀
         // CVs 5%: Osterwald-Lenum (1992) Tabela 1 — constant restrita
@@ -2054,22 +2124,17 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-timeseries")]
-    fn vecm_alpha(&self, m: &greeners::vecm::VecmResult) -> Result<Value> {
-        let k = m.n_vars;
-        let r = m.rank;
+    fn vecm_alpha(&self, alpha: &[Vec<f64>], k: usize, r: usize) -> Result<Value> {
         println!("\n── Adjustment Speeds (Alpha)  [negative sign = correction to equilibrium]");
         let mut alpha_vec = Vec::new();
         let mut alpha_eq = Vec::new();
         let mut alpha_ec = Vec::new();
         for ec in 0..r {
             println!("   EC Vector {}", ec + 1);
-            for eq in 0..k {
-                println!(
-                    "     equation {:>2}   α = {:>9.4}",
-                    eq + 1,
-                    m.alpha[[eq, ec]]
-                );
-                alpha_vec.push(Value::Float(m.alpha[[eq, ec]]));
+            for (eq, row) in alpha.iter().enumerate().take(k) {
+                let value = row[ec];
+                println!("     equation {:>2}   α = {:>9.4}", eq + 1, value);
+                alpha_vec.push(Value::Float(value));
                 alpha_eq.push(Value::Int((eq + 1) as i64));
                 alpha_ec.push(Value::Int((ec + 1) as i64));
             }
@@ -2086,18 +2151,17 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-timeseries")]
-    fn vecm_beta(&self, m: &greeners::vecm::VecmResult) -> Result<Value> {
-        let k = m.n_vars;
-        let r = m.rank;
+    fn vecm_beta(&self, beta: &[Vec<f64>], k: usize, r: usize) -> Result<Value> {
         println!("\n── Cointegration Vectors (Beta)");
         let mut beta_vec = Vec::new();
         let mut beta_var = Vec::new();
         let mut beta_ec = Vec::new();
         for ec in 0..r {
             println!("   EC{}:", ec + 1);
-            for var in 0..k {
-                println!("     var {:>2}   β = {:>9.4}", var + 1, m.beta[[var, ec]]);
-                beta_vec.push(Value::Float(m.beta[[var, ec]]));
+            for (var, row) in beta.iter().enumerate().take(k) {
+                let value = row[ec];
+                println!("     var {:>2}   β = {:>9.4}", var + 1, value);
+                beta_vec.push(Value::Float(value));
                 beta_var.push(Value::Int((var + 1) as i64));
                 beta_ec.push(Value::Int((ec + 1) as i64));
             }
@@ -3134,38 +3198,23 @@ impl Interpreter {
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
         let var_names = self.resolve_var_list(&args[1..], &df)?;
-        let lags = match opt_map.get("lags") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-        let n = df.n_rows();
-        let k = var_names.len();
-        let mut data = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, vname) in var_names.iter().enumerate() {
-            let col = get_col_f64(&df, vname)?;
-            for (i, &v) in col.iter().enumerate() {
-                data[[i, j]] = v;
+        let mut plugin_options = HashMap::new();
+        for key in ["lags", "id"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-        let identification = match opt_map.get("id") {
-            Some(Value::Str(s)) => match s.to_lowercase().as_str() {
-                "cholesky" | "recursive" => greeners::SVarIdentification::Cholesky,
-                "longrun" | "long_run" | "bq" | "blanchard_quah" => {
-                    let mask = ndarray::Array2::from_elem((k, k), f64::NAN);
-                    greeners::SVarIdentification::LongRun(mask)
-                }
-                other => {
-                    return Err(HayashiError::Runtime(format!(
-                        "svar: id='{other}' unknown — use: cholesky, longrun"
-                    )))
-                }
-            },
-            _ => greeners::SVarIdentification::Cholesky,
-        };
-        let result = greeners::SVAR::fit(&data, lags, identification)
-            .map_err(|e| self.rt_err(format!("svar: {e}")))?;
-        Ok(Value::SVarResult(Arc::new(result)))
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("svar", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "svar: no plugin registered for builtin 'svar' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     #[cfg(feature = "greeners-timeseries")]
@@ -3179,25 +3228,22 @@ impl Interpreter {
         if args.is_empty() {
             return Err(HayashiError::Runtime("sirf(model, steps=10)".into()));
         }
-        let model = match self.eval_expr(&args[0])? {
-            #[cfg(feature = "greeners-timeseries")]
-            Value::SVarResult(m) => m,
-            _ => return Err(HayashiError::Type("sirf() requires an SVAR model".into())),
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        if !matches!(&model_val, Value::Model(m) if m.type_name() == "SVarResult") {
+            return Err(HayashiError::Type("sirf() requires an SVAR model".into()));
+        }
         let steps = match opt_map.get("steps") {
             Some(Value::Int(v)) => *v as usize,
             Some(Value::Float(v)) => *v as usize,
             _ => 10,
         };
-        let tensor = model
-            .structural_irf(steps)
-            .map_err(|e| self.rt_err(format!("sirf: {e}")))?;
-        let k = model.var_result.n_vars;
-        let names = &model.var_result.var_names;
+        let (tensor, k, names, lags, identification) =
+            self.plugin_tensor_result("svar", "svar_irf", model_val, steps, "sirf")?;
+        let identification = identification.unwrap_or_default();
         let sep = "─".repeat(14 + k * 12);
         println!(
             "\nSVAR Structural IRF — VAR({}) — id: {} — {} steps",
-            model.var_result.lags, model.identification, steps
+            lags, identification, steps
         );
         let mut h_vec = Vec::new();
         let mut impulse_vec = Vec::new();
@@ -3251,25 +3297,22 @@ impl Interpreter {
         if args.is_empty() {
             return Err(HayashiError::Runtime("sfevd(model, steps=10)".into()));
         }
-        let model = match self.eval_expr(&args[0])? {
-            #[cfg(feature = "greeners-timeseries")]
-            Value::SVarResult(m) => m,
-            _ => return Err(HayashiError::Type("sfevd() requires an SVAR model".into())),
-        };
+        let model_val = self.eval_expr(&args[0])?;
+        if !matches!(&model_val, Value::Model(m) if m.type_name() == "SVarResult") {
+            return Err(HayashiError::Type("sfevd() requires an SVAR model".into()));
+        }
         let steps = match opt_map.get("steps") {
             Some(Value::Int(v)) => *v as usize,
             Some(Value::Float(v)) => *v as usize,
             _ => 10,
         };
-        let tensor = model
-            .structural_fevd(steps)
-            .map_err(|e| self.rt_err(format!("sfevd: {e}")))?;
-        let k = model.var_result.n_vars;
-        let names = &model.var_result.var_names;
+        let (tensor, k, names, lags, identification) =
+            self.plugin_tensor_result("svar", "svar_fevd", model_val, steps, "sfevd")?;
+        let identification = identification.unwrap_or_default();
         let sep = "─".repeat(14 + k * 12);
         println!(
             "\nSVAR Structural FEVD — VAR({}) — id: {}",
-            model.var_result.lags, model.identification
+            lags, identification
         );
         let mut h_vec = Vec::new();
         let mut response_vec = Vec::new();

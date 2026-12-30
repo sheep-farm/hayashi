@@ -722,11 +722,6 @@ impl Interpreter {
             }
             (Value::Model(m), k) => m.predict(k, None),
 
-            #[cfg(feature = "greeners-timeseries")]
-            (Value::SVarResult(_), _) => Self::unsupported_predict(
-                "svar",
-                "no fitted values — use sirf() and sfevd() for impulse-response analysis",
-            ),
 
             _ => Err(HayashiError::Type("predict: model type not supported".into())),
         }

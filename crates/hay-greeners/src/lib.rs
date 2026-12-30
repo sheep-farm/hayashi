@@ -326,6 +326,18 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "var",
+                function: "var",
+            },
+            PluginBuiltin {
+                name: "vecm",
+                function: "vecm",
+            },
+            PluginBuiltin {
+                name: "svar",
+                function: "svar",
+            },
+            PluginBuiltin {
                 name: "arima",
                 function: "arima",
             },
@@ -440,6 +452,13 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "var" => handle_var(args, options),
+            "var_irf" => handle_var_tensor("IRF", args, options, false, false),
+            "var_fevd" => handle_var_tensor("FEVD", args, options, false, true),
+            "vecm" => handle_vecm(args, options),
+            "svar" => handle_svar(args, options),
+            "svar_irf" => handle_var_tensor("sirf", args, options, true, false),
+            "svar_fevd" => handle_var_tensor("sfevd", args, options, true, true),
             "arima" => handle_arima("arima", args, options),
             "sarima" => handle_arima("sarima", args, options),
             "arima_forecast" => handle_arima_forecast(args, options),
@@ -5281,6 +5300,490 @@ fn handle_cox(
         .extras
         .insert("converged".into(), PluginValue::Bool(result.converged));
     Ok(PluginValue::Model(model))
+}
+
+fn table_column_matrix(
+    table: &PluginTable,
+    names: &[String],
+    context: &str,
+) -> Result<Array2<f64>, PluginError> {
+    if names.is_empty() {
+        return Err(PluginError::new(format!(
+            "{context}: variable list cannot be empty"
+        )));
+    }
+    let rows = table.num_rows();
+    let mut data = Array2::<f64>::zeros((rows, names.len()));
+    for (j, name) in names.iter().enumerate() {
+        let values = column_f64(table, name)
+            .map_err(|error| PluginError::new(format!("{context}: {error}")))?;
+        if values.len() != rows {
+            return Err(PluginError::new(format!(
+                "{context}: column '{name}' length mismatch"
+            )));
+        }
+        for (i, value) in values.into_iter().enumerate() {
+            data[[i, j]] = value;
+        }
+    }
+    Ok(data)
+}
+
+fn flatten_var_fields(result: &greeners::var::VarResult) -> (Vec<String>, Vec<f64>, Vec<f64>) {
+    let k = result.n_vars;
+    let p = result.lags;
+    let n_coef = (1 + p * k) * k;
+    let mut params = Vec::with_capacity(n_coef);
+    let mut ses = Vec::with_capacity(n_coef);
+    let mut names = Vec::with_capacity(n_coef);
+    for eq in 0..k {
+        for row in 0..(1 + p * k) {
+            params.push(result.params[(row, eq)]);
+            ses.push(result.std_errors[(row, eq)]);
+            if row == 0 {
+                names.push(format!("const_{}", result.var_names[eq]));
+            } else {
+                let lag = (row - 1) / k;
+                let src = (row - 1) % k;
+                names.push(format!(
+                    "L{}.{}/{}",
+                    lag + 1,
+                    result.var_names[src],
+                    result.var_names[eq]
+                ));
+            }
+        }
+    }
+    (names, params, ses)
+}
+
+fn flatten_vecm_fields(result: &greeners::vecm::VecmResult) -> (Vec<String>, Vec<f64>, Vec<f64>) {
+    let k = result.n_vars;
+    let rank = result.rank;
+    let p_vecm = result.lags.saturating_sub(1);
+    let mut params = Vec::new();
+    let mut ses = Vec::new();
+    let mut names = Vec::new();
+    for i in 0..rank {
+        for j in 0..k {
+            params.push(result.alpha[(j, i)]);
+            ses.push(result.std_errors_alpha[(j, i)]);
+            names.push(format!(
+                "alpha_{}_{}",
+                i + 1,
+                result
+                    .variable_names
+                    .get(j)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{j}"))
+            ));
+        }
+    }
+    for i in 0..rank {
+        for j in 0..k {
+            params.push(result.beta[(j, i)]);
+            ses.push(result.std_errors_beta[(j, i)]);
+            names.push(format!(
+                "beta_{}_{}",
+                i + 1,
+                result
+                    .variable_names
+                    .get(j)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{j}"))
+            ));
+        }
+    }
+    for eq in 0..k {
+        for lag in 1..=p_vecm {
+            for src in 0..k {
+                let col = 1 + (lag - 1) * k + src;
+                params.push(result.gamma[(eq, col)]);
+                ses.push(result.std_errors_gamma[(eq, (lag - 1) * k + src)]);
+                names.push(format!(
+                    "gamma_L{lag}_{}_{}",
+                    result.variable_names[src], result.variable_names[eq]
+                ));
+            }
+        }
+    }
+    (names, params, ses)
+}
+
+fn matrix_table_auto(matrix: &Array2<f64>, prefix: &str) -> Result<PluginTable, PluginError> {
+    let names: Vec<String> = (0..matrix.ncols())
+        .map(|col| format!("{prefix}{col}"))
+        .collect();
+    matrix_table(matrix, &names)
+}
+
+fn handle_var(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "var: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let names = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("var: variable column list cannot be empty"))?;
+    let lags = match options.get("lags") {
+        Some(PluginValue::Int(value)) if *value >= 0 => *value as usize,
+        Some(PluginValue::Float(value)) if *value >= 0.0 => *value as usize,
+        None | Some(PluginValue::Nil) => 1,
+        _ => return Err(PluginError::new("var: lags must be a non-negative integer")),
+    };
+    let data = table_column_matrix(table, &names, "var")?;
+    let result = greeners::VAR::fit(&data, lags, Some(names))
+        .map_err(|error| PluginError::new(format!("VAR: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "VAR(vars={}, lags={}, n={})",
+        result.n_vars, result.lags, result.n_obs
+    );
+    let (terms, params, std_errors) = flatten_var_fields(&result);
+    let n = params.len();
+    let mut model = PluginModel::new("VarResult", summary)
+        .with_coefficients(terms, params, std_errors, vec![0.0; n], vec![1.0; n])
+        .with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.extras.insert(
+        "var_names".into(),
+        PluginValue::List(
+            result
+                .var_names
+                .iter()
+                .cloned()
+                .map(PluginValue::Text)
+                .collect(),
+        ),
+    );
+    model.extras.insert(
+        "sigma_u".into(),
+        PluginValue::Table(matrix_table(&result.sigma_u, &result.var_names)?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("aic", PluginValue::Float(result.aic)),
+            ("bic", PluginValue::Float(result.bic)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ]),
+    );
+    model.extras.insert(
+        "_greeners_result".into(),
+        PluginValue::Object(PluginObject::new("VarResult", result)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_vecm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "rank"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "vecm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let names = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("vecm: variable column list cannot be empty"))?;
+    let lags = match options.get("lags") {
+        Some(PluginValue::Int(value)) if *value >= 0 => *value as usize,
+        Some(PluginValue::Float(value)) if *value >= 0.0 => *value as usize,
+        None | Some(PluginValue::Nil) => 2,
+        _ => {
+            return Err(PluginError::new(
+                "vecm: lags must be a non-negative integer",
+            ))
+        }
+    };
+    let rank = match options.get("rank") {
+        Some(PluginValue::Int(value)) if *value >= 0 => *value as usize,
+        Some(PluginValue::Float(value)) if *value >= 0.0 => *value as usize,
+        None | Some(PluginValue::Nil) => 1,
+        _ => {
+            return Err(PluginError::new(
+                "vecm: rank must be a non-negative integer",
+            ))
+        }
+    };
+    let data = table_column_matrix(table, &names, "vecm")?;
+    let result = greeners::VECM::fit(&data, lags, rank)
+        .map_err(|error| PluginError::new(format!("VECM: {error}")))?
+        .with_inference(200)
+        .map_err(|error| PluginError::new(format!("VECM inference: {error}")))?;
+    let display = result.to_string();
+    let summary = format!(
+        "VECM(vars={}, rank={}, lags={}, n={})",
+        result.n_vars, result.rank, result.lags, result.n_obs
+    );
+    let (terms, params, std_errors) = flatten_vecm_fields(&result);
+    let n = params.len();
+    let mut model = PluginModel::new("VecmResult", summary)
+        .with_coefficients(terms, params, std_errors, vec![0.0; n], vec![1.0; n])
+        .with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_vars".into(), result.n_vars as f64);
+    model.fit.insert("rank".into(), result.rank as f64);
+    model.fit.insert("lags".into(), result.lags as f64);
+    model.extras.insert(
+        "variable_names".into(),
+        PluginValue::List(
+            result
+                .variable_names
+                .iter()
+                .cloned()
+                .map(PluginValue::Text)
+                .collect(),
+        ),
+    );
+    let ec_names: Vec<String> = (0..result.rank).map(|i| format!("ec{}", i + 1)).collect();
+    model.extras.insert(
+        "alpha".into(),
+        PluginValue::Table(matrix_table(&result.alpha, &ec_names)?),
+    );
+    model.extras.insert(
+        "beta".into(),
+        PluginValue::Table(matrix_table(&result.beta, &ec_names)?),
+    );
+    model.extras.insert(
+        "gamma".into(),
+        PluginValue::Table(matrix_table_auto(&result.gamma, "c")?),
+    );
+    model.extras.insert(
+        "std_errors_alpha".into(),
+        PluginValue::Table(matrix_table(&result.std_errors_alpha, &ec_names)?),
+    );
+    model.extras.insert(
+        "std_errors_beta".into(),
+        PluginValue::Table(matrix_table(&result.std_errors_beta, &ec_names)?),
+    );
+    model.extras.insert(
+        "std_errors_gamma".into(),
+        PluginValue::Table(matrix_table_auto(&result.std_errors_gamma, "c")?),
+    );
+    model.extras.insert(
+        "residuals".into(),
+        PluginValue::Table(matrix_table(&result.residuals, &result.variable_names)?),
+    );
+    model.extras.insert(
+        "eigenvalues".into(),
+        PluginValue::float_array(result.eigenvalues.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("rank", PluginValue::Int(result.rank as i64)),
+            ("n_vars", PluginValue::Int(result.n_vars as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("lags", PluginValue::Int(result.lags as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_svar(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "id"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "svar: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let names = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("svar: variable column list cannot be empty"))?;
+    let lags = match options.get("lags") {
+        Some(PluginValue::Int(value)) if *value >= 0 => *value as usize,
+        Some(PluginValue::Float(value)) if *value >= 0.0 => *value as usize,
+        None | Some(PluginValue::Nil) => 1,
+        _ => {
+            return Err(PluginError::new(
+                "svar: lags must be a non-negative integer",
+            ))
+        }
+    };
+    let identification = match option_string(options, "id")?.as_deref() {
+        None | Some("cholesky") | Some("recursive") => greeners::SVarIdentification::Cholesky,
+        Some("longrun") | Some("long_run") | Some("bq") | Some("blanchard_quah") => {
+            let k = names.len();
+            greeners::SVarIdentification::LongRun(Array2::from_elem((k, k), f64::NAN))
+        }
+        Some(other) => {
+            return Err(PluginError::new(format!(
+                "svar: id='{other}' unknown — use: cholesky, longrun"
+            )))
+        }
+    };
+    let data = table_column_matrix(table, &names, "svar")?;
+    let result = greeners::SVAR::fit(&data, lags, identification)
+        .map_err(|error| PluginError::new(format!("svar: {error}")))?;
+    let display = result.to_string();
+    let vr = &result.var_result;
+    let summary = format!(
+        "SVAR(vars={}, lags={}, n={}), id={}",
+        vr.n_vars, vr.lags, vr.n_obs, result.identification
+    );
+    let (terms, params, std_errors) = flatten_var_fields(vr);
+    let n = params.len();
+    let mut model = PluginModel::new("SVarResult", summary)
+        .with_coefficients(terms, params, std_errors, vec![0.0; n], vec![1.0; n])
+        .with_display(display);
+    model.fit.insert("n_obs".into(), vr.n_obs as f64);
+    model.fit.insert("n_vars".into(), vr.n_vars as f64);
+    model.fit.insert("lags".into(), vr.lags as f64);
+    model.fit.insert("aic".into(), vr.aic);
+    model.fit.insert("bic".into(), vr.bic);
+    model.extras.insert(
+        "identification".into(),
+        PluginValue::Text(result.identification.clone()),
+    );
+    model.extras.insert(
+        "var_names".into(),
+        PluginValue::List(
+            vr.var_names
+                .iter()
+                .cloned()
+                .map(PluginValue::Text)
+                .collect(),
+        ),
+    );
+    model.extras.insert(
+        "sigma_u".into(),
+        PluginValue::Table(matrix_table(&vr.sigma_u, &vr.var_names)?),
+    );
+    model.extras.insert(
+        "a_matrix".into(),
+        PluginValue::Table(matrix_table_auto(&result.a_matrix, "c")?),
+    );
+    model.extras.insert(
+        "b_matrix".into(),
+        PluginValue::Table(matrix_table_auto(&result.b_matrix, "c")?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("aic", PluginValue::Float(vr.aic)),
+            ("bic", PluginValue::Float(vr.bic)),
+            ("lags", PluginValue::Int(vr.lags as i64)),
+            ("n_vars", PluginValue::Int(vr.n_vars as i64)),
+            ("n_obs", PluginValue::Int(vr.n_obs as i64)),
+        ]),
+    );
+    model.extras.insert(
+        "_greeners_result".into(),
+        PluginValue::Object(PluginObject::new("SVarResult", result)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_var_tensor(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+    structural: bool,
+    fevd: bool,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["steps"])?;
+    let model = match arg(args, 0, "model")? {
+        PluginValue::Model(model) => model,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a timeseries model"
+            )))
+        }
+    };
+    let steps = match options.get("steps") {
+        Some(PluginValue::Int(value)) => *value as usize,
+        Some(PluginValue::Float(value)) => *value as usize,
+        None | Some(PluginValue::Nil) => 10,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: steps must be an integer"
+            )))
+        }
+    };
+    let object = match model.extras.get("_greeners_result") {
+        Some(PluginValue::Object(object)) => object,
+        _ => return Err(PluginError::new(format!("{kind}: model has no state"))),
+    };
+    let (tensor, names, lags, identification) = if structural {
+        let result = object
+            .downcast_ref::<greeners::svar::SVarResult>()
+            .ok_or_else(|| PluginError::new(format!("{kind}: invalid SVAR model state")))?;
+        let tensor = if fevd {
+            result.structural_fevd(steps)
+        } else {
+            result.structural_irf(steps)
+        }
+        .map_err(|error| PluginError::new(format!("{kind}: {error}")))?;
+        (
+            tensor,
+            result.var_result.var_names.clone(),
+            result.var_result.lags,
+            Some(result.identification.clone()),
+        )
+    } else {
+        let result = object
+            .downcast_ref::<greeners::var::VarResult>()
+            .ok_or_else(|| PluginError::new(format!("{kind}: invalid VAR model state")))?;
+        let tensor = if fevd {
+            result.fevd(steps)
+        } else {
+            result.irf(steps)
+        }
+        .map_err(|error| PluginError::new(format!("{kind}: {error}")))?;
+        (tensor, result.var_names.clone(), result.lags, None)
+    };
+    let (n_steps, k1, k2) = tensor.dim();
+    if k1 != k2 {
+        return Err(PluginError::new(format!("{kind}: tensor is not square")));
+    }
+    let k = k1;
+    let mut values = Vec::with_capacity(n_steps * k * k);
+    for h in 0..n_steps {
+        for i in 0..k {
+            for j in 0..k {
+                values.push(tensor[[h, i, j]]);
+            }
+        }
+    }
+    let mut entries = vec![
+        ("values", PluginValue::float_array(values)),
+        ("k", PluginValue::Int(k as i64)),
+        ("lags", PluginValue::Int(lags as i64)),
+        (
+            "names",
+            PluginValue::List(names.into_iter().map(PluginValue::Text).collect()),
+        ),
+    ];
+    if let Some(identification) = identification {
+        entries.push(("identification", PluginValue::Text(identification)));
+    }
+    Ok(PluginValue::dict(entries))
 }
 
 fn handle_arima(

@@ -311,6 +311,12 @@ rolling and recursive least squares. Coefficient histories and R² history or
 CUSUM series travel in extras; rolling tidy keeps the long `(date, term)`
 layout, and prediction exposes rolling residuals and recursive residuals/CUSUM.
 
+`greeners::var`, `greeners::vecm` and `greeners::svar` expose multivariate
+time-series models (`VarResult`, `VecmResult`, `SVarResult`). Reduced-form VAR
+coefficients, residual covariance, VECM alpha/beta/gamma matrices and
+eigenvalues, and SVAR A/B matrices travel as generic model fields/extras;
+`irf`/`fevd` and `sirf`/`sfevd` call plugin tensor helpers that return the
+`steps × k × k` tensor and variable metadata, preserving the host tables.
 `greeners::arima` (`arima`) and `greeners::sarima` (`sarima`) expose ARIMA /
 SARIMA models (`ArimaResult`). Coefficient names, inference arrays, residuals
 and fit metadata (`sigma2`, `aic`, `bic`, `log_lik`, order and seasonal order)
@@ -395,7 +401,8 @@ rejects direct Greeners data/formula references in core code.
 `stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma`, `locallevel`, `kmeans`, `dbscan`, `gmm_clust`,
 `kde`, `isotonic`, `bart`, `gp`, `hclust`, `spectral`, `lowess`, `mice`,
 `rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `lpdid`, `rolling`,
-`recursive`, `garch`, `egarch`, `gjrgarch`, `arima` and `sarima` in this way, so registering it makes the corresponding
+`recursive`, `garch`, `egarch`, `gjrgarch`, `arima`, `sarima`, `var`,
+`vecm` and `svar` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

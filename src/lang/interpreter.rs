@@ -26,7 +26,7 @@ use greeners::CovarianceType;
 use greeners::IV;
 use hay_data::DataFrame;
 use hay_data::Formula as GFormula;
-use ndarray::{Array1, Array2, Axis};
+use ndarray::{Array1, Array2, Array3, Axis};
 use serde_json::{json, Value as JsonValue};
 use statrs::distribution::{ContinuousCDF, Normal};
 use std::collections::{HashMap, HashSet};
@@ -1185,6 +1185,105 @@ impl Interpreter {
     }
 
     /// Returns true when a plugin namespace is registered.
+    /// Runs a plugin tensor helper (IRF/FEVD) and reconstructs the
+    /// `steps × k × k` tensor plus metadata from the neutral plugin response.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn plugin_tensor_result(
+        &mut self,
+        builtin: &str,
+        helper: &str,
+        model_val: Value,
+        steps: usize,
+        error_prefix: &str,
+    ) -> Result<(Array3<f64>, usize, Vec<String>, usize, Option<String>)> {
+        let mut options = HashMap::new();
+        options.insert("steps".into(), Value::Int(steps as i64));
+        let value = self
+            .call_builtin_peer(builtin, helper, vec![model_val], options)?
+            .ok_or_else(|| {
+                HayashiError::Runtime(format!(
+                    "{error_prefix}: no plugin registered for builtin '{builtin}' (register GreenersPlugin as 'greeners')"
+                ))
+            })?;
+        let dict = match value {
+            Value::Dict(dict) => dict,
+            _ => {
+                return Err(HayashiError::Runtime(format!(
+                    "{error_prefix}: plugin returned an unexpected value"
+                )))
+            }
+        };
+        let parse_usize = |key: &str| -> Result<usize> {
+            match dict.get(key) {
+                Some(Value::Int(value)) => Ok(*value as usize),
+                Some(Value::Float(value)) => Ok(*value as usize),
+                _ => Err(HayashiError::Runtime(format!(
+                    "{error_prefix}: plugin response missing '{key}'"
+                ))),
+            }
+        };
+        let k = parse_usize("k")?;
+        let lags = parse_usize("lags")?;
+        let names: Vec<String> = match dict.get("names") {
+            Some(Value::List(items)) => items
+                .iter()
+                .map(|item| match item {
+                    Value::Str(name) => Ok(name.clone()),
+                    _ => Err(HayashiError::Runtime(format!(
+                        "{error_prefix}: plugin response has non-string names"
+                    ))),
+                })
+                .collect::<Result<_>>()?,
+            _ => {
+                return Err(HayashiError::Runtime(format!(
+                    "{error_prefix}: plugin response missing 'names'"
+                )))
+            }
+        };
+        let values: Vec<f64> = match dict.get("values") {
+            Some(Value::Series(series)) => series
+                .values
+                .iter()
+                .map(|value| match value {
+                    Value::Float(v) => Ok(*v),
+                    Value::Int(v) => Ok(*v as f64),
+                    _ => Err(HayashiError::Runtime(format!(
+                        "{error_prefix}: plugin response contains non-numeric values"
+                    ))),
+                })
+                .collect::<Result<_>>()?,
+            Some(Value::List(items)) => items
+                .iter()
+                .map(|value| match value {
+                    Value::Float(v) => Ok(*v),
+                    Value::Int(v) => Ok(*v as f64),
+                    _ => Err(HayashiError::Runtime(format!(
+                        "{error_prefix}: plugin response contains non-numeric values"
+                    ))),
+                })
+                .collect::<Result<_>>()?,
+            _ => {
+                return Err(HayashiError::Runtime(format!(
+                    "{error_prefix}: plugin response missing 'values'"
+                )))
+            }
+        };
+        let expected = steps * k * k;
+        if values.len() != expected {
+            return Err(HayashiError::Runtime(format!(
+                "{error_prefix}: expected {expected} tensor values, got {}",
+                values.len()
+            )));
+        }
+        let tensor = Array3::from_shape_vec((steps, k, k), values)
+            .map_err(|error| HayashiError::Runtime(format!("{error_prefix}: {error}")))?;
+        let identification = match dict.get("identification") {
+            Some(Value::Str(text)) => Some(text.clone()),
+            _ => None,
+        };
+        Ok((tensor, k, names, lags, identification))
+    }
+
     pub fn has_plugin(&self, namespace: &str) -> bool {
         self.plugins.contains_key(namespace)
     }

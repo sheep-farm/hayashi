@@ -1,4 +1,3 @@
-use super::*;
 use crate::lang::interpreter::model_view::model_view_to_children;
 use crate::lang::interpreter::{DiagResult, Series, Value};
 use indexmap::IndexMap;
@@ -67,12 +66,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         #[cfg(feature = "greeners-panel")]
         #[cfg(feature = "greeners-panel")]
         #[cfg(feature = "greeners-panel")]
-        #[cfg(feature = "greeners-timeseries")]
-        Value::VarResult(r) => var_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::VecmResult(r) => vecm_children(r),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::SVarResult(r) => svar_children(r),
         Value::DiagResult(r) => diag_children(r),
         Value::ModelResult { fields, .. } => {
             fields.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
@@ -137,27 +130,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::List(lst) => (format!("List({} items)", lst.len()), "List"),
         Value::Dict(d) => (format!("Dict({} entries)", d.len()), "Dict"),
         Value::Series(s) => (format!("Series({}: {} values)", s.name, s.len()), "Series"),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::VarResult(r) => (
-            format!(
-                "VAR(lags={}, k={}), n={}, AIC={:.4}",
-                r.lags, r.n_vars, r.n_obs, r.aic
-            ),
-            "VarResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::VecmResult(r) => (
-            format!("VECM(rank={}, lags={}), n={}", r.rank, r.lags, r.n_obs),
-            "VecmResult",
-        ),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::SVarResult(r) => (
-            format!(
-                "SVAR(k={}, lags={}), id={}",
-                r.var_result.n_vars, r.var_result.lags, r.identification
-            ),
-            "SVarResult",
-        ),
         Value::DiagResult(r) => (
             format!("Diagnostic({} fields)", r.fields.len()),
             "DiagResult",

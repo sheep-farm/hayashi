@@ -213,13 +213,7 @@ pub enum Value {
     Bool(bool),
     Str(String),
     DataFrame(Arc<hay_data::DataFrame>),
-    #[cfg(feature = "greeners-timeseries")]
-    VarResult(Arc<greeners::var::VarResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    VecmResult(Arc<greeners::vecm::VecmResult>),
     DiagResult(Arc<DiagResult>),
-    #[cfg(feature = "greeners-timeseries")]
-    SVarResult(Arc<greeners::svar::SVarResult>),
 
     /// First-class model result trait object. Used for unified model
     /// access, replacing the scattered `Value::*Result` variants over time.
@@ -512,13 +506,7 @@ impl std::fmt::Display for Value {
             Value::Bool(v) => write!(f, "{v}"),
             Value::Str(v) => write!(f, "{v}"),
             Value::DataFrame(df) => write!(f, "{df}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::VarResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::VecmResult(r) => write!(f, "{r}"),
             Value::DiagResult(r) => write!(f, "{r}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::SVarResult(r) => write!(f, "{r}"),
             Value::Model(m) => write!(f, "{m}"),
             Value::ModelResult { display, .. } => write!(f, "{display}"),
             Value::Object(object) => write!(f, "<object:{}>", object.type_name()),

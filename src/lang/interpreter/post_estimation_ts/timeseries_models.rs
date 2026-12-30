@@ -25,34 +25,23 @@ impl Interpreter {
 
         let var_names = self.resolve_var_list(&args[1..], &df)?;
 
-        let lags = match opt_map.get("lags") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 2,
-        };
-        let rank = match opt_map.get("rank") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-
-        // build T×k matrix
-        let n = df.n_rows();
-        let k = var_names.len();
-        let mut data = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, vname) in var_names.iter().enumerate() {
-            let col = self.eval_col_expr(&Expr::Var(vname.clone()), &df)?;
-            for (i, &v) in col.iter().enumerate() {
-                data[[i, j]] = v;
+        let mut plugin_options = HashMap::new();
+        for key in ["lags", "rank"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-
-        let result = greeners::VECM::fit(&data, lags, rank)
-            .map_err(|e| self.rt_err(format!("VECM: {e}")))?
-            .with_inference(200)
-            .map_err(|e| self.rt_err(format!("VECM inference: {e}")))?;
-
-        Ok(Value::VecmResult(Arc::new(result)))
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("vecm", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "vecm: no plugin registered for builtin 'vecm' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     /// `var(df, y1, y2, ..., lags=2)` — Vetor Auto-regressivo.
@@ -79,27 +68,21 @@ impl Interpreter {
 
         let var_names = self.resolve_var_list(&args[1..], &df)?;
 
-        let lags = match opt_map.get("lags") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 1,
-        };
-
-        // build T×k matrix
-        let n = df.n_rows();
-        let k = var_names.len();
-        let mut data = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, vname) in var_names.iter().enumerate() {
-            let col = self.eval_col_expr(&Expr::Var(vname.clone()), &df)?;
-            for (i, &v) in col.iter().enumerate() {
-                data[[i, j]] = v;
-            }
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("lags") {
+            plugin_options.insert("lags".into(), value.clone());
         }
-
-        let result = greeners::VAR::fit(&data, lags, Some(var_names))
-            .map_err(|e| self.rt_err(format!("VAR: {e}")))?;
-
-        Ok(Value::VarResult(Arc::new(result)))
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
+        ];
+        if let Some(value) = self.call_builtin_plugin("var", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "var: no plugin registered for builtin 'var' (register GreenersPlugin as 'greeners')"
+                .into(),
+        ))
     }
 
     /// `irf(model, steps=10)` — Impulse Response Function.
@@ -112,27 +95,20 @@ impl Interpreter {
         if args.is_empty() {
             return Err(HayashiError::Runtime("irf() requires a VAR model".into()));
         }
-        let model = match self.eval_expr(&args[0])? {
-            #[cfg(feature = "greeners-timeseries")]
-            Value::VarResult(m) => m,
-            _ => return Err(HayashiError::Type("irf() requires a VAR model".into())),
-        };
-
+        let model_val = self.eval_expr(&args[0])?;
+        if !matches!(&model_val, Value::Model(m) if m.type_name() == "VarResult") {
+            return Err(HayashiError::Type("irf() requires a VAR model".into()));
+        }
         let steps = match opt_map.get("steps") {
             Some(Value::Int(v)) => *v as usize,
             Some(Value::Float(v)) => *v as usize,
             _ => 10,
         };
-
-        let tensor = model
-            .irf(steps)
-            .map_err(|e| self.rt_err(format!("IRF: {e}")))?;
-
-        let k = model.n_vars;
-        let names = &model.var_names;
+        let (tensor, k, names, lags, _) =
+            self.plugin_tensor_result("var", "var_irf", model_val, steps, "IRF")?;
         let sep = "─".repeat(14 + k * 12);
 
-        println!("\nIRF — VAR({}) — {} steps", model.lags, steps);
+        println!("\nIRF — VAR({}) — {} steps", lags, steps);
 
         let mut h_vec = Vec::new();
         let mut impulse_vec = Vec::new();
@@ -188,30 +164,23 @@ impl Interpreter {
         if args.is_empty() {
             return Err(HayashiError::Runtime("fevd() requires a VAR model".into()));
         }
-        let model = match self.eval_expr(&args[0])? {
-            #[cfg(feature = "greeners-timeseries")]
-            Value::VarResult(m) => m,
-            _ => return Err(HayashiError::Type("fevd() requires a VAR model".into())),
-        };
-
+        let model_val = self.eval_expr(&args[0])?;
+        if !matches!(&model_val, Value::Model(m) if m.type_name() == "VarResult") {
+            return Err(HayashiError::Type("fevd() requires a VAR model".into()));
+        }
         let steps = match opt_map.get("steps") {
             Some(Value::Int(v)) => *v as usize,
             Some(Value::Float(v)) => *v as usize,
             _ => 10,
         };
-
-        let tensor = model
-            .fevd(steps)
-            .map_err(|e| self.rt_err(format!("FEVD: {e}")))?;
-
-        let k = model.n_vars;
-        let names = &model.var_names;
+        let (tensor, k, names, lags, _) =
+            self.plugin_tensor_result("var", "var_fevd", model_val, steps, "FEVD")?;
         let col_w = names.iter().map(|n| n.len()).max().unwrap_or(8).max(8) + 2;
         let sep = "─".repeat(8 + k * col_w);
 
         println!(
             "\nFEVD — VAR({}) — {} steps  (% of forecast error variance)",
-            model.lags, steps
+            lags, steps
         );
 
         let mut h_vec = Vec::new();

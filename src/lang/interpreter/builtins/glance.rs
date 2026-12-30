@@ -38,57 +38,12 @@ impl Interpreter {
                     return Ok(Value::Dict(d));
                 }
 
-                let mut map = std::collections::HashMap::<String, Value>::new();
-
-                if let Some(mv) = val.to_model_view() {
-                    map = mv.to_glance_map();
-                } else {
-                    match val {
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::VarResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::VecmResult(r) => {
-                            map.insert(
-                                "rank".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.rank as i64)])),
-                            );
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.n_obs as i64)])),
-                            );
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
-                        Value::SVarResult(r) => {
-                            map.insert(
-                                "n".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.var_result.n_obs as i64)])),
-                            );
-                            map.insert(
-                                "n_vars".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.var_result.n_vars as i64)])),
-                            );
-                            map.insert(
-                                "lags".into(),
-                                Value::List(Arc::new(vec![Value::Int(r.var_result.lags as i64)])),
-                            );
-                            map.insert(
-                                "identification".into(),
-                                Value::List(Arc::new(vec![Value::Str(r.identification.clone())])),
-                            );
-                        }
-                        _ => {
-                            return Err(HayashiError::Type("glance: unsupported model type".into()))
-                        }
+                let map = match val.to_model_view() {
+                    Some(mv) => mv.to_glance_map(),
+                    None => {
+                        return Err(HayashiError::Type("glance: unsupported model type".into()))
                     }
-                }
+                };
 
                 let df = self.dict_to_dataframe(&map)?;
                 Ok(Value::DataFrame(Arc::new(df)))

@@ -246,6 +246,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   the generic model, `forecast` calls a plugin peer helper retaining the
   original/differenced series state, and residual diagnostics read the model
   through `ModelView`.
+- **VAR/VECM/SVAR plugin:** `var`, `vecm` and `svar` now run through
+  `GreenersPlugin`. Removed `Value::VarResult`, `Value::VecmResult` and
+  `Value::SVarResult`; coefficient/matrix metadata and fit stats travel in
+  generic models/extras, while IRF/FEVD/SIRF/SFEVD reconstruct tensors from
+  plugin peer helpers and diagnostics consume the neutral model view.
 
 ### Changed
 

@@ -2008,16 +2008,18 @@ impl Interpreter {
                         "GamResult" => {
                             "esttab() does not support GAM (smooth terms do not have a standard β table) — use print()"
                         }
+                        "VarResult" => {
+                            "esttab() does not support VAR (multi-equation) — use print()"
+                        }
+                        "VecmResult" => {
+                            "esttab() does not support VECM (cointegration matrices) — use print()"
+                        }
+                        "SVarResult" => {
+                            "esttab() does not support SVAR (structural A/B matrices) — use print()"
+                        }
                         _ => "esttab() does not support this model type",
                     };
                     return Err(HayashiError::Runtime(message.into()));
-                }
-                #[cfg(feature = "greeners-timeseries")]
-                Value::SVarResult(_) => {
-                    return Err(HayashiError::Runtime(
-                        "esttab() does not support SVAR (structural A/B matrices) — use print()"
-                            .into(),
-                    ));
                 }
                 _ => {
                     return Err(HayashiError::Type(

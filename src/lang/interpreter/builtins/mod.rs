@@ -1,5 +1,4 @@
 use super::*;
-use std::sync::Arc;
 
 pub const BUILTIN_NAMES: &[&str] = &[
     "3sls",
@@ -501,48 +500,6 @@ mod tidy;
 mod type_conversions;
 
 impl Interpreter {
-    /// Helper for `tidy`: build a tidy coefficient map from model result vectors.
-    ///
-    /// Canonical columns: `term`, `estimate`, `std_error`, `statistic`,
-    /// `p_value`, `conf_low`, `conf_high`.
-    #[allow(clippy::too_many_arguments)]
-    /// Helper for `tidy`: build a tidy coefficient map without confidence intervals.
-    ///
-    /// Canonical columns: `term`, `estimate`, `std_error`, `statistic`,
-    /// `p_value`, `conf_low`, `conf_high` (NaN).
-    fn build_tidy_simple(
-        &self,
-        names: Vec<String>,
-        params: &ndarray::Array1<f64>,
-        std_errors: &ndarray::Array1<f64>,
-        stat_values: &ndarray::Array1<f64>,
-        p_values: &ndarray::Array1<f64>,
-    ) -> std::collections::HashMap<String, Value> {
-        let n = params.len();
-        let term_col: Vec<Value> = (0..n)
-            .map(|i| Value::Str(names.get(i).cloned().unwrap_or_else(|| format!("x{i}"))))
-            .collect();
-        let estimate_col: Vec<Value> = params.iter().map(|&v| Value::Float(v)).collect();
-        let se_col: Vec<Value> = std_errors.iter().map(|&v| Value::Float(v)).collect();
-        let stat_col: Vec<Value> = stat_values.iter().map(|&v| Value::Float(v)).collect();
-        let p_col: Vec<Value> = p_values.iter().map(|&v| Value::Float(v)).collect();
-        let nan_col: Vec<Value> = vec![Value::Float(f64::NAN); n];
-
-        let mut map = std::collections::HashMap::new();
-        map.insert("term".into(), Value::List(Arc::new(term_col)));
-        map.insert("estimate".into(), Value::List(Arc::new(estimate_col)));
-        map.insert("std_error".into(), Value::List(Arc::new(se_col)));
-        map.insert("statistic".into(), Value::List(Arc::new(stat_col)));
-        map.insert("p_value".into(), Value::List(Arc::new(p_col)));
-        map.insert("conf_low".into(), Value::List(Arc::new(nan_col.clone())));
-        map.insert("conf_high".into(), Value::List(Arc::new(nan_col)));
-        map
-    }
-
-    fn gf(&self, v: f64) -> Value {
-        Value::List(Arc::new(vec![Value::Float(v)]))
-    }
-
     pub(super) fn eval_call_builtins(
         &mut self,
         func: &str,
