@@ -285,6 +285,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **ML tree/boosting plugin batch:** `rf`, `gbm`, `mlp`, `qrf` and `xgboost`
   now run through `GreenersPlugin`, with fitted/OOB/importance/quantile outputs
   and fit metadata exposed through generic plugin models.
+- **Sequence/causal ML plugin batch:** `lstm`, `causalforest`, `grf`,
+  `conformal`, `transformer`, `dr_learner`, `tmle` and `orf` now run through
+  `GreenersPlugin` with forecast/CATE/propensity/EIF/importance outputs in
+  generic models.
 
 ### Changed
 

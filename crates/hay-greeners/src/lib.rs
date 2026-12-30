@@ -326,6 +326,38 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "lstm",
+                function: "lstm",
+            },
+            PluginBuiltin {
+                name: "causalforest",
+                function: "causalforest",
+            },
+            PluginBuiltin {
+                name: "grf",
+                function: "grf",
+            },
+            PluginBuiltin {
+                name: "conformal",
+                function: "conformal",
+            },
+            PluginBuiltin {
+                name: "transformer",
+                function: "transformer",
+            },
+            PluginBuiltin {
+                name: "dr_learner",
+                function: "dr_learner",
+            },
+            PluginBuiltin {
+                name: "tmle",
+                function: "tmle",
+            },
+            PluginBuiltin {
+                name: "orf",
+                function: "orf",
+            },
+            PluginBuiltin {
                 name: "rf",
                 function: "rf",
             },
@@ -716,6 +748,14 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "lstm" => handle_lstm(args, options),
+            "causalforest" => handle_causalforest(args, options),
+            "grf" => handle_grf(args, options),
+            "conformal" => handle_conformal(args, options),
+            "transformer" => handle_transformer(args, options),
+            "dr_learner" => handle_dr_learner(args, options),
+            "tmle" => handle_tmle(args, options),
+            "orf" => handle_orf(args, options),
             "rf" => handle_rf(args, options),
             "gbm" => handle_gbm(args, options),
             "mlp" => handle_mlp(args, options),
@@ -5703,6 +5743,649 @@ fn parse_nonneg_option(
             "{context}: {key} must be a non-negative integer"
         ))),
     }
+}
+
+fn handle_lstm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["hidden", "seqlen", "lr", "epochs", "forecast"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "lstm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("lstm: variable name must be a string"))?;
+    let n_hidden = optional_usize_option(options, "hidden", "lstm")?;
+    let seq_len = optional_usize_option(options, "seqlen", "lstm")?;
+    let lr = optional_f64_option(options, "lr", "lstm")?;
+    let n_epochs = optional_usize_option(options, "epochs", "lstm")?;
+    let n_forecast = optional_usize_option(options, "forecast", "lstm")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let result = greeners::lstm::LSTM::fit(&y, n_hidden, seq_len, lr, n_epochs, n_forecast)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "LSTM(hidden={}, seqlen={}, epochs={}), n={}, R2={:.4}",
+        result.n_hidden, result.seq_len, result.n_epochs, result.n_obs, result.r_squared
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("LstmResult", summary).with_display(display);
+    model.fit.insert("final_hidden".into(), result.final_hidden);
+    model.fit.insert("final_cell".into(), result.final_cell);
+    model.fit.insert("n_hidden".into(), result.n_hidden as f64);
+    model.fit.insert("seq_len".into(), result.seq_len as f64);
+    model
+        .fit
+        .insert("learning_rate".into(), result.learning_rate);
+    model.fit.insert("n_epochs".into(), result.n_epochs as f64);
+    model.fit.insert("mse".into(), result.mse);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("n_samples".into(), result.n_samples as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "forecast".into(),
+        PluginValue::float_array(result.forecast.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("final_hidden", PluginValue::Float(result.final_hidden)),
+            ("final_cell", PluginValue::Float(result.final_cell)),
+            ("n_hidden", PluginValue::Int(result.n_hidden as i64)),
+            ("seq_len", PluginValue::Int(result.seq_len as i64)),
+            ("learning_rate", PluginValue::Float(result.learning_rate)),
+            ("n_epochs", PluginValue::Int(result.n_epochs as i64)),
+            ("mse", PluginValue::Float(result.mse)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("n_samples", PluginValue::Int(result.n_samples as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_causalforest(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["trees", "depth"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "causalforest: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("causalforest: y column must be a string"))?;
+    let t_name = arg(args, 2, "treatment")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("causalforest: treatment column must be a string"))?;
+    let x_names = string_list(args.get(3))?.unwrap_or_default();
+    let n_trees = optional_usize_option(options, "trees", "causalforest")?;
+    let max_depth = optional_usize_option(options, "depth", "causalforest")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let t = column_bool_like(table, t_name, "causalforest")?;
+    let x = table_column_matrix(table, &x_names, "causalforest")?;
+    let result =
+        greeners::causal_forest::CausalForest::fit(&y, &t, &x, n_trees, max_depth, Some(x_names))
+            .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "CausalForest(ate={:.4}, se={:.4}), n={}",
+        result.ate, result.ate_se, result.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("CausalForestResult", summary).with_display(display);
+    model.fit.insert("ate".into(), result.ate);
+    model.fit.insert("ate_se".into(), result.ate_se);
+    model
+        .fit
+        .insert("heterogeneity".into(), result.heterogeneity);
+    model.fit.insert("n_trees".into(), result.n_trees as f64);
+    model
+        .fit
+        .insert("max_depth".into(), result.max_depth as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "treatment_effects".into(),
+        PluginValue::float_array(result.treatment_effects.to_vec()),
+    );
+    model.extras.insert(
+        "feature_importance".into(),
+        PluginValue::Table(feature_importance_table(
+            &result.variable_names,
+            result.feature_importance.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("ate", PluginValue::Float(result.ate)),
+            ("ate_se", PluginValue::Float(result.ate_se)),
+            (
+                "ate_ci",
+                PluginValue::List(vec![
+                    PluginValue::Float(result.ate_ci[0]),
+                    PluginValue::Float(result.ate_ci[1]),
+                ]),
+            ),
+            ("heterogeneity", PluginValue::Float(result.heterogeneity)),
+            ("n_trees", PluginValue::Int(result.n_trees as i64)),
+            ("max_depth", PluginValue::Int(result.max_depth as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_grf(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["trees", "depth"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "grf: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("grf: y column must be a string"))?;
+    let t_name = arg(args, 2, "treatment")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("grf: treatment column must be a string"))?;
+    let x_names = string_list(args.get(3))?.unwrap_or_default();
+    let n_trees = optional_usize_option(options, "trees", "grf")?;
+    let max_depth = optional_usize_option(options, "depth", "grf")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let t = column_bool_like(table, t_name, "grf")?;
+    let x = table_column_matrix(table, &x_names, "grf")?;
+    let result = greeners::grf::GRF::fit(&y, &t, &x, n_trees, max_depth, Some(x_names))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "GRF(ate={:.4}, se={:.4}), n={}",
+        result.ate, result.ate_se, result.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("GrfResult", summary).with_display(display);
+    model.fit.insert("ate".into(), result.ate);
+    model.fit.insert("ate_se".into(), result.ate_se);
+    model
+        .fit
+        .insert("heterogeneity".into(), result.heterogeneity);
+    model.fit.insert("n_trees".into(), result.n_trees as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "cate".into(),
+        PluginValue::float_array(result.cate.to_vec()),
+    );
+    model.extras.insert(
+        "propensity".into(),
+        PluginValue::float_array(result.propensity.to_vec()),
+    );
+    model.extras.insert(
+        "outcome_reg".into(),
+        PluginValue::float_array(result.outcome_reg.to_vec()),
+    );
+    model.extras.insert(
+        "feature_importance".into(),
+        PluginValue::Table(feature_importance_table(
+            &result.variable_names,
+            result.feature_importance.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("ate", PluginValue::Float(result.ate)),
+            ("ate_se", PluginValue::Float(result.ate_se)),
+            (
+                "ate_ci",
+                PluginValue::List(vec![
+                    PluginValue::Float(result.ate_ci[0]),
+                    PluginValue::Float(result.ate_ci[1]),
+                ]),
+            ),
+            ("heterogeneity", PluginValue::Float(result.heterogeneity)),
+            ("n_trees", PluginValue::Int(result.n_trees as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_conformal(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["alpha", "calib", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "conformal: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("conformal: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?.unwrap_or_default();
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "conformal",
+    )?;
+    let alpha = optional_f64_option(options, "alpha", "conformal")?;
+    let calib_frac = optional_f64_option(options, "calib", "conformal")?;
+    let result =
+        greeners::conformal::ConformalPrediction::fit(&y, &x, &x, alpha, calib_frac, Some(x_names))
+            .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "Conformal(alpha={:.4}, coverage={:.4}), n={}",
+        result.alpha, result.coverage, result.n_test
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("ConformalResult", summary).with_display(display);
+    model.fit.insert("quantile".into(), result.quantile);
+    model.fit.insert("alpha".into(), result.alpha);
+    model.fit.insert("coverage".into(), result.coverage);
+    model.fit.insert("n_train".into(), result.n_train as f64);
+    model.fit.insert("n_calib".into(), result.n_calib as f64);
+    model.fit.insert("n_test".into(), result.n_test as f64);
+    model
+        .fit
+        .insert("empirical_coverage".into(), result.empirical_coverage);
+    model.extras.insert(
+        "predictions".into(),
+        PluginValue::float_array(result.predictions.to_vec()),
+    );
+    model.extras.insert(
+        "lower".into(),
+        PluginValue::float_array(result.lower.to_vec()),
+    );
+    model.extras.insert(
+        "upper".into(),
+        PluginValue::float_array(result.upper.to_vec()),
+    );
+    model.extras.insert(
+        "scores".into(),
+        PluginValue::float_array(result.scores.clone()),
+    );
+    model.extras.insert(
+        "coefficients".into(),
+        PluginValue::Table(coefficients_table_plugin(
+            &result.variable_names,
+            result.coefficients.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("quantile", PluginValue::Float(result.quantile)),
+            ("alpha", PluginValue::Float(result.alpha)),
+            ("coverage", PluginValue::Float(result.coverage)),
+            ("n_train", PluginValue::Int(result.n_train as i64)),
+            ("n_calib", PluginValue::Int(result.n_calib as i64)),
+            ("n_test", PluginValue::Int(result.n_test as i64)),
+            (
+                "empirical_coverage",
+                PluginValue::Float(result.empirical_coverage),
+            ),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_transformer(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["d_model", "seqlen", "lr", "epochs", "forecast"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "transformer: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("transformer: variable name must be a string"))?;
+    let d_model = optional_usize_option(options, "d_model", "transformer")?;
+    let seq_len = optional_usize_option(options, "seqlen", "transformer")?;
+    let lr = optional_f64_option(options, "lr", "transformer")?;
+    let n_epochs = optional_usize_option(options, "epochs", "transformer")?;
+    let n_forecast = optional_usize_option(options, "forecast", "transformer")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let result =
+        greeners::transformer::Transformer::fit(&y, d_model, seq_len, lr, n_epochs, n_forecast)
+            .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "Transformer(d_model={}, seqlen={}, epochs={}), n={}, R2={:.4}",
+        result.d_model, result.seq_len, result.n_epochs, result.n_obs, result.r_squared
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("TransformerResult", summary).with_display(display);
+    model.fit.insert("n_heads".into(), result.n_heads as f64);
+    model.fit.insert("d_model".into(), result.d_model as f64);
+    model.fit.insert("seq_len".into(), result.seq_len as f64);
+    model
+        .fit
+        .insert("learning_rate".into(), result.learning_rate);
+    model.fit.insert("n_epochs".into(), result.n_epochs as f64);
+    model.fit.insert("mse".into(), result.mse);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model
+        .fit
+        .insert("n_samples".into(), result.n_samples as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "forecast".into(),
+        PluginValue::float_array(result.forecast.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("n_heads", PluginValue::Int(result.n_heads as i64)),
+            ("d_model", PluginValue::Int(result.d_model as i64)),
+            ("seq_len", PluginValue::Int(result.seq_len as i64)),
+            ("learning_rate", PluginValue::Float(result.learning_rate)),
+            ("n_epochs", PluginValue::Int(result.n_epochs as i64)),
+            ("mse", PluginValue::Float(result.mse)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("n_samples", PluginValue::Int(result.n_samples as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_dr_learner(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["folds"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "dr_learner: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("dr_learner: y column must be a string"))?;
+    let t_name = arg(args, 2, "treatment")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("dr_learner: treatment column must be a string"))?;
+    let x_names = string_list(args.get(3))?.unwrap_or_default();
+    let n_folds = optional_usize_option(options, "folds", "dr_learner")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let t = column_bool_like(table, t_name, "dr_learner")?;
+    let x = table_column_matrix(table, &x_names, "dr_learner")?;
+    let result = greeners::dr_learner::DRLearner::fit(&y, &t, &x, n_folds, Some(x_names))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "DRLearner(ate={:.4}, se={:.4}), n={}",
+        result.ate, result.ate_se, result.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("DrLearnerResult", summary).with_display(display);
+    model.fit.insert("ate".into(), result.ate);
+    model.fit.insert("ate_se".into(), result.ate_se);
+    model.fit.insert("n_folds".into(), result.n_folds as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "cate".into(),
+        PluginValue::float_array(result.cate.to_vec()),
+    );
+    model.extras.insert(
+        "propensity".into(),
+        PluginValue::float_array(result.propensity.to_vec()),
+    );
+    model.extras.insert(
+        "outcome_reg".into(),
+        PluginValue::float_array(result.outcome_reg.to_vec()),
+    );
+    model.extras.insert(
+        "cate_coefficients".into(),
+        PluginValue::Table(coefficients_table_plugin(
+            &result.variable_names,
+            result.cate_coefficients.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("ate", PluginValue::Float(result.ate)),
+            ("ate_se", PluginValue::Float(result.ate_se)),
+            (
+                "ate_ci",
+                PluginValue::List(vec![
+                    PluginValue::Float(result.ate_ci[0]),
+                    PluginValue::Float(result.ate_ci[1]),
+                ]),
+            ),
+            ("n_folds", PluginValue::Int(result.n_folds as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_tmle(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "tmle: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("tmle: y column must be a string"))?;
+    let t_name = arg(args, 2, "treatment")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("tmle: treatment column must be a string"))?;
+    let w_names = string_list(args.get(3))?.unwrap_or_default();
+    let y = Array1::from(column_f64(table, y_name)?);
+    let t = column_bool_like(table, t_name, "tmle")?;
+    let w = table_column_matrix(table, &w_names, "tmle")?;
+    let result = greeners::tmle::TMLE::fit(&y, &t, &w)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "TMLE(ate={:.4}, se={:.4}, p={:.4}), n={}",
+        result.ate, result.se, result.p_value, result.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("TmleResult", summary).with_display(display);
+    model.fit.insert("ate".into(), result.ate);
+    model.fit.insert("se".into(), result.se);
+    model.fit.insert("t_stat".into(), result.t_stat);
+    model.fit.insert("p_value".into(), result.p_value);
+    model.fit.insert("epsilon".into(), result.epsilon);
+    model.fit.insert("initial_ate".into(), result.initial_ate);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_confounders".into(), result.n_confounders as f64);
+    model.extras.insert(
+        "propensity".into(),
+        PluginValue::float_array(result.propensity.to_vec()),
+    );
+    model.extras.insert(
+        "initial_q".into(),
+        PluginValue::float_array(result.initial_q.to_vec()),
+    );
+    model.extras.insert(
+        "targeted_q".into(),
+        PluginValue::float_array(result.targeted_q.to_vec()),
+    );
+    model.extras.insert(
+        "clever_covariate".into(),
+        PluginValue::float_array(result.clever_covariate.to_vec()),
+    );
+    model
+        .extras
+        .insert("eif".into(), PluginValue::float_array(result.eif.to_vec()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("ate", PluginValue::Float(result.ate)),
+            ("se", PluginValue::Float(result.se)),
+            ("t_stat", PluginValue::Float(result.t_stat)),
+            ("p_value", PluginValue::Float(result.p_value)),
+            (
+                "ci",
+                PluginValue::List(vec![
+                    PluginValue::Float(result.ci[0]),
+                    PluginValue::Float(result.ci[1]),
+                ]),
+            ),
+            ("epsilon", PluginValue::Float(result.epsilon)),
+            ("initial_ate", PluginValue::Float(result.initial_ate)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            (
+                "n_confounders",
+                PluginValue::Int(result.n_confounders as i64),
+            ),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_orf(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["trees", "depth"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "orf: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("orf: y column must be a string"))?;
+    let t_name = arg(args, 2, "treatment")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("orf: treatment column must be a string"))?;
+    let x_names = string_list(args.get(3))?.unwrap_or_default();
+    let w_names = string_list(args.get(4))?.unwrap_or_default();
+    let n_trees = optional_usize_option(options, "trees", "orf")?;
+    let max_depth = optional_usize_option(options, "depth", "orf")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let t = column_bool_like(table, t_name, "orf")?;
+    let x = table_column_matrix(table, &x_names, "orf")?;
+    let w = table_column_matrix(table, &w_names, "orf")?;
+    let result = greeners::orthogonal_forest::OrthogonalForest::fit(
+        &y,
+        &t,
+        &x,
+        &w,
+        n_trees,
+        max_depth,
+        Some(x_names),
+    )
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "ORF(ate={:.4}, se={:.4}), n={}",
+        result.ate, result.ate_se, result.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("OrfResult", summary).with_display(display);
+    model.fit.insert("ate".into(), result.ate);
+    model.fit.insert("ate_se".into(), result.ate_se);
+    model.fit.insert("n_trees".into(), result.n_trees as f64);
+    model
+        .fit
+        .insert("max_depth".into(), result.max_depth as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "cate".into(),
+        PluginValue::float_array(result.cate.to_vec()),
+    );
+    model.extras.insert(
+        "feature_importance".into(),
+        PluginValue::Table(feature_importance_table(
+            &result.feature_names,
+            result.feature_importance.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("ate", PluginValue::Float(result.ate)),
+            ("ate_se", PluginValue::Float(result.ate_se)),
+            (
+                "ate_ci",
+                PluginValue::List(vec![
+                    PluginValue::Float(result.ate_ci[0]),
+                    PluginValue::Float(result.ate_ci[1]),
+                ]),
+            ),
+            ("n_trees", PluginValue::Int(result.n_trees as i64)),
+            ("max_depth", PluginValue::Int(result.max_depth as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn feature_importance_table(

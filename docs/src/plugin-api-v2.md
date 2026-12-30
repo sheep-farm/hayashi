@@ -339,6 +339,12 @@ and `greeners::isotonic` expose clustering, density and isotonic estimators
 with labels/centroids/responsibilities/support/density/block arrays in model
 extras and fit metadata for `glance()` and DAP expansion.
 
+`greeners::lstm`, `greeners::causalforest`, `greeners::grf`,
+`greeners::conformal`, `greeners::transformer`, `greeners::dr_learner`,
+`greeners::tmle` and `greeners::orf` expose the sequence/causal-ML batch;
+prediction/forecast/CATE/propensity/EIF arrays, importance tables and fit
+metadata travel in generic plugin models.
+
 `greeners::rf`, `greeners::gbm`, `greeners::mlp`, `greeners::qrf` and
 `greeners::xgboost` expose the first ML tree/neural batch. Fitted/OOB series,
 quantile prediction tables, feature-importance tables and fit metadata travel
@@ -464,7 +470,8 @@ rejects direct Greeners data/formula references in core code.
 `dml_crossfit`, `bsc`, `causal_impact`, `nls_exp`, `nls_power`, `nls_logistic`,
 `nls_cobb_douglas`, `nls_ces`, `cancorr`, `summarize_w`, `hpfilter`,
 `bkfilter`, `cffilter`, `adf`, `kpss`, `pp`, `za`, `granger`, `engle_granger`,
-`johansen`, `rf`, `gbm`, `mlp`, `qrf` and `xgboost` in this way, so registering it makes the corresponding
+`johansen`, `rf`, `gbm`, `mlp`, `qrf`, `xgboost`, `lstm`, `causalforest`,
+`grf`, `conformal`, `transformer`, `dr_learner`, `tmle` and `orf` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding
