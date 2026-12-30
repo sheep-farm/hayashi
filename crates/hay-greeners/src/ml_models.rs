@@ -212,7 +212,7 @@ pub(super) fn handle_reg_path(
 
     model.extras.insert(
         "optimal_coefs".into(),
-        PluginValue::Table(coefficients_table_plugin(
+        PluginValue::Table(coefficient_table_plugin(
             &result.variable_names,
             result.optimal_coefs.as_slice().unwrap_or(&[]),
         )?),

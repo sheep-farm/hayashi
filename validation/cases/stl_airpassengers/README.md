@@ -1,8 +1,9 @@
 # Robust STL on log AirPassengers
 
-**Draft failing regression.** Refs [#160](https://github.com/sheep-farm/hayashi/issues/160).
-This case exposes a numerical mismatch; it does not repair or resolve the STL
-contract. The manifest remains runnable with `status: fail`.
+**Passing regression.** Refs [#160](https://github.com/sheep-farm/hayashi/issues/160).
+This case compares every STL component against statsmodels 0.14.6; after the
+Greeners STL smoothing and robust-weight repair (#25), all 144 trend, seasonal
+and remainder values match at the declared tolerances without widening them.
 
 ## Data and reference contract
 
@@ -34,7 +35,7 @@ after investigating the failed R/Python gate, on the basis of that algorithm
 and the initial-fit weight audit, not proximity to Hayashi. R and Python share
 STL algorithm lineage; they are not fully independent methodological sources.
 
-## Checks and known failure
+## Checks and regression history
 
 The existing runner compares every trend, seasonal and remainder value, including
 endpoints, at absolute tolerance `1e-8` (relative tolerance zero). This tolerance
@@ -52,11 +53,13 @@ enter the runner comparison; the case-local test checks their identity at
 `1e-12`, separately from the component tolerance.
 
 On base Hayashi `6b96de64fb3ba5f436e1ac5b1552eac147828725`, locked Greeners
-`b7a34ec4`, maximum absolute errors against Python are approximately
+`b7a34ec4`, maximum absolute errors against Python were approximately
 `0.00851666` (trend), `0.01318488` (seasonal), `0.00976853` (remainder), in log
-units. Hayashi reconstructs exactly. Reconstruction is an accounting check, not
-STL validation. Tests include offsetting trend/remainder perturbations which
-preserve reconstruction but fail the component comparison.
+units. After the Greeners STL repair, all three full component vectors pass the
+declared tolerances. Hayashi reconstructs exactly. Reconstruction is an
+accounting check, not STL validation. Tests include offsetting
+trend/remainder perturbations which preserve reconstruction but fail the
+component comparison.
 
 ## Reproduce
 
@@ -97,7 +100,6 @@ weights agree (zero discrepancy in this run); R's differ by about `0.0166271`.
 The exact R internal cause is unresolved. Non-robust agreement does not make R
 a passing robust reference. See the [R STL documentation](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/stl.html).
 
-Keep the PR draft and unmergeable until maintainers settle the reference contract
-and the implementation passes every component gate without widening tolerances.
-An estimator repair, MSTL, full-matrix execution and cross-platform qualification
-are outside this case. This evidence alone must not close #160.
+The declared Python contract now passes every component gate without widening
+tolerances; R robust STL remains a diagnostic only. Cross-platform qualification
+and related STL/MSTL contracts remain tracked separately under #160.

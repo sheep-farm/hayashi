@@ -392,7 +392,7 @@ pub(super) fn handle_mnlogit(
         args.get(2),
         options,
         intercept,
-        "_cons",
+        "const",
         "mlogit",
     )?;
 
@@ -549,7 +549,7 @@ pub(super) fn handle_zero_inflated(
         args.get(2),
         options,
         intercept,
-        "_cons",
+        "const",
         kind,
     )?;
 
@@ -588,7 +588,7 @@ pub(super) fn handle_zero_inflated(
                 build_design(true, &regressors).1
             };
 
-            let terms = std::iter::once("_cons".to_string())
+            let terms = std::iter::once("const".to_string())
                 .chain(names)
                 .collect::<Vec<_>>();
 

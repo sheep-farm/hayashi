@@ -634,6 +634,18 @@ pub(super) fn handle_ucm(
         PluginValue::Table(variance_table),
     );
 
+    let coefficient_table = coef_table(
+        &result.param_names,
+        &result.params,
+        &vec![0.0; result.params.len()],
+        &vec![0.0; result.params.len()],
+        &vec![0.0; result.params.len()],
+    )?;
+
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficient_table));
+
     Ok(PluginValue::Model(model))
 }
 

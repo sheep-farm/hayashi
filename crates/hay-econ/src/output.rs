@@ -145,6 +145,15 @@ pub(crate) fn tidy(
             let mut map = std::collections::HashMap::<String, Value>::new();
 
             if let Some(mv) = val.to_model_view() {
+                if mv.params.is_empty() && mv.extras.contains_key("fit") {
+                    let mut fields = HashMap::new();
+                    for (key, value) in &mv.extras {
+                        if !key.starts_with('_') {
+                            fields.insert(key.clone(), value.clone());
+                        }
+                    }
+                    return Ok(Value::Dict(Arc::new(fields)));
+                }
                 if mv.type_name == "RollingResult" {
                     let list_strings = |key: &str| -> Vec<String> {
                         match mv.extras.get(key) {

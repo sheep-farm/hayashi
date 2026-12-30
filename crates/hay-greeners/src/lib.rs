@@ -1730,6 +1730,24 @@ fn coefficients_table_plugin(names: &[String], values: &[f64]) -> Result<PluginT
     ])
 }
 
+fn coefficient_table_plugin(names: &[String], values: &[f64]) -> Result<PluginTable, PluginError> {
+    let name_col: ArrayRef = Arc::new(StringArray::from(
+        (0..values.len())
+            .map(|index| {
+                names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{index}"))
+            })
+            .collect::<Vec<_>>(),
+    ));
+    let value_col: ArrayRef = Arc::new(Float64Array::from(values.to_vec()));
+    PluginTable::try_new(vec![
+        ("variable".to_string(), name_col),
+        ("coefficient".to_string(), value_col),
+    ])
+}
+
 fn posterior_coef_table(
     names: &[String],
     mean: &[f64],

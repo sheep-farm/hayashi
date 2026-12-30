@@ -523,13 +523,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
-- `Cargo.lock` now resolves the Greeners `dev` patch at `1a35dc2` (which
-  includes the STL smoothing repair, the statistical inference contracts and
-  the repaired `cffilter`). This is a deliberate numerical bump: `cffilter`
-  now computes the asymmetric Christiano-Fitzgerald random-walk filter and
-  Greeners rejects degenerate designs that previously produced silent
-  singular or rank-deficient fits; affected tests now use non-degenerate
-  fixtures.
+- `Cargo.lock` now resolves the Greeners `dev` patch at `dc5ca4e` (which
+  includes the STL smoothing repair, the statistical inference contracts, the
+  repaired `cffilter` and the PSD projection for indefinite two-way clustered
+  covariance). This is a deliberate numerical bump: `cffilter` now computes
+  the asymmetric Christiano-Fitzgerald random-walk filter and Greeners rejects
+  degenerate designs that previously produced silent singular or rank-deficient
+  fits; affected tests now use non-degenerate fixtures.
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`
   and `cargo test` in CI, so a Greeners release (including a numerical fix) can
   only reach Hayashi through a deliberate bump instead of a lockfile resolution.
@@ -555,6 +555,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - `bayes_lm` now passes only predictor columns to Greeners (which adds its own
   intercept) and labels the intercept as `const`, fixing its coefficient and
   covariance tables under the stricter dimension checks.
+- Restored plugin-model compatibility fields and labels used by the validation
+  suite: `coefficients` now exposes the full `variable/coef/std_err/t/p_value`
+  table, `ucm`/`reg_path`/`rolling`/`gmm_clust` keep their legacy field layouts,
+  `tidy()` returns structured fields for coefficient-less diagnostic results
+  such as Granger and Zivot-Andrews, and `zip`/`zinb`/`mlogit` display `const`
+  intercept labels.
+- Two-way clustered fixed-effects covariance now projects finite-sample
+  indefinite Cameron-Gelbach-Miller matrices to positive semidefinite by
+  clipping negative eigenvalues; validation references and the
+  `panel_fe_twoway_cluster_wagepan` case follow the same contract.
+- `stl_airpassengers` now passes against statsmodels after the Greeners STL
+  repair, so the validation manifest records it as passing.
 - `import("greeners", as=alias)` now updates builtin ownership so peer helper
   calls continue to resolve on aliased plugin namespaces.
 - The validation workflow installs `renv` from the CRAN archive instead of the

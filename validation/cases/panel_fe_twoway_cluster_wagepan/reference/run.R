@@ -67,6 +67,11 @@ sandwich <- xtx_inv %*% meat %*% xtx_inv
 g <- min(m1$g, m2$g)
 finite_sample_correction <- (g / (g - 1)) * ((n - 1) / (n - k))
 vcov <- finite_sample_correction * sandwich
+# The CGM two-way estimator is not guaranteed PSD in finite samples;
+# clip negative eigenvalues to match the Greeners PSD projection.
+eig <- eigen(vcov, symmetric = TRUE)
+vcov <- eig$vectors %*% diag(pmax(eig$values, 0), nrow = length(eig$values)) %*%
+  t(eig$vectors)
 se <- sqrt(pmax(0, diag(vcov)))
 names(se) <- x_names
 

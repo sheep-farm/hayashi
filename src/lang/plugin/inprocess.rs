@@ -273,6 +273,38 @@ fn variable_dataframe(terms: &[String], values: &[f64], column: &str) -> Result<
     Ok(Value::DataFrame(Arc::new(df)))
 }
 
+fn coefficients_dataframe(
+    terms: &[String],
+    params: &[f64],
+    std_errors: &[f64],
+    test_values: &[f64],
+    p_values: &[f64],
+    conf_lower: Option<&[f64]>,
+    conf_upper: Option<&[f64]>,
+) -> Result<Value, String> {
+    let term_col: arrow::array::ArrayRef =
+        Arc::new(arrow::array::StringArray::from(terms.to_vec()));
+    let float_col = |values: &[f64]| -> arrow::array::ArrayRef {
+        Arc::new(arrow::array::Float64Array::from(values.to_vec()))
+    };
+    let mut columns = vec![
+        ("variable".to_string(), term_col),
+        ("coef".to_string(), float_col(params)),
+        ("std_err".to_string(), float_col(std_errors)),
+        ("t".to_string(), float_col(test_values)),
+        ("p_value".to_string(), float_col(p_values)),
+    ];
+    if let Some(values) = conf_lower {
+        columns.push(("conf_low".to_string(), float_col(values)));
+    }
+    if let Some(values) = conf_upper {
+        columns.push(("conf_high".to_string(), float_col(values)));
+    }
+    let table = PluginTable::try_new(columns).map_err(|error| error.to_string())?;
+    let df = plugin_table_to_dataframe(&table)?;
+    Ok(Value::DataFrame(Arc::new(df)))
+}
+
 fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     hay_plugin_api::contracts::validate_model_extras(&model.type_name, &model.extras)
         .map_err(|error| format!("model contract: {error}"))?;
@@ -306,6 +338,15 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     let se_df = variable_dataframe(&terms, std_errors.as_slice().unwrap_or(&[]), "std_err")?;
     let t_df = variable_dataframe(&terms, test_values.as_slice().unwrap_or(&[]), "t")?;
     let p_df = variable_dataframe(&terms, p_values.as_slice().unwrap_or(&[]), "p_value")?;
+    let coefficients_df = coefficients_dataframe(
+        &terms,
+        params.as_slice().unwrap_or(&[]),
+        std_errors.as_slice().unwrap_or(&[]),
+        test_values.as_slice().unwrap_or(&[]),
+        p_values.as_slice().unwrap_or(&[]),
+        conf_lower.as_ref().and_then(|values| values.as_slice()),
+        conf_upper.as_ref().and_then(|values| values.as_slice()),
+    )?;
     let conf_lower_df = match &conf_lower {
         Some(values) => Some(variable_dataframe(
             &terms,
@@ -330,7 +371,7 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
     );
     fields.insert("params".into(), coef_df.clone());
     fields.insert("coef".into(), coef_df.clone());
-    fields.insert("coefficients".into(), coef_df);
+    fields.insert("coefficients".into(), coefficients_df);
     fields.insert("std_errors".into(), se_df.clone());
     fields.insert("se".into(), se_df.clone());
     fields.insert("std_err".into(), se_df);

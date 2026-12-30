@@ -463,7 +463,7 @@ hay validate
 See `validation/README.md` for the full protocol and `validation/MATRIX.md` for
 the current status of every case.
 
-The matrix now covers **236 cases across 150 estimator families**, with 220
+The matrix now covers **236 cases across 150 estimator families**, with 221
 passing against R and Python reference implementations.
 
 ## Graphs

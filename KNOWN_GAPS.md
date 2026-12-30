@@ -5,10 +5,8 @@ This document tracks estimator families that are implemented and exposed to user
 ## Status of the validation programme
 
 - As of this update, `validation/matrix.yml` contains 236 cases.
-- 220 cases currently `pass`; 15 remain `not-supported` because a stable
-  comparable reference is unavailable; 1 (`stl_airpassengers`) remains a
-  recorded `fail` pending re-validation against the repaired engine
-  ([hayashi#160](https://github.com/sheep-farm/hayashi/issues/160)).
+- 221 cases currently `pass`; 15 remain `not-supported` because a stable
+  comparable reference is unavailable.
 - The cases compare Hayashi output against R and/or Python reference implementations (statsmodels, linearmodels, wooldridge, etc.) with family-specific tolerances.
 
 ## Known upstream numerical bugs
@@ -26,10 +24,13 @@ None currently recorded.
   global mean subtraction instead of the asymmetric Christiano-Fitzgerald
   random-walk filter, with severe endpoint distortion
   ([hayashi#148](https://github.com/sheep-farm/hayashi/issues/148)).
-  `Cargo.lock` now resolves Greeners `dev` at `1a35dc2`, which includes the
+  `Cargo.lock` now resolves Greeners `dev` at `dc5ca4e`, which includes the
   asymmetric weights from `000bb30`, and the `cffilter_macrodata` case compares
   every cycle value, endpoints included, against statsmodels. Output from
   0.2.10-1 and earlier should still be treated as incorrect.
+- `stl` / `mstl` STL smoothing and robust weights — the Greeners STL repair
+  (#25) matches the statsmodels contract; the full-vector `stl_airpassengers`
+  case now passes without tolerance changes.
 
 ## Implemented estimators not yet in the validation matrix
 

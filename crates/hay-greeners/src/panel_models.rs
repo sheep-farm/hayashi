@@ -3369,6 +3369,11 @@ pub(super) fn handle_rolling(
     );
 
     model.extras.insert(
+        "params".into(),
+        PluginValue::float_array(final_params.to_vec()),
+    );
+
+    model.extras.insert(
         "params_history".into(),
         PluginValue::Table(matrix_table(&result.params_history, &names)?),
     );

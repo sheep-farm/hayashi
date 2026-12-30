@@ -17,7 +17,7 @@ Both R and Python references implement within-transformed OLS with two-way clust
 V = V_entity + V_time - V_intersection
 ```
 
-The meat matrices are computed at the entity, time, and entity×time interaction levels. The small-sample correction uses `g = min(G_entity, G_time)` clusters: `g/(g-1) * (n-1)/(n-k)`. This matches the Greeners implementation.
+The meat matrices are computed at the entity, time, and entity×time interaction levels. The small-sample correction uses `g = min(G_entity, G_time)` clusters: `g/(g-1) * (n-1)/(n-k)`. Because the CGM two-way estimator is not guaranteed positive semidefinite in finite samples, both references clip negative eigenvalues to zero, matching the Greeners implementation.
 
 ## Compared quantities
 

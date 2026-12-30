@@ -74,6 +74,10 @@ sandwich = xtx_inv @ meat @ xtx_inv
 g = min(g1, g2)
 finite_sample_correction = (g / (g - 1)) * ((n - 1) / (n - k))
 vcov = finite_sample_correction * sandwich
+# The CGM two-way estimator is not guaranteed PSD in finite samples;
+# clip negative eigenvalues to match the Greeners PSD projection.
+eigenvalues, eigenvectors = np.linalg.eigh(vcov)
+vcov = (eigenvectors * np.maximum(eigenvalues, 0.0)) @ eigenvectors.T
 se = np.sqrt(np.maximum(0, np.diag(vcov)))
 
 result = {

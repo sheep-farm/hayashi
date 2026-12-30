@@ -797,7 +797,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -949,7 +949,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1454,7 +1454,7 @@ dependencies = [
 [[package]]
 name = "greeners"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1489,7 +1489,7 @@ dependencies = [
 [[package]]
 name = "greeners-bayesian"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1513,7 +1513,7 @@ dependencies = [
 [[package]]
 name = "greeners-causal"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1538,7 +1538,7 @@ dependencies = [
 [[package]]
 name = "greeners-core"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1561,7 +1561,7 @@ dependencies = [
 [[package]]
 name = "greeners-diagnostics"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1587,7 +1587,7 @@ dependencies = [
 [[package]]
 name = "greeners-glm"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1612,7 +1612,7 @@ dependencies = [
 [[package]]
 name = "greeners-imputation"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1637,7 +1637,7 @@ dependencies = [
 [[package]]
 name = "greeners-ml"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1661,7 +1661,7 @@ dependencies = [
 [[package]]
 name = "greeners-ols"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1685,7 +1685,7 @@ dependencies = [
 [[package]]
 name = "greeners-panel"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1710,7 +1710,7 @@ dependencies = [
 [[package]]
 name = "greeners-spatial"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1734,7 +1734,7 @@ dependencies = [
 [[package]]
 name = "greeners-survival"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -1758,7 +1758,7 @@ dependencies = [
 [[package]]
 name = "greeners-timeseries"
 version = "2.0.2-dev"
-source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#1a35dc240fa0f69179812e5d5e4e67cab719b63f"
+source = "git+https://github.com/sheep-farm/Greeners.git?branch=dev#dc5ca4edb4f1360ec922c48bca1aab6763b036ab"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -2640,7 +2640,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3585,7 +3585,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3981,7 +3981,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4509,7 +4509,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

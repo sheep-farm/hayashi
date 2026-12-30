@@ -179,7 +179,7 @@ pub(super) fn handle_gmm_clustering(
         }
     };
 
-    let (x, feature_names) = x_option_matrix(table, options, "gmm_clust")?;
+    let (x, _feature_names) = x_option_matrix(table, options, "gmm_clust")?;
 
     let k = match options.get("k") {
         Some(PluginValue::Int(v)) if *v > 0 => *v as usize,
@@ -245,24 +245,15 @@ pub(super) fn handle_gmm_clustering(
         PluginValue::int_array(result.labels.iter().map(|&l| l as i64).collect()),
     );
 
-    let feature_cols: Vec<String> = (0..result.means.ncols())
-        .map(|i| {
-            feature_names
-                .get(i)
-                .cloned()
-                .unwrap_or_else(|| format!("x{i}"))
-        })
-        .collect();
-
     model.extras.insert(
         "means".into(),
-        PluginValue::Table(matrix_table(&result.means, &feature_cols)?),
+        PluginValue::Table(matrix_table_auto(&result.means, "col")?),
     );
 
     let mut covariance_tables = Vec::new();
 
     for matrix in &result.covariances {
-        covariance_tables.push(PluginValue::Table(matrix_table(matrix, &feature_cols)?));
+        covariance_tables.push(PluginValue::Table(matrix_table_auto(matrix, "col")?));
     }
 
     model
@@ -274,13 +265,9 @@ pub(super) fn handle_gmm_clustering(
         PluginValue::float_array(result.weights.to_vec()),
     );
 
-    let cluster_names: Vec<String> = (0..result.responsibilities.ncols())
-        .map(|i| format!("cluster_{i}"))
-        .collect();
-
     model.extras.insert(
         "responsibilities".into(),
-        PluginValue::Table(matrix_table(&result.responsibilities, &cluster_names)?),
+        PluginValue::Table(matrix_table_auto(&result.responsibilities, "col")?),
     );
 
     Ok(PluginValue::Model(model))
