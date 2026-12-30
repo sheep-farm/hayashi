@@ -55,7 +55,6 @@ mod data_manipulation;
 mod descriptive_lang;
 mod dispatch;
 mod env;
-mod estimators_misc;
 mod estimators_panel;
 mod estimators_timeseries;
 mod eval_expr;
@@ -63,7 +62,6 @@ mod execution;
 mod helpers;
 pub mod model;
 pub mod model_view;
-pub mod models;
 pub mod ols_view;
 pub mod value;
 mod visualization;
@@ -74,7 +72,6 @@ pub use builtins::BUILTIN_NAMES;
 pub use env::Env;
 pub use model::Model;
 #[cfg(feature = "ols")]
-pub use models::PenalizedModel;
 pub use value::{DiagResult, ErrorValue, ParallelItem, SendValue, Series, UserFn, Value};
 
 pub(crate) fn t_critical_95(df: f64) -> f64 {
@@ -1946,6 +1943,36 @@ impl Interpreter {
             opts,
             FormulaInterceptPolicy::RequireIntercept,
         )
+    }
+
+    pub(super) fn stats_t_pvalue_two(t: f64, df: f64) -> f64 {
+        t_pvalue_two(t, df)
+    }
+
+    pub(super) fn stats_chi2_pvalue(stat: f64, df: f64) -> f64 {
+        chi2_pvalue(stat, df)
+    }
+
+    pub(super) fn stats_norm_cdf(x: f64) -> f64 {
+        norm_cdf(x)
+    }
+
+    pub(super) fn stats_nan_last_cmp(a: &f64, b: &f64) -> std::cmp::Ordering {
+        nan_last_cmp(a, b)
+    }
+
+    pub(super) fn set_panel_info(&mut self, df_name: &str, id_col: &str, time_col: &str) {
+        self.panel_info.insert(
+            df_name.to_string(),
+            (id_col.to_string(), time_col.to_string()),
+        );
+    }
+
+    pub(super) fn panel_id(&self, df_name: &str) -> Option<String> {
+        self.panel_info
+            .get(df_name)
+            .map(|(id, _)| id.clone())
+            .filter(|id| !id.is_empty())
     }
 
     pub(super) fn panel_time(&self, df_name: &str) -> Option<String> {

@@ -11,3 +11,4 @@ repository = "https://github.com/sheep-farm/hayashi"
 hayashi-lang = { version = "0.3.0-dev", path = "../..", default-features = false }
 hay-data = { version = "0.3.0-dev", path = "../hay-data" }
 ndarray = "0.17"
+serde_json = "1"

@@ -161,6 +161,29 @@ impl<'a> HostContext<'a> {
     pub fn panel_time(&self, df_name: &str) -> Option<String> {
         self.interp.panel_time(df_name)
     }
+    pub fn set_panel_info(&mut self, df_name: &str, id_col: &str, time_col: &str) {
+        self.interp.set_panel_info(df_name, id_col, time_col);
+    }
+
+    pub fn panel_id(&self, df_name: &str) -> Option<String> {
+        self.interp.panel_id(df_name)
+    }
+
+    pub fn t_pvalue_two(t: f64, df: f64) -> f64 {
+        Interpreter::stats_t_pvalue_two(t, df)
+    }
+
+    pub fn chi2_pvalue(stat: f64, df: f64) -> f64 {
+        Interpreter::stats_chi2_pvalue(stat, df)
+    }
+
+    pub fn norm_cdf(x: f64) -> f64 {
+        Interpreter::stats_norm_cdf(x)
+    }
+
+    pub fn nan_last_cmp(a: &f64, b: &f64) -> std::cmp::Ordering {
+        Interpreter::stats_nan_last_cmp(a, b)
+    }
 
     pub fn call_builtin_peer(
         &mut self,

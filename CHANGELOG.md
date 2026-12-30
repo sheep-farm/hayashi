@@ -376,6 +376,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Miscellaneous estimator adapters moved to `hay-econ`:** ETS/pthresh,
+  descriptive/weighted stats, tabstat/xtsum, nonparametric tests,
+  business-cycle filters, ridge/lasso/elasticnet, unit-root/cointegration
+  tests and `xtset` now live in `crates/hay-econ/src/misc.rs`.
+  `PenalizedModel` moved to `crates/hay-econ/src/penalized.rs`, and the core
+  no longer contains `estimators_misc.rs` or the `models.rs` wrapper.
 - **Finance adapters and portfolio-sort kernels moved out of the core:**
   `fmb`/`portsort`/`doublesort` language adaptation, DataFrame column
   assembly and option parsing moved to `crates/hay-econ/src/finance.rs`;

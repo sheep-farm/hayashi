@@ -524,6 +524,7 @@ impl Interpreter {
 
     // ── Convert AST formula → Greeners string ───────────────────────────────
 
+    #[cfg(test)]
     pub(super) fn formula_to_string(f: &Formula) -> String {
         let rhs_parts: Vec<String> = f.rhs.iter().map(|t| t.display_name()).collect();
         let rhs = if rhs_parts.is_empty() {

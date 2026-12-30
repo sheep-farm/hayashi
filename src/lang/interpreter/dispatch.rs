@@ -64,7 +64,6 @@ impl Interpreter {
             };
         }
         try_group!(eval_call_visualization);
-        try_group!(eval_call_estimators_misc);
         try_group!(eval_call_estimators_timeseries);
         try_group!(eval_call_data_manipulation);
         try_group!(eval_call_descriptive_lang);

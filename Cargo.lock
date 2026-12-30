@@ -1858,6 +1858,7 @@ dependencies = [
  "hay-data",
  "hayashi-lang",
  "ndarray",
+ "serde_json",
 ]
 
 [[package]]

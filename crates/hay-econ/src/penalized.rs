@@ -1,12 +1,11 @@
-use crate::lang::interpreter::model::Model;
-use crate::lang::interpreter::model_view::ModelView;
-use crate::lang::interpreter::value::Value;
+use hayashi_lang::lang::interpreter::model::Model;
+use hayashi_lang::lang::interpreter::model_view::ModelView;
+use hayashi_lang::lang::interpreter::value::Value;
 use ndarray::Array1;
 
 // ── Wrappers that preserve the X matrix for diagnostics and predict ─────────
 
 #[derive(Clone)]
-#[cfg(feature = "ols")]
 pub struct PenalizedModel {
     pub params: Array1<f64>,
     pub std_errors: Array1<f64>,
@@ -18,7 +17,6 @@ pub struct PenalizedModel {
     pub kind: String,
 }
 
-#[cfg(feature = "ols")]
 impl std::fmt::Display for PenalizedModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let title = match self.kind.as_str() {
@@ -53,7 +51,6 @@ impl std::fmt::Display for PenalizedModel {
     }
 }
 
-#[cfg(feature = "ols")]
 impl Model for PenalizedModel {
     fn type_name(&self) -> &str {
         "PenalizedResult"
