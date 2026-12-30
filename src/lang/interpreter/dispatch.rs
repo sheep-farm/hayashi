@@ -85,11 +85,15 @@ impl Interpreter {
                         _ => None,
                     };
                     if let Some(x) = x {
-                        if let Ok(Value::Float(value)) = self.call_transform_plugin(
+                        if let Ok(result) = self.call_transform_plugin(
                             "apply",
                             vec![Value::Str(other.to_string()), Self::f64_value_list(&[x])],
                         ) {
-                            return Ok(Value::Float(value));
+                            if let Ok(values) = Self::transform_f64_vec(&result) {
+                                if let Some(value) = values.first() {
+                                    return Ok(Value::Float(*value));
+                                }
+                            }
                         }
                     }
                 }
@@ -106,7 +110,7 @@ impl Interpreter {
                         _ => None,
                     };
                     if let (Some(a), Some(b)) = (xa, xb) {
-                        if let Ok(Value::Float(value)) = self.call_transform_plugin(
+                        if let Ok(result) = self.call_transform_plugin(
                             "apply2",
                             vec![
                                 Value::Str(other.to_string()),
@@ -114,7 +118,11 @@ impl Interpreter {
                                 Self::f64_value_list(&[b]),
                             ],
                         ) {
-                            return Ok(Value::Float(value));
+                            if let Ok(values) = Self::transform_f64_vec(&result) {
+                                if let Some(value) = values.first() {
+                                    return Ok(Value::Float(*value));
+                                }
+                            }
                         }
                     }
                 }

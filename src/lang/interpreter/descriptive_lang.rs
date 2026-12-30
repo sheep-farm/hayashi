@@ -508,6 +508,11 @@ impl Interpreter {
             if let Some(alias) = alias {
                 if let Some(plugin) = self.plugins.remove(&module) {
                     self.plugins.insert(alias.clone(), plugin);
+                    for (owner, _) in self.builtin_bindings.values_mut() {
+                        if owner == &module {
+                            *owner = alias.clone();
+                        }
+                    }
                     namespace = alias;
                 }
             }
