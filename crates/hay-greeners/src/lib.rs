@@ -326,6 +326,34 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "eventstudy",
+                function: "eventstudy",
+            },
+            PluginBuiltin {
+                name: "double_ml",
+                function: "double_ml",
+            },
+            PluginBuiltin {
+                name: "synthdid",
+                function: "synthdid",
+            },
+            PluginBuiltin {
+                name: "cuped",
+                function: "cuped",
+            },
+            PluginBuiltin {
+                name: "dml_crossfit",
+                function: "dml_crossfit",
+            },
+            PluginBuiltin {
+                name: "bsc",
+                function: "bsc",
+            },
+            PluginBuiltin {
+                name: "causal_impact",
+                function: "causal_impact",
+            },
+            PluginBuiltin {
                 name: "sfa_production",
                 function: "sfa_production",
             },
@@ -600,6 +628,13 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "eventstudy" => handle_eventstudy(args, options),
+            "double_ml" => handle_double_ml(args, options),
+            "synthdid" => handle_synthdid(args, options),
+            "cuped" => handle_cuped(args, options),
+            "dml_crossfit" => handle_dml_crossfit(args, options),
+            "bsc" => handle_bsc(args, options),
+            "causal_impact" => handle_causal_impact(args, options),
             "sfa_production" => handle_sfa("production", args, options),
             "sfa_cost" => handle_sfa("cost", args, options),
             "bayes_sfa_production" => handle_bayes_sfa("production", args, options),
@@ -5558,6 +5593,827 @@ fn parse_nonneg_option(
             "{context}: {key} must be a non-negative integer"
         ))),
     }
+}
+
+fn coefficients_table_plugin(names: &[String], values: &[f64]) -> Result<PluginTable, PluginError> {
+    let name_col: ArrayRef = Arc::new(StringArray::from(
+        (0..values.len())
+            .map(|index| {
+                names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{index}"))
+            })
+            .collect::<Vec<_>>(),
+    ));
+    let value_col: ArrayRef = Arc::new(Float64Array::from(values.to_vec()));
+    PluginTable::try_new(vec![
+        ("variable".to_string(), name_col),
+        ("coef".to_string(), value_col),
+    ])
+}
+
+fn handle_eventstudy(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "ref", "min", "max", "cov", "cov_type", "cluster", "cluster2", "nw", "nw_lags",
+        ],
+    )?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "eventstudy: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("eventstudy: y column must be a string"))?;
+    let event_col = arg(args, 2, "event")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("eventstudy: event column must be a string"))?;
+    let controls = string_list(args.get(3))?.unwrap_or_default();
+    let y = Array1::from(column_f64(table, y_name)?);
+    let event_time: Vec<i64> = column_f64(table, event_col)?
+        .into_iter()
+        .map(|value| value as i64)
+        .collect();
+    let n = y.len();
+    let x_controls = if controls.is_empty() {
+        Array2::zeros((n, 0))
+    } else {
+        table_column_matrix(table, &controls, "eventstudy")?
+    };
+    let int_option = |key: &str, default: i64| -> Result<i64, PluginError> {
+        match options.get(key) {
+            Some(PluginValue::Int(value)) => Ok(*value),
+            Some(PluginValue::Float(value)) => Ok(*value as i64),
+            None | Some(PluginValue::Nil) => Ok(default),
+            _ => Err(PluginError::new(format!(
+                "eventstudy: {key} must be an integer"
+            ))),
+        }
+    };
+    let reference = int_option("ref", -1)?;
+    let min_t = int_option("min", -5)?;
+    let max_t = int_option("max", 5)?;
+    let cov = table_cov_type(table, options)?;
+    let result = greeners::event_study::EventStudy::fit(
+        &y,
+        &event_time,
+        &x_controls,
+        reference,
+        min_t,
+        max_t,
+        cov,
+    )
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let event_names: Vec<String> = result
+        .event_times
+        .iter()
+        .map(|&t| format!("t={t}"))
+        .collect();
+    let mut ols_names = vec!["const".to_string()];
+    ols_names.extend(event_names.clone());
+    ols_names.extend(controls.iter().cloned());
+    let event_coef = coef_table(
+        &event_names,
+        result.event_coefs.as_slice().unwrap_or(&[]),
+        result.event_se.as_slice().unwrap_or(&[]),
+        result.event_t.as_slice().unwrap_or(&[]),
+        result.event_p.as_slice().unwrap_or(&[]),
+    )?;
+    let full_ols_coef = coef_table(
+        &ols_names,
+        result.ols.params.as_slice().unwrap_or(&[]),
+        result.ols.std_errors.as_slice().unwrap_or(&[]),
+        result.ols.t_values.as_slice().unwrap_or(&[]),
+        result.ols.p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let summary = format!(
+        "EventStudy(ref={}, k={}, n={})",
+        result.reference,
+        result.event_coefs.len(),
+        result.ols.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("EventStudyResult", summary).with_display(display);
+    model.fit.insert("n_obs".into(), result.ols.n_obs as f64);
+    model.fit.insert("r2".into(), result.ols.r_squared);
+    model.fit.insert("r_squared".into(), result.ols.r_squared);
+    model.fit.insert("adj_r2".into(), result.ols.adj_r_squared);
+    model.fit.insert("sigma".into(), result.ols.sigma);
+    model
+        .fit
+        .insert("df_resid".into(), result.ols.df_resid as f64);
+    model
+        .fit
+        .insert("df_model".into(), result.ols.df_model as f64);
+    model.fit.insert("f_stat".into(), result.ols.f_statistic);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.ols.log_likelihood);
+    model
+        .fit
+        .insert("log_lik".into(), result.ols.log_likelihood);
+    model.fit.insert("aic".into(), result.ols.aic);
+    model.fit.insert("bic".into(), result.ols.bic);
+    model
+        .extras
+        .insert("event_coefficients".into(), PluginValue::Table(event_coef));
+    model.extras.insert(
+        "full_coefficients".into(),
+        PluginValue::Table(full_ols_coef),
+    );
+    model.extras.insert(
+        "event_col_indices".into(),
+        PluginValue::int_array(
+            result
+                .event_col_indices
+                .iter()
+                .map(|value| *value as i64)
+                .collect(),
+        ),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("reference", PluginValue::Int(result.reference)),
+            ("n_obs", PluginValue::Int(result.ols.n_obs as i64)),
+            ("r2", PluginValue::Float(result.ols.r_squared)),
+            ("adj_r2", PluginValue::Float(result.ols.adj_r_squared)),
+            ("sigma", PluginValue::Float(result.ols.sigma)),
+            ("df_resid", PluginValue::Int(result.ols.df_resid as i64)),
+            ("df_model", PluginValue::Int(result.ols.df_model as i64)),
+            ("f_statistic", PluginValue::Float(result.ols.f_statistic)),
+            (
+                "log_likelihood",
+                PluginValue::Float(result.ols.log_likelihood),
+            ),
+            ("aic", PluginValue::Float(result.ols.aic)),
+            ("bic", PluginValue::Float(result.ols.bic)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_double_ml(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["folds", "poly"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "double_ml: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("double_ml: y column must be a string"))?;
+    let d_name = arg(args, 2, "d")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("double_ml: treatment column must be a string"))?;
+    let x_names = string_list(args.get(3))?.unwrap_or_default();
+    let y = Array1::from(column_f64(table, y_name)?);
+    let d = Array1::from(column_f64(table, d_name)?);
+    let x = table_column_matrix(table, &x_names, "double_ml")?;
+    let n_folds = parse_nonneg_option(options, "folds", 5, "double_ml")?;
+    let poly_degree = parse_nonneg_option(options, "poly", 2, "double_ml")?;
+    let result = greeners::double_ml::DoubleML::fit_plr(&y, &d, &x, n_folds, poly_degree)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let theta_names = vec!["theta".to_string()];
+    let coefficients = coef_table(
+        &theta_names,
+        &[result.theta],
+        &[result.std_error],
+        &[result.t_value],
+        &[result.p_value],
+    )?;
+    let summary = format!("DoubleML(theta={:.4}, n={})", result.theta, result.n_obs);
+    let display = result.to_string();
+    let mut model = PluginModel::new("DoubleMLResult", summary).with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_folds".into(), result.n_folds as f64);
+    model.fit.insert("theta".into(), result.theta);
+    model.fit.insert("std_error".into(), result.std_error);
+    model.fit.insert("t_value".into(), result.t_value);
+    model.fit.insert("p_value".into(), result.p_value);
+    model.fit.insert("ci_low".into(), result.ci_low);
+    model.fit.insert("ci_high".into(), result.ci_high);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "y_tilde".into(),
+        PluginValue::float_array(result.y_tilde.to_vec()),
+    );
+    model.extras.insert(
+        "d_tilde".into(),
+        PluginValue::float_array(result.d_tilde.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_folds", PluginValue::Int(result.n_folds as i64)),
+            ("theta", PluginValue::Float(result.theta)),
+            ("std_error", PluginValue::Float(result.std_error)),
+            ("t_value", PluginValue::Float(result.t_value)),
+            ("p_value", PluginValue::Float(result.p_value)),
+            ("ci_low", PluginValue::Float(result.ci_low)),
+            ("ci_high", PluginValue::Float(result.ci_high)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_synthdid(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["unit", "period"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "synthdid: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("synthdid: y_var must be a string"))?;
+    let treated_name = arg(args, 2, "treated")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("synthdid: treated_var must be a string"))?;
+    let treatment_period = match arg(args, 3, "period")? {
+        PluginValue::Int(value) if *value >= 0 => *value as usize,
+        PluginValue::Float(value) if *value >= 0.0 => *value as usize,
+        _ => {
+            return Err(PluginError::new(
+                "synthdid: treatment_period must be integer",
+            ))
+        }
+    };
+    let unit_col = option_string(options, "unit")?
+        .ok_or_else(|| PluginError::new("synthdid() requires unit=\"column\" option"))?;
+    let period_col = option_string(options, "period")?
+        .ok_or_else(|| PluginError::new("synthdid() requires period=\"column\" option"))?;
+    let units = entity_ids_i64(table, &unit_col, "synthdid")?;
+    let periods = entity_ids_i64(table, &period_col, "synthdid")?;
+    let y_vals = column_f64(table, y_name)?;
+    let treated_vals = column_bool_like(table, treated_name, "synthdid")?;
+    let unique_units: BTreeSet<i64> = units.iter().copied().collect();
+    let unique_periods: BTreeSet<i64> = periods.iter().copied().collect();
+    let unique_units: Vec<i64> = unique_units.into_iter().collect();
+    let unique_periods: Vec<i64> = unique_periods.into_iter().collect();
+    let n_units = unique_units.len();
+    let n_periods = unique_periods.len();
+    let unit_to_idx: BTreeMap<i64, usize> = unique_units
+        .iter()
+        .enumerate()
+        .map(|(i, &value)| (value, i))
+        .collect();
+    let period_to_idx: BTreeMap<i64, usize> = unique_periods
+        .iter()
+        .enumerate()
+        .map(|(i, &value)| (value, i))
+        .collect();
+    let mut y_mat = Array2::<f64>::zeros((n_units, n_periods));
+    let mut treated_vec = vec![false; n_units];
+    for row in 0..y_vals.len() {
+        let ui = unit_to_idx[&units[row]];
+        let pi = period_to_idx[&periods[row]];
+        y_mat[(ui, pi)] = y_vals[row];
+        if treated_vals[row] {
+            treated_vec[ui] = true;
+        }
+    }
+    let result = greeners::synth_did::SyntheticDiD::fit(&y_mat, &treated_vec, treatment_period)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let att_names = vec!["ATT".to_string()];
+    let coefficients = coef_table(
+        &att_names,
+        &[result.att],
+        &[result.se],
+        &[result.t_stat],
+        &[result.p_value],
+    )?;
+    let gap: Vec<f64> = result
+        .treated_avg
+        .iter()
+        .zip(result.synthetic_control.iter())
+        .map(|(a, b)| a - b)
+        .collect();
+    let summary = format!(
+        "SyntheticDiD(att={:.4}, n_pre={}, n_post={})",
+        result.att, result.n_pre, result.n_post
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("SyntheticDidResult", summary).with_display(display);
+    model.fit.insert("att".into(), result.att);
+    model.fit.insert("se".into(), result.se);
+    model.fit.insert("t_stat".into(), result.t_stat);
+    model.fit.insert("p_value".into(), result.p_value);
+    model
+        .fit
+        .insert("n_treated".into(), result.n_treated as f64);
+    model
+        .fit
+        .insert("n_control".into(), result.n_control as f64);
+    model.fit.insert("n_pre".into(), result.n_pre as f64);
+    model.fit.insert("n_post".into(), result.n_post as f64);
+    model
+        .fit
+        .insert("n_periods".into(), result.n_periods as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "unit_weights".into(),
+        PluginValue::float_array(result.unit_weights.to_vec()),
+    );
+    model.extras.insert(
+        "time_weights".into(),
+        PluginValue::float_array(result.time_weights.to_vec()),
+    );
+    model.extras.insert(
+        "treated_avg".into(),
+        PluginValue::float_array(result.treated_avg.to_vec()),
+    );
+    model.extras.insert(
+        "synthetic_control".into(),
+        PluginValue::float_array(result.synthetic_control.to_vec()),
+    );
+    model
+        .extras
+        .insert("gap".into(), PluginValue::float_array(gap));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("att", PluginValue::Float(result.att)),
+            ("se", PluginValue::Float(result.se)),
+            ("t_stat", PluginValue::Float(result.t_stat)),
+            ("p_value", PluginValue::Float(result.p_value)),
+            ("n_treated", PluginValue::Int(result.n_treated as i64)),
+            ("n_control", PluginValue::Int(result.n_control as i64)),
+            ("n_pre", PluginValue::Int(result.n_pre as i64)),
+            ("n_post", PluginValue::Int(result.n_post as i64)),
+            ("n_periods", PluginValue::Int(result.n_periods as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_cuped(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "cuped: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("cuped: y column must be a string"))?;
+    let x_name = arg(args, 2, "x")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("cuped: covariate column must be a string"))?;
+    let treated_name = arg(args, 3, "treated")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("cuped: treated column must be a string"))?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let x = Array1::from(column_f64(table, x_name)?);
+    let treated = column_bool_like(table, treated_name, "cuped")?;
+    let result = greeners::cuped::CUPED::fit(&y, &x, &treated)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let effect_names = vec!["treatment".to_string()];
+    let coefficients = coef_table(
+        &effect_names,
+        &[result.treatment_effect],
+        &[result.se],
+        &[result.t_stat],
+        &[result.p_value],
+    )?;
+    let summary = format!(
+        "CUPED(effect={:.4}, n={})",
+        result.treatment_effect, result.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("CupedResult", summary).with_display(display);
+    model
+        .fit
+        .insert("treatment_effect".into(), result.treatment_effect);
+    model.fit.insert("se".into(), result.se);
+    model.fit.insert("t_stat".into(), result.t_stat);
+    model.fit.insert("p_value".into(), result.p_value);
+    model.fit.insert("ci_low".into(), result.ci[0]);
+    model.fit.insert("ci_high".into(), result.ci[1]);
+    model.fit.insert("theta".into(), result.theta);
+    model
+        .fit
+        .insert("unadjusted_effect".into(), result.unadjusted_effect);
+    model
+        .fit
+        .insert("unadjusted_se".into(), result.unadjusted_se);
+    model
+        .fit
+        .insert("variance_reduction".into(), result.variance_reduction);
+    model
+        .fit
+        .insert("adjusted_variance".into(), result.adjusted_variance);
+    model
+        .fit
+        .insert("unadjusted_variance".into(), result.unadjusted_variance);
+    model
+        .fit
+        .insert("n_treatment".into(), result.n_treatment as f64);
+    model
+        .fit
+        .insert("n_control".into(), result.n_control as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            (
+                "treatment_effect",
+                PluginValue::Float(result.treatment_effect),
+            ),
+            ("se", PluginValue::Float(result.se)),
+            ("t_stat", PluginValue::Float(result.t_stat)),
+            ("p_value", PluginValue::Float(result.p_value)),
+            ("ci_low", PluginValue::Float(result.ci[0])),
+            ("ci_high", PluginValue::Float(result.ci[1])),
+            ("theta", PluginValue::Float(result.theta)),
+            (
+                "unadjusted_effect",
+                PluginValue::Float(result.unadjusted_effect),
+            ),
+            ("unadjusted_se", PluginValue::Float(result.unadjusted_se)),
+            (
+                "variance_reduction",
+                PluginValue::Float(result.variance_reduction),
+            ),
+            (
+                "adjusted_variance",
+                PluginValue::Float(result.adjusted_variance),
+            ),
+            (
+                "unadjusted_variance",
+                PluginValue::Float(result.unadjusted_variance),
+            ),
+            ("n_treatment", PluginValue::Int(result.n_treatment as i64)),
+            ("n_control", PluginValue::Int(result.n_control as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_dml_crossfit(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["folds"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "dml_crossfit: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("dml_crossfit: y column must be a string"))?;
+    let d_name = arg(args, 2, "d")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("dml_crossfit: treatment column must be a string"))?;
+    let x_names = string_list(args.get(3))?.unwrap_or_default();
+    let y = Array1::from(column_f64(table, y_name)?);
+    let d = Array1::from(column_f64(table, d_name)?);
+    let x = table_column_matrix(table, &x_names, "dml_crossfit")?;
+    let n_folds = match options.get("folds") {
+        Some(PluginValue::Int(value)) => Some(*value as usize),
+        Some(PluginValue::Float(value)) => Some(*value as usize),
+        None | Some(PluginValue::Nil) => None,
+        _ => return Err(PluginError::new("dml_crossfit: folds must be an integer")),
+    };
+    let result = greeners::dml_crossfit::DML::fit(&y, &d, &x, n_folds)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let theta_names = vec!["theta".to_string()];
+    let coefficients = coef_table(
+        &theta_names,
+        &[result.theta],
+        &[result.se],
+        &[result.t_stat],
+        &[result.p_value],
+    )?;
+    let summary = format!("DMLCrossfit(theta={:.4}, n={})", result.theta, result.n_obs);
+    let display = result.to_string();
+    let mut model = PluginModel::new("DmlResult", summary).with_display(display);
+    model.fit.insert("theta".into(), result.theta);
+    model.fit.insert("se".into(), result.se);
+    model.fit.insert("t_stat".into(), result.t_stat);
+    model.fit.insert("p_value".into(), result.p_value);
+    model.fit.insert("ci_low".into(), result.ci[0]);
+    model.fit.insert("ci_high".into(), result.ci[1]);
+    model.fit.insert("n_folds".into(), result.n_folds as f64);
+    model.fit.insert("g_mse".into(), result.g_mse);
+    model.fit.insert("m_mse".into(), result.m_mse);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_confounders".into(), result.n_confounders as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("theta", PluginValue::Float(result.theta)),
+            ("se", PluginValue::Float(result.se)),
+            ("t_stat", PluginValue::Float(result.t_stat)),
+            ("p_value", PluginValue::Float(result.p_value)),
+            ("ci_low", PluginValue::Float(result.ci[0])),
+            ("ci_high", PluginValue::Float(result.ci[1])),
+            ("n_folds", PluginValue::Int(result.n_folds as i64)),
+            ("g_mse", PluginValue::Float(result.g_mse)),
+            ("m_mse", PluginValue::Float(result.m_mse)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            (
+                "n_confounders",
+                PluginValue::Int(result.n_confounders as i64),
+            ),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_bsc(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["prior"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "bsc: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("bsc: y_var must be a string"))?;
+    let control_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("bsc: control_vars must be non-empty"))?;
+    let treatment_period = match arg(args, 3, "period")? {
+        PluginValue::Int(value) if *value >= 0 => *value as usize,
+        PluginValue::Float(value) if *value >= 0.0 => *value as usize,
+        _ => return Err(PluginError::new("bsc: treatment_period must be integer")),
+    };
+    let prior = match options.get("prior") {
+        Some(PluginValue::Float(value)) => Some(*value),
+        Some(PluginValue::Int(value)) => Some(*value as f64),
+        None | Some(PluginValue::Nil) => None,
+        _ => return Err(PluginError::new("bsc: prior must be numeric")),
+    };
+    let y = Array1::from(column_f64(table, y_name)?);
+    let controls = table_column_matrix(table, &control_names, "bsc")?;
+    let result = greeners::bayesian_sc::BayesianSC::fit(&y, &controls, treatment_period, prior)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let tau_names = vec!["tau".to_string()];
+    let coefficients = coef_table(
+        &tau_names,
+        &[result.tau],
+        &[result.tau_sd],
+        &[result.t_stat],
+        &[result.p_value],
+    )?;
+    let effect: Vec<f64> = result
+        .observed
+        .iter()
+        .zip(result.counterfactual.iter())
+        .map(|(a, b)| a - b)
+        .collect();
+    let summary = format!(
+        "BayesianSC(tau={:.4}, n_controls={}, n_pre={})",
+        result.tau, result.n_controls, result.n_pre
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("BayesianScResult", summary).with_display(display);
+    model.fit.insert("tau".into(), result.tau);
+    model.fit.insert("tau_sd".into(), result.tau_sd);
+    model.fit.insert("sigma2".into(), result.sigma2);
+    model.fit.insert("p_value".into(), result.p_value);
+    model.fit.insert("t_stat".into(), result.t_stat);
+    model.fit.insert("log_marginal".into(), result.log_marginal);
+    model
+        .fit
+        .insert("cumulative_effect".into(), result.cumulative_effect);
+    model.fit.insert("tau_ci_low".into(), result.tau_ci[0]);
+    model.fit.insert("tau_ci_high".into(), result.tau_ci[1]);
+    model
+        .fit
+        .insert("n_controls".into(), result.n_controls as f64);
+    model.fit.insert("n_pre".into(), result.n_pre as f64);
+    model.fit.insert("n_post".into(), result.n_post as f64);
+    model
+        .fit
+        .insert("prior_precision".into(), result.prior_precision);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "weights".into(),
+        PluginValue::float_array(result.weights.to_vec()),
+    );
+    model.extras.insert(
+        "observed".into(),
+        PluginValue::float_array(result.observed.to_vec()),
+    );
+    model.extras.insert(
+        "counterfactual".into(),
+        PluginValue::float_array(result.counterfactual.to_vec()),
+    );
+    model
+        .extras
+        .insert("effect".into(), PluginValue::float_array(effect));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("tau", PluginValue::Float(result.tau)),
+            ("tau_sd", PluginValue::Float(result.tau_sd)),
+            ("sigma2", PluginValue::Float(result.sigma2)),
+            ("p_value", PluginValue::Float(result.p_value)),
+            ("t_stat", PluginValue::Float(result.t_stat)),
+            ("log_marginal", PluginValue::Float(result.log_marginal)),
+            (
+                "cumulative_effect",
+                PluginValue::Float(result.cumulative_effect),
+            ),
+            ("tau_ci_low", PluginValue::Float(result.tau_ci[0])),
+            ("tau_ci_high", PluginValue::Float(result.tau_ci[1])),
+            ("n_controls", PluginValue::Int(result.n_controls as i64)),
+            ("n_pre", PluginValue::Int(result.n_pre as i64)),
+            ("n_post", PluginValue::Int(result.n_post as i64)),
+            (
+                "prior_precision",
+                PluginValue::Float(result.prior_precision),
+            ),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_causal_impact(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["period"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "causal_impact: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("causal_impact: y column must be a string"))?;
+    let control_names = string_list(args.get(2))?.unwrap_or_default();
+    let treatment_period = match options.get("period") {
+        Some(PluginValue::Int(value)) if *value >= 0 => *value as usize,
+        Some(PluginValue::Float(value)) if *value >= 0.0 => *value as usize,
+        _ => {
+            return Err(PluginError::new(
+                "causal_impact() requires period=N option (treatment start index)",
+            ))
+        }
+    };
+    let y = Array1::from(column_f64(table, y_name)?);
+    let controls = table_column_matrix(table, &control_names, "causal_impact")?;
+    let result = greeners::causal_impact::CausalImpact::fit(
+        &y,
+        &controls,
+        treatment_period,
+        Some(control_names),
+    )
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut coef_names = vec!["const".to_string()];
+    coef_names.extend(result.control_names.clone());
+    let control_coef =
+        coefficients_table_plugin(&coef_names, result.coefficients.as_slice().unwrap_or(&[]))?;
+    let avg_names = vec!["avg_effect".to_string()];
+    let avg_effect = posterior_coef_table(
+        &avg_names,
+        &[result.avg_effect],
+        &[result.avg_effect_sd],
+        &[result.avg_effect_ci[0]],
+        &[result.avg_effect_ci[1]],
+        &[result.p_effect_positive],
+    )?;
+    let summary = format!(
+        "CausalImpact(avg_effect={:.4}, n_pre={}, n_post={})",
+        result.avg_effect, result.n_pre, result.n_post
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("CausalImpactResult", summary).with_display(display);
+    model.fit.insert("avg_effect".into(), result.avg_effect);
+    model
+        .fit
+        .insert("avg_effect_sd".into(), result.avg_effect_sd);
+    model
+        .fit
+        .insert("p_effect_positive".into(), result.p_effect_positive);
+    model.fit.insert("total_effect".into(), result.total_effect);
+    model
+        .fit
+        .insert("total_effect_sd".into(), result.total_effect_sd);
+    model
+        .fit
+        .insert("total_effect_ci_low".into(), result.total_effect_ci[0]);
+    model
+        .fit
+        .insert("total_effect_ci_high".into(), result.total_effect_ci[1]);
+    model
+        .fit
+        .insert("pre_r_squared".into(), result.pre_r_squared);
+    model.fit.insert("n_pre".into(), result.n_pre as f64);
+    model.fit.insert("n_post".into(), result.n_post as f64);
+    model.extras.insert(
+        "control_coefficients".into(),
+        PluginValue::Table(control_coef),
+    );
+    model
+        .extras
+        .insert("avg_effect".into(), PluginValue::Table(avg_effect));
+    model
+        .extras
+        .insert("y".into(), PluginValue::float_array(result.y.to_vec()));
+    model.extras.insert(
+        "counterfactual".into(),
+        PluginValue::float_array(result.counterfactual.to_vec()),
+    );
+    model.extras.insert(
+        "counterfactual_sd".into(),
+        PluginValue::float_array(result.counterfactual_sd.to_vec()),
+    );
+    model.extras.insert(
+        "pointwise_effect".into(),
+        PluginValue::float_array(result.pointwise_effect.to_vec()),
+    );
+    model.extras.insert(
+        "cumulative_effect".into(),
+        PluginValue::float_array(result.cumulative_effect.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("avg_effect", PluginValue::Float(result.avg_effect)),
+            ("avg_effect_sd", PluginValue::Float(result.avg_effect_sd)),
+            (
+                "p_effect_positive",
+                PluginValue::Float(result.p_effect_positive),
+            ),
+            ("total_effect", PluginValue::Float(result.total_effect)),
+            (
+                "total_effect_sd",
+                PluginValue::Float(result.total_effect_sd),
+            ),
+            (
+                "total_effect_ci_low",
+                PluginValue::Float(result.total_effect_ci[0]),
+            ),
+            (
+                "total_effect_ci_high",
+                PluginValue::Float(result.total_effect_ci[1]),
+            ),
+            ("pre_r_squared", PluginValue::Float(result.pre_r_squared)),
+            ("n_pre", PluginValue::Int(result.n_pre as i64)),
+            ("n_post", PluginValue::Int(result.n_post as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn posterior_coef_table(

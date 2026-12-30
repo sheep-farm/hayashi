@@ -1,6 +1,4 @@
-use super::super::helpers::*;
 use super::super::*;
-use crate::lang::dap::model_expansion;
 
 impl Interpreter {
     #[cfg(feature = "greeners-causal")]
@@ -471,120 +469,28 @@ impl Interpreter {
                 "eventstudy(): formula must have at least event_time on RHS".into(),
             ));
         }
-        let event_col = &rhs_vars[0];
-        let y = get_col_f64(&df, &formula_ast.lhs)?;
-        let event_vals = get_col_f64(&df, event_col)?;
-        let event_time: Vec<i64> = event_vals.iter().map(|&v| v as i64).collect();
-
-        // Controls: remaining RHS vars
-        let n = y.len();
-        let control_vars = &rhs_vars[1..];
-        let x_controls = if control_vars.is_empty() {
-            ndarray::Array2::zeros((n, 0))
-        } else {
-            let mut x = ndarray::Array2::zeros((n, control_vars.len()));
-            for (j, v) in control_vars.iter().enumerate() {
-                let col = get_col_f64(&df, v)?;
-                for i in 0..n {
-                    x[(i, j)] = col[i];
-                }
+        let event_col = rhs_vars[0].clone();
+        let controls = rhs_vars[1..].to_vec();
+        let mut plugin_options = HashMap::new();
+        for key in [
+            "ref", "min", "max", "cov", "cov_type", "cluster", "cluster2", "nw", "nw_lags",
+        ] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-            x
-        };
-
-        let reference = match opt_map.get("ref") {
-            Some(Value::Int(v)) => *v,
-            Some(Value::Float(v)) => *v as i64,
-            None => -1,
-            _ => -1,
-        };
-        let min_t = match opt_map.get("min") {
-            Some(Value::Int(v)) => *v,
-            Some(Value::Float(v)) => *v as i64,
-            None => -5,
-            _ => -5,
-        };
-        let max_t = match opt_map.get("max") {
-            Some(Value::Int(v)) => *v,
-            Some(Value::Float(v)) => *v as i64,
-            None => 5,
-            _ => 5,
-        };
-        let cov = resolve_cov_full(opt_map, &df)?;
-        let result = greeners::event_study::EventStudy::fit(
-            &y,
-            &event_time,
-            &x_controls,
-            reference,
-            min_t,
-            max_t,
-            cov,
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let event_names: Vec<String> = result
-            .event_times
-            .iter()
-            .map(|&t| format!("t={t}"))
-            .collect();
-        let mut ols_names = vec!["const".to_string()];
-        ols_names.extend(event_names.clone());
-        ols_names.extend(control_vars.iter().cloned());
-
-        let event_coef = model_expansion::coef_dataframe(
-            &event_names,
-            &result.event_coefs,
-            &result.event_se,
-            &result.event_t,
-            &result.event_p,
-            None,
-            None,
-        );
-        let full_ols_coef = model_expansion::coef_dataframe(
-            &ols_names,
-            &result.ols.params,
-            &result.ols.std_errors,
-            &result.ols.t_values,
-            &result.ols.p_values,
-            None,
-            None,
-        );
-
-        let summary = format!(
-            "EventStudy(ref={}, k={}, n={})",
-            result.reference,
-            result.event_coefs.len(),
-            result.ols.n_obs
-        );
-        let fields: Vec<(String, Value)> = vec![
-            ("event_coefficients".into(), event_coef),
-            ("full_coefficients".into(), full_ols_coef),
-            (
-                "event_col_indices".into(),
-                model_expansion::int_series("event_col_indices", &result.event_col_indices),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("reference", Value::Int(result.reference)),
-                    ("n_obs", Value::Int(result.ols.n_obs as i64)),
-                    ("r2", Value::Float(result.ols.r_squared)),
-                    ("adj_r2", Value::Float(result.ols.adj_r_squared)),
-                    ("sigma", Value::Float(result.ols.sigma)),
-                    ("df_resid", Value::Int(result.ols.df_resid as i64)),
-                    ("df_model", Value::Int(result.ols.df_model as i64)),
-                    ("f_statistic", Value::Float(result.ols.f_statistic)),
-                    ("log_likelihood", Value::Float(result.ols.log_likelihood)),
-                    ("aic", Value::Float(result.ols.aic)),
-                    ("bic", Value::Float(result.ols.bic)),
-                ]),
-            ),
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(formula_ast.lhs),
+            Value::Str(event_col),
+            Value::List(Arc::new(controls.into_iter().map(Value::Str).collect())),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "EventStudyResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("eventstudy", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "eventstudy: no plugin registered for builtin 'eventstudy' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -598,90 +504,32 @@ impl Interpreter {
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
         let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        // First RHS variable is treatment (d), rest are controls (x)
         let independents = &g_formula.independents;
         if independents.len() < 2 {
             return Err(HayashiError::Runtime(
                 "double_ml() requires y ~ d + x1 + x2 + ... (treatment + controls)".into(),
             ));
         }
-        let d_var = &independents[0];
-        let x_vars = &independents[1..];
-
-        let n = df.n_rows();
-        let y_vec = get_col_f64(&df, &g_formula.dependent)?;
-        let d_vec = get_col_f64(&df, d_var)?;
-        let mut x_mat = ndarray::Array2::zeros((n, x_vars.len()));
-        for (j, v) in x_vars.iter().enumerate() {
-            let col = get_col_f64(&df, v)?;
-            for i in 0..n {
-                x_mat[(i, j)] = col[i];
+        let d_var = independents[0].clone();
+        let x_vars: Vec<String> = independents[1..].to_vec();
+        let mut plugin_options = HashMap::new();
+        for key in ["folds", "poly"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-
-        let n_folds = match opt_map.get("folds") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            None => 5,
-            _ => 5,
-        };
-        let poly_degree = match opt_map.get("poly") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            None => 2,
-            _ => 2,
-        };
-
-        let result =
-            greeners::double_ml::DoubleML::fit_plr(&y_vec, &d_vec, &x_mat, n_folds, poly_degree)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let theta_names = vec!["theta".to_string()];
-        let theta_params = ndarray::Array1::from(vec![result.theta]);
-        let theta_se = ndarray::Array1::from(vec![result.std_error]);
-        let theta_t = ndarray::Array1::from(vec![result.t_value]);
-        let theta_p = ndarray::Array1::from(vec![result.p_value]);
-        let coefficients = model_expansion::coef_dataframe(
-            &theta_names,
-            &theta_params,
-            &theta_se,
-            &theta_t,
-            &theta_p,
-            None,
-            None,
-        );
-
-        let summary = format!("DoubleML(theta={:.4}, n={})", result.theta, result.n_obs);
-        let fields: Vec<(String, Value)> = vec![
-            ("coefficients".into(), coefficients),
-            (
-                "y_tilde".into(),
-                model_expansion::array1_to_series("y_tilde", &result.y_tilde),
-            ),
-            (
-                "d_tilde".into(),
-                model_expansion::array1_to_series("d_tilde", &result.d_tilde),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_folds", Value::Int(result.n_folds as i64)),
-                    ("theta", Value::Float(result.theta)),
-                    ("std_error", Value::Float(result.std_error)),
-                    ("t_value", Value::Float(result.t_value)),
-                    ("p_value", Value::Float(result.p_value)),
-                    ("ci_low", Value::Float(result.ci_low)),
-                    ("ci_high", Value::Float(result.ci_high)),
-                ]),
-            ),
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::Str(d_var),
+            Value::List(Arc::new(x_vars.into_iter().map(Value::Str).collect())),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "DoubleMLResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("double_ml", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "double_ml: no plugin registered for builtin 'double_ml' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -710,9 +558,6 @@ impl Interpreter {
             Some(Value::DataFrame(d)) => d.clone(),
             _ => return Err(self.rt_err(format!("'{df_name}' is not a DataFrame"))),
         };
-
-        // Parse: df, y_var, treated_var, treatment_period
-        // args[0] = df, args[1] = y_var, args[2] = treated_var, args[3] = treatment_period
         let y_var = match &args[1] {
             Expr::Var(n) | Expr::Str(n) => n.clone(),
             _ => {
@@ -730,17 +575,14 @@ impl Interpreter {
             }
         };
         let treatment_period = match &args[3] {
-            Expr::Int(v) => *v as usize,
-            Expr::Float(v) => *v as usize,
+            Expr::Int(v) => *v,
+            Expr::Float(v) => *v as i64,
             _ => {
                 return Err(HayashiError::Type(
                     "synthdid: treatment_period must be integer".into(),
                 ))
             }
         };
-
-        // Build outcome matrix (units x periods)
-        // Need unit and period columns
         let unit_col = match opt_map.get("unit") {
             Some(Value::Str(s)) => s.clone(),
             _ => {
@@ -757,161 +599,21 @@ impl Interpreter {
                 )))
             }
         };
-
-        // Extract unique units and periods
-        let unit_col_data = df
-            .get_column(unit_col.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let period_col_data = df
-            .get_column(period_col.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let units: Vec<i64> = if let Some(i) = unit_col_data.as_int() {
-            i.to_vec()
-        } else if let Some(f) = unit_col_data.as_float() {
-            f.iter().map(|v| *v as i64).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "{func}: unit must be numeric"
-            )));
-        };
-        let periods: Vec<i64> = if let Some(i) = period_col_data.as_int() {
-            i.to_vec()
-        } else if let Some(f) = period_col_data.as_float() {
-            f.iter().map(|v| *v as i64).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "{func}: period must be numeric"
-            )));
-        };
-
-        let y_col = df
-            .get_column(y_var.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let y_vals = y_col
-            .as_float()
-            .ok_or_else(|| HayashiError::Runtime(format!("{func}: '{y_var}' must be numeric")))?;
-
-        let treated_col = df
-            .get_column(treated_var.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let treated_vals: Vec<bool> = if let Some(b) = treated_col.as_bool() {
-            b.to_vec()
-        } else if let Some(i) = treated_col.as_int() {
-            i.iter().map(|&v| v != 0).collect()
-        } else if let Some(f) = treated_col.as_float() {
-            f.iter().map(|&v| v != 0.0).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "{func}: '{treated_var}' must be boolean or numeric"
-            )));
-        };
-
-        // Get unique units and periods
-        let mut unique_units: Vec<i64> = units
-            .iter()
-            .copied()
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
-        unique_units.sort();
-        let mut unique_periods: Vec<i64> = periods
-            .iter()
-            .copied()
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
-        unique_periods.sort();
-
-        let n_units = unique_units.len();
-        let n_periods = unique_periods.len();
-
-        // Build outcome matrix
-        let mut y_mat = ndarray::Array2::<f64>::zeros((n_units, n_periods));
-        let mut treated_vec = vec![false; n_units];
-
-        let unit_to_idx: std::collections::HashMap<i64, usize> = unique_units
-            .iter()
-            .enumerate()
-            .map(|(i, &u)| (u, i))
-            .collect();
-        let period_to_idx: std::collections::HashMap<i64, usize> = unique_periods
-            .iter()
-            .enumerate()
-            .map(|(i, &p)| (p, i))
-            .collect();
-
-        for row in 0..df.n_rows() {
-            let ui = unit_to_idx[&units[row]];
-            let pi = period_to_idx[&periods[row]];
-            y_mat[(ui, pi)] = y_vals[row];
-            if treated_vals[row] {
-                treated_vec[ui] = true;
-            }
-        }
-
-        let result = greeners::synth_did::SyntheticDiD::fit(&y_mat, &treated_vec, treatment_period)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let att_names = vec!["ATT".to_string()];
-        let att_params = ndarray::Array1::from(vec![result.att]);
-        let att_se = ndarray::Array1::from(vec![result.se]);
-        let att_t = ndarray::Array1::from(vec![result.t_stat]);
-        let att_p = ndarray::Array1::from(vec![result.p_value]);
-        let coefficients = model_expansion::coef_dataframe(
-            &att_names,
-            &att_params,
-            &att_se,
-            &att_t,
-            &att_p,
-            None,
-            None,
-        );
-        let gap = &result.treated_avg - &result.synthetic_control;
-
-        let summary = format!(
-            "SyntheticDiD(att={:.4}, n_pre={}, n_post={})",
-            result.att, result.n_pre, result.n_post
-        );
-        let fields: Vec<(String, Value)> = vec![
-            ("coefficients".into(), coefficients),
-            (
-                "unit_weights".into(),
-                model_expansion::array1_to_series("unit_weights", &result.unit_weights),
-            ),
-            (
-                "time_weights".into(),
-                model_expansion::array1_to_series("time_weights", &result.time_weights),
-            ),
-            (
-                "treated_avg".into(),
-                model_expansion::array1_to_series("treated_avg", &result.treated_avg),
-            ),
-            (
-                "synthetic_control".into(),
-                model_expansion::array1_to_series("synthetic_control", &result.synthetic_control),
-            ),
-            ("gap".into(), model_expansion::array1_to_series("gap", &gap)),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("att", Value::Float(result.att)),
-                    ("se", Value::Float(result.se)),
-                    ("t_stat", Value::Float(result.t_stat)),
-                    ("p_value", Value::Float(result.p_value)),
-                    ("n_treated", Value::Int(result.n_treated as i64)),
-                    ("n_control", Value::Int(result.n_control as i64)),
-                    ("n_pre", Value::Int(result.n_pre as i64)),
-                    ("n_post", Value::Int(result.n_post as i64)),
-                    ("n_periods", Value::Int(result.n_periods as i64)),
-                ]),
-            ),
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("unit".into(), Value::Str(unit_col));
+        plugin_options.insert("period".into(), Value::Str(period_col));
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(y_var),
+            Value::Str(treated_var),
+            Value::Int(treatment_period),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "SyntheticDidResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("synthdid", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "synthdid: no plugin registered for builtin 'synthdid' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -925,7 +627,6 @@ impl Interpreter {
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
         let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
         let treated_col = match opt_map.get("treated") {
             Some(Value::Str(s)) => s.clone(),
             _ => {
@@ -934,103 +635,23 @@ impl Interpreter {
                 )))
             }
         };
-
-        // y = dependent, x = pre-treatment covariate
-        let y_col = df
-            .get_column(g_formula.dependent.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let y_vals = y_col.as_float().ok_or_else(|| {
-            HayashiError::Runtime(format!("{func}: '{}' must be numeric", g_formula.dependent))
-        })?;
-
-        let y_arr = ndarray::Array1::from_vec(y_vals.to_vec());
-
-        // Pre-treatment covariate: first independent
         let x_var = g_formula
             .independents
             .first()
             .ok_or_else(|| HayashiError::Runtime(format!("{func}: need at least 1 covariate")))?
             .clone();
-        let x_col = df
-            .get_column(x_var.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let x_vals = x_col
-            .as_float()
-            .ok_or_else(|| HayashiError::Runtime(format!("{func}: '{x_var}' must be numeric")))?;
-        let x_arr = ndarray::Array1::from_vec(x_vals.to_vec());
-
-        // Treatment indicator
-        let treated_data = df
-            .get_column(treated_col.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let treated_vec: Vec<bool> = if let Some(b) = treated_data.as_bool() {
-            b.to_vec()
-        } else if let Some(i) = treated_data.as_int() {
-            i.iter().map(|&v| v != 0).collect()
-        } else if let Some(f) = treated_data.as_float() {
-            f.iter().map(|&v| v != 0.0).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "{func}: '{treated_col}' must be boolean or numeric"
-            )));
-        };
-
-        let result = greeners::cuped::CUPED::fit(&y_arr, &x_arr, &treated_vec)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let effect_names = vec!["treatment".to_string()];
-        let effect_params = ndarray::Array1::from(vec![result.treatment_effect]);
-        let effect_se = ndarray::Array1::from(vec![result.se]);
-        let effect_t = ndarray::Array1::from(vec![result.t_stat]);
-        let effect_p = ndarray::Array1::from(vec![result.p_value]);
-        let coefficients = model_expansion::coef_dataframe(
-            &effect_names,
-            &effect_params,
-            &effect_se,
-            &effect_t,
-            &effect_p,
-            None,
-            None,
-        );
-
-        let summary = format!(
-            "CUPED(effect={:.4}, n={})",
-            result.treatment_effect, result.n_obs
-        );
-        let fields: Vec<(String, Value)> = vec![
-            ("coefficients".into(), coefficients),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("treatment_effect", Value::Float(result.treatment_effect)),
-                    ("se", Value::Float(result.se)),
-                    ("t_stat", Value::Float(result.t_stat)),
-                    ("p_value", Value::Float(result.p_value)),
-                    ("ci_low", Value::Float(result.ci[0])),
-                    ("ci_high", Value::Float(result.ci[1])),
-                    ("theta", Value::Float(result.theta)),
-                    ("unadjusted_effect", Value::Float(result.unadjusted_effect)),
-                    ("unadjusted_se", Value::Float(result.unadjusted_se)),
-                    (
-                        "variance_reduction",
-                        Value::Float(result.variance_reduction),
-                    ),
-                    ("adjusted_variance", Value::Float(result.adjusted_variance)),
-                    (
-                        "unadjusted_variance",
-                        Value::Float(result.unadjusted_variance),
-                    ),
-                    ("n_treatment", Value::Int(result.n_treatment as i64)),
-                    ("n_control", Value::Int(result.n_control as i64)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                ]),
-            ),
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::Str(x_var),
+            Value::Str(treated_col),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "CupedResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("cuped", plugin_args, HashMap::new())? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "cuped: no plugin registered for builtin 'cuped' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1044,16 +665,12 @@ impl Interpreter {
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
         let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        // y = dependent, d = first independent (treatment)
         let y_var = g_formula.dependent.clone();
         let d_var = g_formula
             .independents
             .first()
             .ok_or_else(|| HayashiError::Runtime(format!("{func}: need treatment variable")))?
             .clone();
-
-        // Confounders from x option
         let x_str = match opt_map.get("x") {
             Some(Value::Str(s)) => s.clone(),
             _ => {
@@ -1062,87 +679,29 @@ impl Interpreter {
                 )))
             }
         };
-        let x_vars: Vec<String> = x_str.split(',').map(|s| s.trim().to_string()).collect();
-        let n_folds = match opt_map.get("folds") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-
-        let n = df.n_rows();
-        let y_col = df
-            .get_column(y_var.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let y_vals = y_col
-            .as_float()
-            .ok_or_else(|| HayashiError::Runtime(format!("{func}: '{y_var}' must be numeric")))?;
-        let y_arr = ndarray::Array1::from_vec(y_vals.to_vec());
-
-        let d_col = df
-            .get_column(d_var.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let d_vals = d_col
-            .as_float()
-            .ok_or_else(|| HayashiError::Runtime(format!("{func}: '{d_var}' must be numeric")))?;
-        let d_arr = ndarray::Array1::from_vec(d_vals.to_vec());
-
-        let k = x_vars.len();
-        let mut x_mat = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, xname) in x_vars.iter().enumerate() {
-            let col = df
-                .get_column(xname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.as_float().ok_or_else(|| {
-                HayashiError::Runtime(format!("{func}: '{xname}' must be numeric"))
-            })?;
-            for i in 0..n {
-                x_mat[(i, j)] = vals[i];
-            }
+        let x_vars: Vec<String> = x_str
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let mut plugin_options = HashMap::new();
+        if let Some(folds) = opt_map.get("folds") {
+            plugin_options.insert("folds".into(), folds.clone());
         }
-
-        let result = greeners::dml_crossfit::DML::fit(&y_arr, &d_arr, &x_mat, n_folds)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let theta_names = vec!["theta".to_string()];
-        let theta_params = ndarray::Array1::from(vec![result.theta]);
-        let theta_se = ndarray::Array1::from(vec![result.se]);
-        let theta_t = ndarray::Array1::from(vec![result.t_stat]);
-        let theta_p = ndarray::Array1::from(vec![result.p_value]);
-        let coefficients = model_expansion::coef_dataframe(
-            &theta_names,
-            &theta_params,
-            &theta_se,
-            &theta_t,
-            &theta_p,
-            None,
-            None,
-        );
-
-        let summary = format!("DMLCrossfit(theta={:.4}, n={})", result.theta, result.n_obs);
-        let fields: Vec<(String, Value)> = vec![
-            ("coefficients".into(), coefficients),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("theta", Value::Float(result.theta)),
-                    ("se", Value::Float(result.se)),
-                    ("t_stat", Value::Float(result.t_stat)),
-                    ("p_value", Value::Float(result.p_value)),
-                    ("ci_low", Value::Float(result.ci[0])),
-                    ("ci_high", Value::Float(result.ci[1])),
-                    ("n_folds", Value::Int(result.n_folds as i64)),
-                    ("g_mse", Value::Float(result.g_mse)),
-                    ("m_mse", Value::Float(result.m_mse)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_confounders", Value::Int(result.n_confounders as i64)),
-                ]),
-            ),
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(y_var),
+            Value::Str(d_var),
+            Value::List(Arc::new(x_vars.into_iter().map(Value::Str).collect())),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "DmlResult",
-            fields,
+        if let Some(value) =
+            self.call_builtin_plugin("dml_crossfit", plugin_args, plugin_options)?
+        {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "dml_crossfit: no plugin registered for builtin 'dml_crossfit' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1186,114 +745,36 @@ impl Interpreter {
             }
         };
         let treatment_period = match &args[3] {
-            Expr::Int(v) => *v as usize,
-            Expr::Float(v) => *v as usize,
+            Expr::Int(v) => *v,
+            Expr::Float(v) => *v as i64,
             _ => {
                 return Err(HayashiError::Type(
                     "bsc: treatment_period must be integer".into(),
                 ))
             }
         };
-        let prior = match opt_map.get("prior") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-
         let control_vars: Vec<String> = control_vars_str
             .split(',')
             .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
             .collect();
-        let n = df.n_rows();
-        let n_controls = control_vars.len();
-
-        let y_col = df
-            .get_column(y_var.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let y_vals = y_col
-            .as_float()
-            .ok_or_else(|| HayashiError::Runtime(format!("{func}: '{y_var}' must be numeric")))?;
-        let y_arr = ndarray::Array1::from_vec(y_vals.to_vec());
-
-        let mut y_controls = ndarray::Array2::<f64>::zeros((n, n_controls));
-        for (j, cname) in control_vars.iter().enumerate() {
-            let col = df
-                .get_column(cname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.as_float().ok_or_else(|| {
-                HayashiError::Runtime(format!("{func}: '{cname}' must be numeric"))
-            })?;
-            for i in 0..n {
-                y_controls[(i, j)] = vals[i];
-            }
+        let mut plugin_options = HashMap::new();
+        if let Some(prior) = opt_map.get("prior") {
+            plugin_options.insert("prior".into(), prior.clone());
         }
-
-        let result =
-            greeners::bayesian_sc::BayesianSC::fit(&y_arr, &y_controls, treatment_period, prior)
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let tau_names = vec!["tau".to_string()];
-        let tau_params = ndarray::Array1::from(vec![result.tau]);
-        let tau_sd = ndarray::Array1::from(vec![result.tau_sd]);
-        let tau_t = ndarray::Array1::from(vec![result.t_stat]);
-        let tau_p = ndarray::Array1::from(vec![result.p_value]);
-        let coefficients = model_expansion::coef_dataframe(
-            &tau_names,
-            &tau_params,
-            &tau_sd,
-            &tau_t,
-            &tau_p,
-            None,
-            None,
-        );
-        let effect = &result.observed - &result.counterfactual;
-
-        let summary = format!(
-            "BayesianSC(tau={:.4}, n_controls={}, n_pre={})",
-            result.tau, result.n_controls, result.n_pre
-        );
-        let fields: Vec<(String, Value)> = vec![
-            ("coefficients".into(), coefficients),
-            (
-                "weights".into(),
-                model_expansion::array1_to_series("weights", &result.weights),
-            ),
-            (
-                "observed".into(),
-                model_expansion::array1_to_series("observed", &result.observed),
-            ),
-            (
-                "counterfactual".into(),
-                model_expansion::array1_to_series("counterfactual", &result.counterfactual),
-            ),
-            (
-                "effect".into(),
-                model_expansion::array1_to_series("effect", &effect),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("tau", Value::Float(result.tau)),
-                    ("tau_sd", Value::Float(result.tau_sd)),
-                    ("sigma2", Value::Float(result.sigma2)),
-                    ("p_value", Value::Float(result.p_value)),
-                    ("t_stat", Value::Float(result.t_stat)),
-                    ("log_marginal", Value::Float(result.log_marginal)),
-                    ("cumulative_effect", Value::Float(result.cumulative_effect)),
-                    ("tau_ci_low", Value::Float(result.tau_ci[0])),
-                    ("tau_ci_high", Value::Float(result.tau_ci[1])),
-                    ("n_controls", Value::Int(result.n_controls as i64)),
-                    ("n_pre", Value::Int(result.n_pre as i64)),
-                    ("n_post", Value::Int(result.n_post as i64)),
-                    ("prior_precision", Value::Float(result.prior_precision)),
-                ]),
-            ),
+        let _ = func;
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(y_var),
+            Value::List(Arc::new(control_vars.into_iter().map(Value::Str).collect())),
+            Value::Int(treatment_period),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "BayesianScResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("bsc", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "bsc: no plugin registered for builtin 'bsc' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1330,7 +811,6 @@ impl Interpreter {
                 )))
             }
         };
-
         let controls_str = match opt_map.get("controls") {
             Some(Value::Str(s)) => s.clone(),
             _ => {
@@ -1342,121 +822,32 @@ impl Interpreter {
         let control_vars: Vec<String> = controls_str
             .split(',')
             .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
             .collect();
         let treatment_period = match opt_map.get("period") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
+            Some(Value::Int(v)) => *v,
+            Some(Value::Float(v)) => *v as i64,
             _ => {
                 return Err(HayashiError::Runtime(format!(
                     "{func}() requires period=N option (treatment start index)"
                 )))
             }
         };
-
-        let n = df.n_rows();
-        let y_col = df
-            .get_column(y_var.as_str())
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let y_vals = y_col
-            .as_float()
-            .ok_or_else(|| HayashiError::Runtime(format!("{func}: '{y_var}' must be numeric")))?;
-        let y_arr = ndarray::Array1::from_vec(y_vals.to_vec());
-
-        let kk = control_vars.len();
-        let mut controls_mat = ndarray::Array2::<f64>::zeros((n, kk));
-        for (j, cname) in control_vars.iter().enumerate() {
-            let col = df
-                .get_column(cname.as_str())
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-            let vals = col.as_float().ok_or_else(|| {
-                HayashiError::Runtime(format!("{func}: '{cname}' must be numeric"))
-            })?;
-            for i in 0..n {
-                controls_mat[(i, j)] = vals[i];
-            }
-        }
-
-        let result = greeners::causal_impact::CausalImpact::fit(
-            &y_arr,
-            &controls_mat,
-            treatment_period,
-            Some(control_vars),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let mut coef_names = vec!["const".to_string()];
-        coef_names.extend(result.control_names.clone());
-        let control_coef = model_expansion::coefficients_df(&coef_names, &result.coefficients);
-
-        let avg_names = vec!["avg_effect".to_string()];
-        let avg_mean = ndarray::Array1::from(vec![result.avg_effect]);
-        let avg_sd = ndarray::Array1::from(vec![result.avg_effect_sd]);
-        let avg_ci_low = ndarray::Array1::from(vec![result.avg_effect_ci[0]]);
-        let avg_ci_high = ndarray::Array1::from(vec![result.avg_effect_ci[1]]);
-        let avg_p = ndarray::Array1::from(vec![result.p_effect_positive]);
-        let avg_effect_df = model_expansion::posterior_coef_df(
-            &avg_names,
-            &avg_mean,
-            &avg_sd,
-            &avg_ci_low,
-            &avg_ci_high,
-            &avg_p,
-        );
-
-        let summary = format!(
-            "CausalImpact(avg_effect={:.4}, n_pre={}, n_post={})",
-            result.avg_effect, result.n_pre, result.n_post
-        );
-        let fields: Vec<(String, Value)> = vec![
-            ("control_coefficients".into(), control_coef),
-            ("avg_effect".into(), avg_effect_df),
-            (
-                "y".into(),
-                model_expansion::array1_to_series("y", &result.y),
-            ),
-            (
-                "counterfactual".into(),
-                model_expansion::array1_to_series("counterfactual", &result.counterfactual),
-            ),
-            (
-                "counterfactual_sd".into(),
-                model_expansion::array1_to_series("counterfactual_sd", &result.counterfactual_sd),
-            ),
-            (
-                "pointwise_effect".into(),
-                model_expansion::array1_to_series("pointwise_effect", &result.pointwise_effect),
-            ),
-            (
-                "cumulative_effect".into(),
-                model_expansion::array1_to_series("cumulative_effect", &result.cumulative_effect),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("avg_effect", Value::Float(result.avg_effect)),
-                    ("avg_effect_sd", Value::Float(result.avg_effect_sd)),
-                    ("p_effect_positive", Value::Float(result.p_effect_positive)),
-                    ("total_effect", Value::Float(result.total_effect)),
-                    ("total_effect_sd", Value::Float(result.total_effect_sd)),
-                    (
-                        "total_effect_ci_low",
-                        Value::Float(result.total_effect_ci[0]),
-                    ),
-                    (
-                        "total_effect_ci_high",
-                        Value::Float(result.total_effect_ci[1]),
-                    ),
-                    ("pre_r_squared", Value::Float(result.pre_r_squared)),
-                    ("n_pre", Value::Int(result.n_pre as i64)),
-                    ("n_post", Value::Int(result.n_post as i64)),
-                ]),
-            ),
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert("period".into(), Value::Int(treatment_period));
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(y_var),
+            Value::List(Arc::new(control_vars.into_iter().map(Value::Str).collect())),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "CausalImpactResult",
-            fields,
+        if let Some(value) =
+            self.call_builtin_plugin("causal_impact", plugin_args, plugin_options)?
+        {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "causal_impact: no plugin registered for builtin 'causal_impact' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 

@@ -268,6 +268,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **Production/Bayesian plugin batch:** `sfa_production`/`sfa_cost`,
   experimental `bayes_sfa_production`/`bayes_sfa_cost` and `bayes_lm` now run
   through `GreenersPlugin` with posterior/coefficient tables and fit metadata.
+- **Causal plugin batch:** `eventstudy`, `double_ml`, `synthdid`, `cuped`,
+  `dml_crossfit`, `bsc` and `causal_impact` now run through `GreenersPlugin`,
+  with covariance parsing moved into the plugin for event study and all
+  downstream tables/arrays carried through generic models.
 
 ### Changed
 
