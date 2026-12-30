@@ -1051,6 +1051,68 @@ pub(super) fn handle_margins_peer(
     let params = Array1::from(plugin_value_f64_vec(arg(args, 1, "params")?, "params")?);
     let x = matrix_arg(args, 2, "x")?;
     let names = plugin_value_string_vec(arg(args, 3, "names")?, "names")?;
+    if op == "ame_ordered" {
+        let cuts = plugin_value_f64_vec(arg(args, 4, "cuts")?, "cuts")?;
+        let n_categories = arg(args, 5, "n_categories")?
+            .as_i64()
+            .ok_or_else(|| PluginError::new("margins: n_categories must be integer"))?;
+        let model_name = arg(args, 6, "model_name")?
+            .as_str()
+            .ok_or_else(|| PluginError::new("margins: model_name must be a string"))?;
+        if n_categories <= 0 {
+            return Err(PluginError::new("margins: n_categories must be positive"));
+        }
+        let j = n_categories as usize;
+        let n = x.nrows();
+        let k = params.len();
+        if x.ncols() != k || n == 0 || k == 0 || cuts.len() + 1 < j {
+            return Err(PluginError::new(
+                "margins: invalid ordered model dimensions",
+            ));
+        }
+        let is_logit = model_name.to_lowercase().contains("logit");
+        let link_pdf = |u: f64| -> f64 {
+            if is_logit {
+                let p = greeners::distributions::logistic(u);
+                p * (1.0 - p)
+            } else {
+                greeners::distributions::norm_pdf(u)
+            }
+        };
+        let xb: Vec<f64> = (0..n).map(|i| x.row(i).dot(&params)).collect();
+        let mut effects = Vec::with_capacity(k * j);
+        for k_idx in 0..k {
+            for cat_j in 0..j {
+                let f_lo: f64 = if cat_j == 0 {
+                    0.0
+                } else {
+                    (0..n)
+                        .map(|i| link_pdf(cuts[cat_j - 1] - xb[i]))
+                        .sum::<f64>()
+                        / n as f64
+                };
+                let f_hi: f64 = if cat_j == j - 1 {
+                    0.0
+                } else {
+                    (0..n).map(|i| link_pdf(cuts[cat_j] - xb[i])).sum::<f64>() / n as f64
+                };
+                effects.push((f_lo - f_hi) * params[k_idx]);
+            }
+        }
+        let category_names: Vec<String> = (1..=j).map(|c| format!("P(Y={c})")).collect();
+        return Ok(PluginValue::dict(vec![
+            (
+                "variable_names",
+                PluginValue::List(names.into_iter().map(PluginValue::Text).collect()),
+            ),
+            (
+                "category_names",
+                PluginValue::List(category_names.into_iter().map(PluginValue::Text).collect()),
+            ),
+            ("effects", PluginValue::float_array(effects)),
+            ("n_obs", PluginValue::Int(n as i64)),
+        ]));
+    }
     let mle_kind = match op {
         "ame_logit_mle" => Some("logit"),
         "ame_probit_mle" => Some("probit"),

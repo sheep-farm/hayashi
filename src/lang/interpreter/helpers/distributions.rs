@@ -4,10 +4,6 @@ pub(in crate::lang::interpreter) fn norm_pdf(x: f64) -> f64 {
     (-0.5 * x * x).exp() / (2.0 * std::f64::consts::PI).sqrt()
 }
 
-pub(in crate::lang::interpreter) fn logistic(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
-}
-
 pub(in crate::lang::interpreter) fn chi2_pvalue(stat: f64, df: f64) -> f64 {
     if !stat.is_finite() || df <= 0.0 || !df.is_finite() {
         return f64::NAN;

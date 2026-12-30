@@ -201,29 +201,31 @@ impl Interpreter {
                                         "margins: ordered model has no design matrix".into(),
                                     )
                                 })?;
-                                let n = x.nrows();
-                                let beta = &ordered_beta;
-                                let cuts = &ordered_cuts;
-                                let j = ordered_j;
                                 let model_name = ordered_model_name;
-                                let is_logit = model_name.to_lowercase().contains("logit");
-                                let link_pdf = |u: f64| -> f64 {
-                                    if is_logit {
-                                        let p = logistic(u);
-                                        p * (1.0 - p)
-                                    } else {
-                                        norm_pdf(u)
-                                    }
-                                };
-                                let fb: Vec<String> =
-                                    (0..beta.len()).map(|i| format!("x{i}")).collect();
-                                let names = if ordered_slope_names.is_empty() {
-                                    &fb
+                                let names: Vec<String> = if ordered_slope_names.is_empty() {
+                                    (0..ordered_beta.len()).map(|i| format!("x{i}")).collect()
                                 } else {
-                                    &ordered_slope_names
+                                    ordered_slope_names.clone()
                                 };
-                                let xb: Vec<f64> = (0..n).map(|i| x.row(i).dot(beta)).collect();
-                                let k = beta.len();
+                                let helper = self.call_greeners_helper(
+                                    "margins_peer",
+                                    vec![
+                                        Value::Str("ame_ordered".into()),
+                                        Self::f64_value_list(&ordered_beta.to_vec()),
+                                        self.matrix_value_table("x", x)?,
+                                        Self::string_value_list(&names),
+                                        Self::f64_value_list(&ordered_cuts),
+                                        Value::Int(ordered_j as i64),
+                                        Value::Str(model_name.clone()),
+                                    ],
+                                    HashMap::new(),
+                                )?;
+                                let ame_names = Self::helper_string_vec(&helper, "variable_names")?;
+                                let ame_effects = Self::helper_vec_f64(&helper, "effects")?;
+                                let category_names =
+                                    Self::helper_string_vec(&helper, "category_names")?;
+                                let order_n_obs = Self::helper_i64(&helper, "n_obs")?;
+                                let j = category_names.len();
                                 println!("\n{sep2}");
                                 println!(
                                     " Average Marginal Effects — {}",
@@ -232,47 +234,32 @@ impl Interpreter {
                                 println!(" dP(Y=j)/dx — one panel per category");
                                 println!("{sep2}");
                                 print!("{:<22}", "Variable");
-                                for cat_j in 0..j {
-                                    print!("  {:>10}", format!("P(Y={})", cat_j + 1));
+                                for category in &category_names {
+                                    print!("  {:>10}", category);
                                 }
                                 println!();
                                 println!("{sep}");
-                                for k_idx in 0..k {
-                                    let name = names.get(k_idx).map(String::as_str).unwrap_or("?");
+                                for (k_idx, name) in ame_names.iter().enumerate() {
                                     if name == "_cons" || name == "const" {
                                         continue;
                                     }
                                     print!("{:<22}", name);
-                                    for cat_j in 0..j {
-                                        let f_lo: f64 = if cat_j == 0 {
-                                            0.0
-                                        } else {
-                                            (0..n)
-                                                .map(|i| link_pdf(cuts[cat_j - 1] - xb[i]))
-                                                .sum::<f64>()
-                                                / n as f64
-                                        };
-                                        let f_hi: f64 = if cat_j == j - 1 {
-                                            0.0
-                                        } else {
-                                            (0..n)
-                                                .map(|i| link_pdf(cuts[cat_j] - xb[i]))
-                                                .sum::<f64>()
-                                                / n as f64
-                                        };
-                                        let ame = (f_lo - f_hi) * beta[k_idx];
+                                    for (cat_j, category) in category_names.iter().enumerate() {
+                                        let ame = ame_effects[k_idx * j + cat_j];
                                         print!("  {:>10.5}", ame);
-                                        var_vec.push(Value::Str(name.to_string()));
+                                        var_vec.push(Value::Str(name.clone()));
                                         dy_dx_vec.push(Value::Float(ame));
                                         se_vec.push(Value::Float(f64::NAN));
                                         z_vec.push(Value::Float(f64::NAN));
                                         p_vec.push(Value::Float(f64::NAN));
-                                        cat_vec.push(Value::Str(format!("P(Y={})", cat_j + 1)));
+                                        cat_vec.push(Value::Str(category.clone()));
                                     }
                                     println!();
                                 }
                                 println!("{sep}");
-                                println!("n = {n}   Categories: {j}   Model: {model_name}");
+                                println!(
+                                    "n = {order_n_obs}   Categories: {j}   Model: {model_name}"
+                                );
                                 println!("{sep2}\n");
                             } else {
                                 let bm =

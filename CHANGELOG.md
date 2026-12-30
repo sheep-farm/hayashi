@@ -376,6 +376,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Ordered margins moved to Greeners plugin:** ordered logit/probit
+  probability marginal effects are computed by the `margins_peer`
+  `ame_ordered` operation from the slope coefficients, thresholds and design
+  matrix; the host keeps only layout and output formatting.
+
 - **Binary MLE margins moved to Greeners plugin:** the core no longer
   computes observed-information covariance matrices for logit/probit models.
   New `margins_peer` operations `ame_logit_mle` and `ame_probit_mle` receive

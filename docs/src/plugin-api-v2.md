@@ -534,6 +534,9 @@ kernels instead of requiring interpreted loops in Hayashi scripts:
 
 - `greeners::rolling_covariance(data, window_start, window_len, lambda=0.94, annualization=252.0)`
   returns `sample` and `ewma` covariance matrices (list of numeric columns).
+- `GreenersPlugin` peer operation `margins_peer` `ame_ordered` computes
+  category-specific probability marginal effects for ordered logit/probit
+  models from slope coefficients, thresholds and the evaluation matrix.
 - `GreenersPlugin` peer operations `margins_peer` `ame_logit_mle` and
   `ame_probit_mle` compute the observed-information covariance and marginal
   effects (with `at=` evaluation matrices) for logit/probit models inside the
