@@ -1131,3 +1131,42 @@ assert(glance(dj)["cointegrating_rank"][0] == glance(j)["cointegrating_rank"][0]
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_ml_tree_boosting_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "x1": [1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0],
+  "x2": [2.0,1.0,3.0,2.0,4.0,3.0,5.0,4.0,6.0,5.0,7.0,6.0,8.0,7.0,9.0,8.0],
+  "y": [3.1,4.9,7.2,8.8,11.1,12.9,15.2,16.8,19.1,20.9,23.2,24.8,27.1,28.9,31.2,32.8]
+})
+let r = rf(y ~ x1 + x2, df, trees=20, depth=4)
+assert(glance(r)["n_obs"][0] == 16, "rf n")
+let dr = greeners::rf(df, "y", ["x1", "x2"], trees=20, depth=4)
+assert(glance(dr)["n_trees"][0] == 20, "direct rf")
+
+let g = gbm(y ~ x1 + x2, df, trees=20, depth=3, lr=0.1)
+assert(glance(g)["n_obs"][0] == 16, "gbm n")
+let dg = greeners::gbm(df, "y", ["x1", "x2"], trees=20, depth=3, lr=0.1)
+assert(glance(dg)["n_trees"][0] == 20, "direct gbm")
+
+let m = mlp(y ~ x1 + x2, df, hidden=4, epochs=20)
+assert(glance(m)["n_features"][0] == 3, "mlp features")
+let dm = greeners::mlp(df, "y", ["x1", "x2"], hidden=4, epochs=20)
+assert(glance(dm)["n_features"][0] == 3, "direct mlp")
+
+let q = qrf(y ~ x1 + x2, df, trees=20, depth=4, quantiles="0.2,0.8")
+assert(glance(q)["n_obs"][0] == 16, "qrf n")
+let dq = greeners::qrf(df, "y", ["x1", "x2"], trees=20, depth=4, quantiles="0.2,0.8")
+assert(glance(dq)["n_trees"][0] == 20, "direct qrf")
+
+let x = xgboost(y ~ x1 + x2, df, trees=20, depth=3, lr=0.1)
+assert(glance(x)["n_obs"][0] == 16, "xgboost n")
+let dx = greeners::xgboost(df, "y", ["x1", "x2"], trees=20, depth=3, lr=0.1)
+assert(glance(dx)["n_trees"][0] == 20, "direct xgboost")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

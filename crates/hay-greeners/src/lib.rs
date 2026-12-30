@@ -326,6 +326,26 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "rf",
+                function: "rf",
+            },
+            PluginBuiltin {
+                name: "gbm",
+                function: "gbm",
+            },
+            PluginBuiltin {
+                name: "mlp",
+                function: "mlp",
+            },
+            PluginBuiltin {
+                name: "qrf",
+                function: "qrf",
+            },
+            PluginBuiltin {
+                name: "xgboost",
+                function: "xgboost",
+            },
+            PluginBuiltin {
                 name: "adf",
                 function: "adf",
             },
@@ -696,6 +716,11 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "rf" => handle_rf(args, options),
+            "gbm" => handle_gbm(args, options),
+            "mlp" => handle_mlp(args, options),
+            "qrf" => handle_qrf(args, options),
+            "xgboost" => handle_xgboost(args, options),
             "adf" => handle_adf(args, options),
             "kpss" => handle_kpss(args, options),
             "pp" => handle_pp(args, options),
@@ -5678,6 +5703,547 @@ fn parse_nonneg_option(
             "{context}: {key} must be a non-negative integer"
         ))),
     }
+}
+
+fn feature_importance_table(
+    names: &[String],
+    importance: &[f64],
+) -> Result<PluginTable, PluginError> {
+    let name_col: ArrayRef = Arc::new(StringArray::from(
+        (0..importance.len())
+            .map(|index| {
+                names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{index}"))
+            })
+            .collect::<Vec<_>>(),
+    ));
+    let value_col: ArrayRef = Arc::new(Float64Array::from(importance.to_vec()));
+    PluginTable::try_new(vec![
+        ("variable".to_string(), name_col),
+        ("importance".to_string(), value_col),
+    ])
+}
+
+fn optional_f64_option(
+    options: &BTreeMap<String, PluginValue>,
+    key: &str,
+    context: &str,
+) -> Result<Option<f64>, PluginError> {
+    match options.get(key) {
+        Some(PluginValue::Float(value)) => Ok(Some(*value)),
+        Some(PluginValue::Int(value)) => Ok(Some(*value as f64)),
+        None | Some(PluginValue::Nil) => Ok(None),
+        _ => Err(PluginError::new(format!(
+            "{context}: {key} must be numeric"
+        ))),
+    }
+}
+
+fn optional_usize_option(
+    options: &BTreeMap<String, PluginValue>,
+    key: &str,
+    context: &str,
+) -> Result<Option<usize>, PluginError> {
+    match options.get(key) {
+        Some(PluginValue::Int(value)) if *value >= 0 => Ok(Some(*value as usize)),
+        Some(PluginValue::Float(value)) if *value >= 0.0 => Ok(Some(*value as usize)),
+        None | Some(PluginValue::Nil) => Ok(None),
+        _ => Err(PluginError::new(format!(
+            "{context}: {key} must be a non-negative integer"
+        ))),
+    }
+}
+
+fn handle_rf(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["trees", "depth", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "rf: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("rf: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("rf: regressor list is empty"))?;
+    let n_trees = parse_nonneg_option(options, "trees", 100, "rf")?;
+    let max_depth = parse_nonneg_option(options, "depth", 10, "rf")?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        false,
+        "",
+        "rf",
+    )?;
+    let result =
+        greeners::random_forest::RandomForest::fit(&y, &x, n_trees, max_depth, Some(x_names))
+            .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "RandomForest(trees={}, depth={}), n={}, R2={:.4}",
+        result.n_trees, result.max_depth, result.n_obs, result.r_squared
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("RandomForestResult", summary).with_display(display);
+    model
+        .fit
+        .insert("oob_r_squared".into(), result.oob_r_squared);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("mse".into(), result.mse);
+    model.fit.insert("n_trees".into(), result.n_trees as f64);
+    model
+        .fit
+        .insert("max_depth".into(), result.max_depth as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "oob_predictions".into(),
+        PluginValue::float_array(result.oob_predictions.to_vec()),
+    );
+    model.extras.insert(
+        "feature_importance".into(),
+        PluginValue::Table(feature_importance_table(
+            &result.variable_names,
+            result.feature_importance.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("oob_r_squared", PluginValue::Float(result.oob_r_squared)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("mse", PluginValue::Float(result.mse)),
+            ("n_trees", PluginValue::Int(result.n_trees as i64)),
+            ("max_depth", PluginValue::Int(result.max_depth as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_gbm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["trees", "lr", "depth", "subsample", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "gbm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("gbm: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("gbm: regressor list is empty"))?;
+    let n_trees = parse_nonneg_option(options, "trees", 100, "gbm")?;
+    let lr = optional_f64_option(options, "lr", "gbm")?;
+    let max_depth = optional_usize_option(options, "depth", "gbm")?;
+    let subsample = optional_f64_option(options, "subsample", "gbm")?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "gbm",
+    )?;
+    let result = greeners::gradient_boosting::GradientBoosting::fit(
+        &y,
+        &x,
+        n_trees,
+        lr,
+        max_depth,
+        subsample,
+        Some(x_names),
+    )
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "GradientBoosting(trees={}, depth={}), n={}, R2={:.4}",
+        result.n_trees, result.max_depth, result.n_obs, result.r_squared
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("GradientBoostingResult", summary).with_display(display);
+    model.fit.insert("init_value".into(), result.init_value);
+    model
+        .fit
+        .insert("learning_rate".into(), result.learning_rate);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("mse".into(), result.mse);
+    model.fit.insert("n_trees".into(), result.n_trees as f64);
+    model
+        .fit
+        .insert("max_depth".into(), result.max_depth as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "feature_importance".into(),
+        PluginValue::Table(feature_importance_table(
+            &result.variable_names,
+            result.feature_importance.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("init_value", PluginValue::Float(result.init_value)),
+            ("learning_rate", PluginValue::Float(result.learning_rate)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("mse", PluginValue::Float(result.mse)),
+            ("n_trees", PluginValue::Int(result.n_trees as i64)),
+            ("max_depth", PluginValue::Int(result.max_depth as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_mlp(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["hidden", "lr", "epochs", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "mlp: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("mlp: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("mlp: regressor list is empty"))?;
+    let n_hidden = parse_nonneg_option(options, "hidden", 10, "mlp")?;
+    let lr = optional_f64_option(options, "lr", "mlp")?;
+    let n_epochs = optional_usize_option(options, "epochs", "mlp")?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "mlp",
+    )?;
+    let result = greeners::mlp::MLP::fit(&y, &x, n_hidden, lr, n_epochs, Some(x_names))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "MLP(hidden={}, epochs={}), n={}, R2={:.4}",
+        result.n_hidden, result.n_epochs, result.n_obs, result.r_squared
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("MlpResult", summary).with_display(display);
+    model.fit.insert("b2".into(), result.b2);
+    model.fit.insert("n_hidden".into(), result.n_hidden as f64);
+    model
+        .fit
+        .insert("learning_rate".into(), result.learning_rate);
+    model.fit.insert("n_epochs".into(), result.n_epochs as f64);
+    model.fit.insert("final_mse".into(), result.final_mse);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "w1".into(),
+        PluginValue::Table(matrix_table_auto(&result.w1, "col")?),
+    );
+    model
+        .extras
+        .insert("b1".into(), PluginValue::float_array(result.b1.to_vec()));
+    model.extras.insert(
+        "w2".into(),
+        PluginValue::Table(matrix_table_auto(&result.w2, "col")?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("b2", PluginValue::Float(result.b2)),
+            ("n_hidden", PluginValue::Int(result.n_hidden as i64)),
+            ("learning_rate", PluginValue::Float(result.learning_rate)),
+            ("n_epochs", PluginValue::Int(result.n_epochs as i64)),
+            ("final_mse", PluginValue::Float(result.final_mse)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_qrf(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["quantiles", "trees", "depth", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "qrf: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("qrf: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("qrf: regressor list is empty"))?;
+    let quantiles_str =
+        option_string(options, "quantiles")?.unwrap_or_else(|| "0.1,0.5,0.9".to_string());
+    let quantiles: Vec<f64> = quantiles_str
+        .split(',')
+        .filter_map(|s| s.trim().parse::<f64>().ok())
+        .filter(|q| *q > 0.0 && *q < 1.0)
+        .collect();
+    if quantiles.is_empty() {
+        return Err(PluginError::new(
+            "qrf: quantiles must be comma-separated values in (0,1)",
+        ));
+    }
+    let n_trees = parse_nonneg_option(options, "trees", 100, "qrf")?;
+    let max_depth = parse_nonneg_option(options, "depth", 10, "qrf")?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "qrf",
+    )?;
+    let result = greeners::qrf::QRF::fit(&y, &x, quantiles, n_trees, max_depth, Some(x_names))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let quantile_names: Vec<String> = result.quantiles.iter().map(|&q| format!("q_{q}")).collect();
+    let summary = format!(
+        "QRF(trees={}, depth={}), n={}, oob_R2={:.4}",
+        result.n_trees, result.max_depth, result.n_obs, result.oob_r_squared
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("QrfResult", summary).with_display(display);
+    model
+        .fit
+        .insert("oob_r_squared".into(), result.oob_r_squared);
+    model.fit.insert("n_trees".into(), result.n_trees as f64);
+    model
+        .fit
+        .insert("max_depth".into(), result.max_depth as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "quantile_predictions".into(),
+        PluginValue::Table(matrix_table(&result.quantile_predictions, &quantile_names)?),
+    );
+    model.extras.insert(
+        "feature_importance".into(),
+        PluginValue::Table(feature_importance_table(
+            &result.variable_names,
+            result.feature_importance.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            (
+                "quantiles",
+                PluginValue::List(
+                    result
+                        .quantiles
+                        .iter()
+                        .map(|&q| PluginValue::Float(q))
+                        .collect(),
+                ),
+            ),
+            ("oob_r_squared", PluginValue::Float(result.oob_r_squared)),
+            ("n_trees", PluginValue::Int(result.n_trees as i64)),
+            ("max_depth", PluginValue::Int(result.max_depth as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_xgboost(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "trees",
+            "lr",
+            "depth",
+            "lambda",
+            "alpha",
+            "gamma",
+            "subsample",
+            "colsample",
+            "terms",
+        ],
+    )?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "xgboost: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("xgboost: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("xgboost: regressor list is empty"))?;
+    let n_trees = parse_nonneg_option(options, "trees", 100, "xgboost")?;
+    let lr = optional_f64_option(options, "lr", "xgboost")?;
+    let max_depth = optional_usize_option(options, "depth", "xgboost")?;
+    let lambda = optional_f64_option(options, "lambda", "xgboost")?;
+    let alpha = optional_f64_option(options, "alpha", "xgboost")?;
+    let gamma = optional_f64_option(options, "gamma", "xgboost")?;
+    let subsample = optional_f64_option(options, "subsample", "xgboost")?;
+    let colsample = optional_f64_option(options, "colsample", "xgboost")?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "xgboost",
+    )?;
+    let result = greeners::xgboost::XGBoost::fit(
+        &y,
+        &x,
+        n_trees,
+        lr,
+        max_depth,
+        lambda,
+        alpha,
+        gamma,
+        subsample,
+        colsample,
+        Some(x_names),
+    )
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "XGBoost(trees={}, depth={}), n={}, R2={:.4}",
+        result.n_trees, result.max_depth, result.n_obs, result.r_squared
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("XgboostResult", summary).with_display(display);
+    model.fit.insert("init_value".into(), result.init_value);
+    model
+        .fit
+        .insert("learning_rate".into(), result.learning_rate);
+    model.fit.insert("lambda".into(), result.lambda);
+    model.fit.insert("alpha".into(), result.alpha);
+    model.fit.insert("gamma".into(), result.gamma);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("mse".into(), result.mse);
+    model.fit.insert("n_trees".into(), result.n_trees as f64);
+    model
+        .fit
+        .insert("max_depth".into(), result.max_depth as f64);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_features".into(), result.n_features as f64);
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "feature_importance".into(),
+        PluginValue::Table(feature_importance_table(
+            &result.variable_names,
+            result.feature_importance.as_slice().unwrap_or(&[]),
+        )?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("init_value", PluginValue::Float(result.init_value)),
+            ("learning_rate", PluginValue::Float(result.learning_rate)),
+            ("lambda", PluginValue::Float(result.lambda)),
+            ("alpha", PluginValue::Float(result.alpha)),
+            ("gamma", PluginValue::Float(result.gamma)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("mse", PluginValue::Float(result.mse)),
+            ("n_trees", PluginValue::Int(result.n_trees as i64)),
+            ("max_depth", PluginValue::Int(result.max_depth as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_features", PluginValue::Int(result.n_features as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn optional_lags(

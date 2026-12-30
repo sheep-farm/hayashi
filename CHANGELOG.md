@@ -282,6 +282,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **Time-series diagnostic plugin batch:** `adf`, `kpss`, `pp`, `za`,
   `granger`, `engle_granger` and `johansen` now run through `GreenersPlugin`
   with display formatting, critical-value tables and matrix outputs preserved.
+- **ML tree/boosting plugin batch:** `rf`, `gbm`, `mlp`, `qrf` and `xgboost`
+  now run through `GreenersPlugin`, with fitted/OOB/importance/quantile outputs
+  and fit metadata exposed through generic plugin models.
 
 ### Changed
 

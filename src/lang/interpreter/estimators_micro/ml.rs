@@ -13,75 +13,33 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let n_trees = match opt_map.get("trees") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 100,
-        };
-        let max_depth = match opt_map.get("depth") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 10,
-        };
-
-        let (y_arr, mut x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        // Random forest does not need an intercept column.
-        if x_arr.ncols() > g_formula.independents.len() {
-            x_arr = x_arr.slice(ndarray::s![.., 1..]).to_owned();
-        }
-        let var_names = g_formula.independents.clone();
-
-        let result = greeners::random_forest::RandomForest::fit(
-            &y_arr,
-            &x_arr,
-            n_trees,
-            max_depth,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let summary = format!(
-            "RandomForest(trees={}, depth={}), n={}, R2={:.4}",
-            result.n_trees, result.max_depth, result.n_obs, result.r_squared
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.into_iter().map(Value::Str).collect(),
+            )),
         );
-        let fields = vec![
-            (
-                "fitted".into(),
-                model_expansion::array1_to_series("fitted", &result.fitted),
-            ),
-            (
-                "oob_predictions".into(),
-                model_expansion::array1_to_series("oob_predictions", &result.oob_predictions),
-            ),
-            (
-                "feature_importance".into(),
-                model_expansion::feature_importance_df(
-                    &result.variable_names,
-                    &result.feature_importance,
-                ),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("oob_r_squared", Value::Float(result.oob_r_squared)),
-                    ("r_squared", Value::Float(result.r_squared)),
-                    ("mse", Value::Float(result.mse)),
-                    ("n_trees", Value::Int(result.n_trees as i64)),
-                    ("max_depth", Value::Int(result.max_depth as i64)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_features", Value::Int(result.n_features as i64)),
-                ]),
-            ),
+        if let Some(value) = opt_map.get("trees") {
+            plugin_options.insert("trees".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("depth") {
+            plugin_options.insert("depth".into(), value.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula.independents.into_iter().map(Value::Str).collect(),
+            )),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "RandomForestResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("rf", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "rf: no plugin registered for builtin 'rf' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -94,80 +52,39 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let n_trees = match opt_map.get("trees") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 100,
-        };
-        let lr = match opt_map.get("lr") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let max_depth = match opt_map.get("depth") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let subsample = match opt_map.get("subsample") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-
-        let (y_arr, x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = g_formula.independents.clone();
-
-        let result = greeners::gradient_boosting::GradientBoosting::fit(
-            &y_arr,
-            &x_arr,
-            n_trees,
-            lr,
-            max_depth,
-            subsample,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let summary = format!(
-            "GradientBoosting(trees={}, depth={}), n={}, R2={:.4}",
-            result.n_trees, result.max_depth, result.n_obs, result.r_squared
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.into_iter().map(Value::Str).collect(),
+            )),
         );
-        let fields = vec![
-            (
-                "fitted".into(),
-                model_expansion::array1_to_series("fitted", &result.fitted),
-            ),
-            (
-                "feature_importance".into(),
-                model_expansion::feature_importance_df(
-                    &result.variable_names,
-                    &result.feature_importance,
-                ),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("init_value", Value::Float(result.init_value)),
-                    ("learning_rate", Value::Float(result.learning_rate)),
-                    ("r_squared", Value::Float(result.r_squared)),
-                    ("mse", Value::Float(result.mse)),
-                    ("n_trees", Value::Int(result.n_trees as i64)),
-                    ("max_depth", Value::Int(result.max_depth as i64)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_features", Value::Int(result.n_features as i64)),
-                ]),
-            ),
+        if let Some(value) = opt_map.get("trees") {
+            plugin_options.insert("trees".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("lr") {
+            plugin_options.insert("lr".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("depth") {
+            plugin_options.insert("depth".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("subsample") {
+            plugin_options.insert("subsample".into(), value.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula.independents.into_iter().map(Value::Str).collect(),
+            )),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "GradientBoostingResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("gbm", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "gbm: no plugin registered for builtin 'gbm' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -180,171 +97,78 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let n_hidden = match opt_map.get("hidden") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 10,
-        };
-        let lr = match opt_map.get("lr") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let n_epochs = match opt_map.get("epochs") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-
-        let (y_arr, x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = g_formula.independents.clone();
-
-        let result =
-            greeners::mlp::MLP::fit(&y_arr, &x_arr, n_hidden, lr, n_epochs, Some(var_names))
-                .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let summary = format!(
-            "MLP(hidden={}, epochs={}), n={}, R2={:.4}",
-            result.n_hidden, result.n_epochs, result.n_obs, result.r_squared
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.into_iter().map(Value::Str).collect(),
+            )),
         );
-        let fields = vec![
-            (
-                "fitted".into(),
-                model_expansion::array1_to_series("fitted", &result.fitted),
-            ),
-            (
-                "w1".into(),
-                model_expansion::array2_to_dataframe("w1", &result.w1),
-            ),
-            (
-                "b1".into(),
-                model_expansion::array1_to_series("b1", &result.b1),
-            ),
-            (
-                "w2".into(),
-                model_expansion::array2_to_dataframe("w2", &result.w2),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("b2", Value::Float(result.b2)),
-                    ("n_hidden", Value::Int(result.n_hidden as i64)),
-                    ("learning_rate", Value::Float(result.learning_rate)),
-                    ("n_epochs", Value::Int(result.n_epochs as i64)),
-                    ("final_mse", Value::Float(result.final_mse)),
-                    ("r_squared", Value::Float(result.r_squared)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_features", Value::Int(result.n_features as i64)),
-                ]),
-            ),
+        if let Some(value) = opt_map.get("hidden") {
+            plugin_options.insert("hidden".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("lr") {
+            plugin_options.insert("lr".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("epochs") {
+            plugin_options.insert("epochs".into(), value.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula.independents.into_iter().map(Value::Str).collect(),
+            )),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "MlpResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("mlp", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "mlp: no plugin registered for builtin 'mlp' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
     #[cfg(feature = "greeners-ml")]
     pub(super) fn qrf(
         &mut self,
-        func: &str,
+        _func: &str,
         args: &[Expr],
         opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let quantiles_str = match opt_map.get("quantiles") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => "0.1,0.5,0.9".to_string(),
-        };
-        let quantiles: Vec<f64> = quantiles_str
-            .split(',')
-            .filter_map(|s| s.trim().parse::<f64>().ok())
-            .filter(|q| *q > 0.0 && *q < 1.0)
-            .collect();
-        if quantiles.is_empty() {
-            return Err(HayashiError::Runtime(format!(
-                "{func}: quantiles must be comma-separated values in (0,1)"
-            )));
-        }
-
-        let n_trees = match opt_map.get("trees") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 100,
-        };
-        let max_depth = match opt_map.get("depth") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 10,
-        };
-
-        let (y_arr, x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = g_formula.independents.clone();
-
-        let result = greeners::qrf::QRF::fit(
-            &y_arr,
-            &x_arr,
-            quantiles,
-            n_trees,
-            max_depth,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let quantile_names: Vec<String> =
-            result.quantiles.iter().map(|&q| format!("q_{q}")).collect();
-        let summary = format!(
-            "QRF(trees={}, depth={}), n={}, oob_R2={:.4}",
-            result.n_trees, result.max_depth, result.n_obs, result.oob_r_squared
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.into_iter().map(Value::Str).collect(),
+            )),
         );
-        let fields = vec![
-            (
-                "quantile_predictions".into(),
-                model_expansion::array2_to_dataframe_named(
-                    &result.quantile_predictions,
-                    &quantile_names,
-                ),
-            ),
-            (
-                "feature_importance".into(),
-                model_expansion::feature_importance_df(
-                    &result.variable_names,
-                    &result.feature_importance,
-                ),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    (
-                        "quantiles",
-                        Value::List(Arc::new(
-                            result.quantiles.iter().map(|&q| Value::Float(q)).collect(),
-                        )),
-                    ),
-                    ("oob_r_squared", Value::Float(result.oob_r_squared)),
-                    ("n_trees", Value::Int(result.n_trees as i64)),
-                    ("max_depth", Value::Int(result.max_depth as i64)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_features", Value::Int(result.n_features as i64)),
-                ]),
-            ),
+        if let Some(value) = opt_map.get("quantiles") {
+            plugin_options.insert("quantiles".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("trees") {
+            plugin_options.insert("trees".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("depth") {
+            plugin_options.insert("depth".into(), value.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula.independents.into_iter().map(Value::Str).collect(),
+            )),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "QrfResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("qrf", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "qrf: no plugin registered for builtin 'qrf' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -357,107 +181,51 @@ impl Interpreter {
         opt_map: &HashMap<String, Value>,
     ) -> Result<Value> {
         let (formula_ast, df) = self.extract_binary_args_filtered(args, opts)?;
-        let (df, g_formula, _display) = self.prepare_formula(&formula_ast, &df)?;
-
-        let n_trees = match opt_map.get("trees") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 100,
-        };
-        let lr = match opt_map.get("lr") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let max_depth = match opt_map.get("depth") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let lambda = match opt_map.get("lambda") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let alpha = match opt_map.get("alpha") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let gamma = match opt_map.get("gamma") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let subsample = match opt_map.get("subsample") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-        let colsample = match opt_map.get("colsample") {
-            Some(Value::Float(v)) => Some(*v),
-            Some(Value::Int(v)) => Some(*v as f64),
-            _ => None,
-        };
-
-        let (y_arr, x_arr) = df
-            .to_design_matrix(&g_formula)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let var_names = g_formula.independents.clone();
-
-        let result = greeners::xgboost::XGBoost::fit(
-            &y_arr,
-            &x_arr,
-            n_trees,
-            lr,
-            max_depth,
-            lambda,
-            alpha,
-            gamma,
-            subsample,
-            colsample,
-            Some(var_names),
-        )
-        .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let summary = format!(
-            "XGBoost(trees={}, depth={}), n={}, R2={:.4}",
-            result.n_trees, result.max_depth, result.n_obs, result.r_squared
+        let (df, g_formula, display_names) = self.prepare_formula(&formula_ast, &df)?;
+        let mut plugin_options = HashMap::new();
+        plugin_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.into_iter().map(Value::Str).collect(),
+            )),
         );
-        let fields = vec![
-            (
-                "fitted".into(),
-                model_expansion::array1_to_series("fitted", &result.fitted),
-            ),
-            (
-                "feature_importance".into(),
-                model_expansion::feature_importance_df(
-                    &result.variable_names,
-                    &result.feature_importance,
-                ),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("init_value", Value::Float(result.init_value)),
-                    ("learning_rate", Value::Float(result.learning_rate)),
-                    ("lambda", Value::Float(result.lambda)),
-                    ("alpha", Value::Float(result.alpha)),
-                    ("gamma", Value::Float(result.gamma)),
-                    ("r_squared", Value::Float(result.r_squared)),
-                    ("mse", Value::Float(result.mse)),
-                    ("n_trees", Value::Int(result.n_trees as i64)),
-                    ("max_depth", Value::Int(result.max_depth as i64)),
-                    ("n_obs", Value::Int(result.n_obs as i64)),
-                    ("n_features", Value::Int(result.n_features as i64)),
-                ]),
-            ),
+        if let Some(value) = opt_map.get("trees") {
+            plugin_options.insert("trees".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("lr") {
+            plugin_options.insert("lr".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("depth") {
+            plugin_options.insert("depth".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("lambda") {
+            plugin_options.insert("lambda".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("alpha") {
+            plugin_options.insert("alpha".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("gamma") {
+            plugin_options.insert("gamma".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("subsample") {
+            plugin_options.insert("subsample".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("colsample") {
+            plugin_options.insert("colsample".into(), value.clone());
+        }
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(g_formula.dependent),
+            Value::List(Arc::new(
+                g_formula.independents.into_iter().map(Value::Str).collect(),
+            )),
         ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "XgboostResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("xgboost", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "xgboost: no plugin registered for builtin 'xgboost' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
