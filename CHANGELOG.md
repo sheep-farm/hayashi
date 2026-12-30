@@ -265,6 +265,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `spatial_durbin`, `spatial_durbin_error` and `spatial_sar`/`sem` now run
   through `GreenersPlugin`; weight-matrix parsing and effect/fit tables are
   handled through the plugin model layer.
+- **Production/Bayesian plugin batch:** `sfa_production`/`sfa_cost`,
+  experimental `bayes_sfa_production`/`bayes_sfa_cost` and `bayes_lm` now run
+  through `GreenersPlugin` with posterior/coefficient tables and fit metadata.
 
 ### Changed
 

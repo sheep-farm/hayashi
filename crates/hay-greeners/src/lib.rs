@@ -326,6 +326,26 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "sfa_production",
+                function: "sfa_production",
+            },
+            PluginBuiltin {
+                name: "sfa_cost",
+                function: "sfa_cost",
+            },
+            PluginBuiltin {
+                name: "bayes_sfa_production",
+                function: "bayes_sfa_production",
+            },
+            PluginBuiltin {
+                name: "bayes_sfa_cost",
+                function: "bayes_sfa_cost",
+            },
+            PluginBuiltin {
+                name: "bayes_lm",
+                function: "bayes_lm",
+            },
+            PluginBuiltin {
                 name: "msvar",
                 function: "msvar",
             },
@@ -580,6 +600,11 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "sfa_production" => handle_sfa("production", args, options),
+            "sfa_cost" => handle_sfa("cost", args, options),
+            "bayes_sfa_production" => handle_bayes_sfa("production", args, options),
+            "bayes_sfa_cost" => handle_bayes_sfa("cost", args, options),
+            "bayes_lm" => handle_bayes_lm(args, options),
             "msvar" => handle_msvar(args, options),
             "favar" => handle_favar(args, options),
             "johansen_break" => handle_johansen_break(args, options),
@@ -5533,6 +5558,333 @@ fn parse_nonneg_option(
             "{context}: {key} must be a non-negative integer"
         ))),
     }
+}
+
+fn posterior_coef_table(
+    names: &[String],
+    mean: &[f64],
+    sd: &[f64],
+    ci_low: &[f64],
+    ci_high: &[f64],
+    p_positive: &[f64],
+) -> Result<PluginTable, PluginError> {
+    let name_col: ArrayRef = Arc::new(StringArray::from(
+        (0..mean.len())
+            .map(|index| {
+                names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{index}"))
+            })
+            .collect::<Vec<_>>(),
+    ));
+    let float_col = |values: &[f64]| -> ArrayRef { Arc::new(Float64Array::from(values.to_vec())) };
+    PluginTable::try_new(vec![
+        ("variable".to_string(), name_col),
+        ("mean".to_string(), float_col(mean)),
+        ("sd".to_string(), float_col(sd)),
+        ("ci_low".to_string(), float_col(ci_low)),
+        ("ci_high".to_string(), float_col(ci_high)),
+        ("p_positive".to_string(), float_col(p_positive)),
+    ])
+}
+
+fn handle_sfa(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "sfa_production: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("sfa_production: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("sfa_production: regressor list is empty"))?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "sfa_production",
+    )?;
+    let result = if kind == "production" {
+        greeners::stochastic_frontier::StochasticFrontier::fit_production(&y, &x, Some(x_names))
+    } else {
+        greeners::stochastic_frontier::StochasticFrontier::fit_cost(&y, &x, Some(x_names))
+    }
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let names: Vec<String> = std::iter::once("const".to_string())
+        .chain(
+            result
+                .variable_names
+                .clone()
+                .unwrap_or_default()
+                .into_iter(),
+        )
+        .collect();
+    let summary = format!(
+        "SFA({}), n={}, lambda={:.4}, gamma={:.4}",
+        result.model_type, result.n_obs, result.lambda, result.gamma
+    );
+    let display = result.to_string();
+    let coefficients = coef_table(
+        &names,
+        result.beta.as_slice().unwrap_or(&[]),
+        result.std_errors.as_slice().unwrap_or(&[]),
+        result.t_values.as_slice().unwrap_or(&[]),
+        result.p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("SfaResult", summary)
+        .with_coefficients(
+            names,
+            result.beta.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.fit.insert("sigma_v".into(), result.sigma_v);
+    model.fit.insert("sigma_u".into(), result.sigma_u);
+    model.fit.insert("sigma".into(), result.sigma);
+    model.fit.insert("lambda".into(), result.lambda);
+    model.fit.insert("gamma".into(), result.gamma);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model
+        .fit
+        .insert("mean_efficiency".into(), result.mean_efficiency);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "efficiency".into(),
+        PluginValue::float_array(result.efficiency.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("model_type", PluginValue::Text(result.model_type.clone())),
+            ("sigma_v", PluginValue::Float(result.sigma_v)),
+            ("sigma_u", PluginValue::Float(result.sigma_u)),
+            ("sigma", PluginValue::Float(result.sigma)),
+            ("lambda", PluginValue::Float(result.lambda)),
+            ("gamma", PluginValue::Float(result.gamma)),
+            ("log_likelihood", PluginValue::Float(result.log_likelihood)),
+            (
+                "mean_efficiency",
+                PluginValue::Float(result.mean_efficiency),
+            ),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_bayes_sfa(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["burn", "draws", "terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "bayes_sfa_production: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("bayes_sfa_production: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("bayes_sfa_production: regressor list is empty"))?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "bayes_sfa_production",
+    )?;
+    let n_burn = parse_nonneg_option(options, "burn", 1000, "bayes_sfa_production")?;
+    let n_draws = parse_nonneg_option(options, "draws", 2000, "bayes_sfa_production")?;
+    let result = if kind == "production" {
+        greeners::bayesian_sfa::BayesianSFA::fit_production(&y, &x, Some(x_names), n_burn, n_draws)
+    } else {
+        greeners::bayesian_sfa::BayesianSFA::fit_cost(&y, &x, Some(x_names), n_burn, n_draws)
+    }
+    .map_err(|error| PluginError::new(error.to_string()))?;
+    let names: Vec<String> = std::iter::once("const".to_string())
+        .chain(
+            result
+                .variable_names
+                .clone()
+                .unwrap_or_default()
+                .into_iter(),
+        )
+        .collect();
+    let summary = format!(
+        "BayesSFA({}), n={}, mean_eff={:.4}",
+        result.model_type, result.n_obs, result.mean_efficiency
+    );
+    let display = result.to_string();
+    let coefficients = posterior_coef_table(
+        &names,
+        result.beta.as_slice().unwrap_or(&[]),
+        result.beta_sd.as_slice().unwrap_or(&[]),
+        result.beta_ci_low.as_slice().unwrap_or(&[]),
+        result.beta_ci_high.as_slice().unwrap_or(&[]),
+        result.beta.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("BayesianSfaResult", summary).with_display(display);
+    model.fit.insert("sigma_v".into(), result.sigma_v);
+    model.fit.insert("sigma_u".into(), result.sigma_u);
+    model.fit.insert("lambda".into(), result.lambda);
+    model.fit.insert("gamma".into(), result.gamma);
+    model
+        .fit
+        .insert("mean_efficiency".into(), result.mean_efficiency);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_draws".into(), result.n_draws as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("model_type", PluginValue::Text(result.model_type.clone())),
+            ("sigma_v", PluginValue::Float(result.sigma_v)),
+            ("sigma_u", PluginValue::Float(result.sigma_u)),
+            ("lambda", PluginValue::Float(result.lambda)),
+            ("gamma", PluginValue::Float(result.gamma)),
+            (
+                "mean_efficiency",
+                PluginValue::Float(result.mean_efficiency),
+            ),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_draws", PluginValue::Int(result.n_draws as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_bayes_lm(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["terms"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "bayes_lm: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("bayes_lm: y column must be a string"))?;
+    let x_names = string_list(args.get(2))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("bayes_lm: regressor list is empty"))?;
+    let mut design_options = BTreeMap::new();
+    if let Some(terms) = options.get("terms") {
+        design_options.insert("terms".to_string(), terms.clone());
+    }
+    let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
+    let (y, x, _display_terms) = build_table_design(
+        table,
+        y_name,
+        Some(&x_value),
+        &design_options,
+        true,
+        "const",
+        "bayes_lm",
+    )?;
+    let result = greeners::bayesian_linear::BayesianLinear::fit(&y, &x, Some(x_names))
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let names: Vec<String> = std::iter::once("const".to_string())
+        .chain(result.variable_names.clone().into_iter())
+        .collect();
+    let ci_low = result.beta_ci.column(0).to_owned();
+    let ci_high = result.beta_ci.column(1).to_owned();
+    let sd = result.beta_cov.diag().mapv(f64::sqrt);
+    let summary = format!(
+        "BayesLM(sigma2={:.4}, R2={:.4}), n={}, pred={}",
+        result.sigma2, result.r_squared, result.n_obs, result.n_pred
+    );
+    let display = result.to_string();
+    let coefficients = posterior_coef_table(
+        &names,
+        result.beta.as_slice().unwrap_or(&[]),
+        sd.as_slice().unwrap_or(&[]),
+        ci_low.as_slice().unwrap_or(&[]),
+        ci_high.as_slice().unwrap_or(&[]),
+        result.p_positive.as_slice().unwrap_or(&[]),
+    )?;
+    let beta_cov = matrix_table(&result.beta_cov, &names)?;
+    let mut model = PluginModel::new("BayesianLinearResult", summary).with_display(display);
+    model.fit.insert("sigma2".into(), result.sigma2);
+    model.fit.insert("sigma2_shape".into(), result.sigma2_shape);
+    model.fit.insert("sigma2_scale".into(), result.sigma2_scale);
+    model.fit.insert("a_prior".into(), result.a_prior);
+    model.fit.insert("b_prior".into(), result.b_prior);
+    model.fit.insert("log_marginal".into(), result.log_marginal);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("n_pred".into(), result.n_pred as f64);
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model
+        .extras
+        .insert("beta_cov".into(), PluginValue::Table(beta_cov));
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("sigma2", PluginValue::Float(result.sigma2)),
+            ("sigma2_shape", PluginValue::Float(result.sigma2_shape)),
+            ("sigma2_scale", PluginValue::Float(result.sigma2_scale)),
+            ("a_prior", PluginValue::Float(result.a_prior)),
+            ("b_prior", PluginValue::Float(result.b_prior)),
+            ("log_marginal", PluginValue::Float(result.log_marginal)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("n_pred", PluginValue::Int(result.n_pred as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn handle_msvar(
