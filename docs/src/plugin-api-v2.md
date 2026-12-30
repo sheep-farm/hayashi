@@ -253,6 +253,12 @@ random effects are exposed as the `random_effects` extra table and fit
 metadata (`log_lik`, `aic`, `bic`, `var_resid`, `n_groups`) supports
 `glance()`, DAP, `ic()` and `esttab()` (`MixedLM`).
 
+`greeners::cancorr`, `greeners::summarize_w`, `greeners::hpfilter`,
+`greeners::bkfilter` and `greeners::cffilter` expose canonical correlation,
+weighted descriptive statistics and band-pass filters; filter result models
+carry trend/cycle series in extras and the host inserts the new DataFrame
+columns before returning the model.
+
 `greeners::nls_exp`, `greeners::nls_power`, `greeners::nls_logistic`,
 `greeners::nls_cobb_douglas` and `greeners::nls_ces` expose nonlinear least
 squares with plugin-side starting-value validation, prediction functions and
@@ -446,7 +452,8 @@ rejects direct Greeners data/formula references in core code.
 `spatial_sem`, `sfa_production`, `sfa_cost`, `bayes_sfa_production`,
 `bayes_sfa_cost`, `bayes_lm`, `eventstudy`, `double_ml`, `synthdid`, `cuped`,
 `dml_crossfit`, `bsc`, `causal_impact`, `nls_exp`, `nls_power`, `nls_logistic`,
-`nls_cobb_douglas` and `nls_ces` in this way, so registering it makes the corresponding
+`nls_cobb_douglas`, `nls_ces`, `cancorr`, `summarize_w`, `hpfilter`,
+`bkfilter` and `cffilter` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

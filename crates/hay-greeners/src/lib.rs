@@ -326,6 +326,26 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "cancorr",
+                function: "cancorr",
+            },
+            PluginBuiltin {
+                name: "summarize_w",
+                function: "summarize_w",
+            },
+            PluginBuiltin {
+                name: "hpfilter",
+                function: "hpfilter",
+            },
+            PluginBuiltin {
+                name: "bkfilter",
+                function: "bkfilter",
+            },
+            PluginBuiltin {
+                name: "cffilter",
+                function: "cffilter",
+            },
+            PluginBuiltin {
                 name: "nls_exp",
                 function: "nls_exp",
             },
@@ -648,6 +668,11 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "cancorr" => handle_cancorr(args, options),
+            "summarize_w" => handle_summarize_w(args, options),
+            "hpfilter" => handle_hpfilter(args, options),
+            "bkfilter" => handle_bkfilter(args, options),
+            "cffilter" => handle_cffilter(args, options),
             "nls_exp" => handle_nls("nls_exp", args, options),
             "nls_power" => handle_nls("nls_power", args, options),
             "nls_logistic" => handle_nls("nls_logistic", args, options),
@@ -5618,6 +5643,405 @@ fn parse_nonneg_option(
             "{context}: {key} must be a non-negative integer"
         ))),
     }
+}
+
+fn handle_cancorr(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["xvars", "yvars"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "cancorr: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let x_names = match string_list(args.get(1))? {
+        Some(names) => names,
+        None => string_list(options.get("xvars"))?.unwrap_or_default(),
+    };
+    let y_names = match string_list(args.get(2))? {
+        Some(names) => names,
+        None => string_list(options.get("yvars"))?.unwrap_or_default(),
+    };
+    if x_names.is_empty() || y_names.is_empty() {
+        return Err(PluginError::new("cancorr: xvars and yvars cannot be empty"));
+    }
+    let x_mat = table_column_matrix(table, &x_names, "cancorr")?;
+    let y_mat = table_column_matrix(table, &y_names, "cancorr")?;
+    let result = greeners::CanCorr::fit(&x_mat, &y_mat)
+        .map_err(|error| PluginError::new(format!("cancorr: {error}")))?;
+    let mut display = format!("{result}\n");
+    display.push_str(&format!("  X vars: {}\n", x_names.join(", ")));
+    display.push_str(&format!("  Y vars: {}\n", y_names.join(", ")));
+    let summary = format!(
+        "CanCorr(n={}), {} canonical correlations",
+        result.n_obs,
+        result.cancorr.len()
+    );
+    let weight_names =
+        |cols: usize| -> Vec<String> { (0..cols).map(|i| format!("can{}", i + 1)).collect() };
+    let mut model = PluginModel::new("CanCorrResult", summary).with_display(display);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("wilks_lambda".into(), result.wilks_lambda);
+    model.fit.insert("f_stat".into(), result.f_stat);
+    model.fit.insert("p_value".into(), result.p_value);
+    model.extras.insert(
+        "cancorr".into(),
+        PluginValue::float_array(result.cancorr.to_vec()),
+    );
+    model.extras.insert(
+        "x_weights".into(),
+        PluginValue::Table(matrix_table(
+            &result.x_weights,
+            &weight_names(result.x_weights.ncols()),
+        )?),
+    );
+    model.extras.insert(
+        "y_weights".into(),
+        PluginValue::Table(matrix_table(
+            &result.y_weights,
+            &weight_names(result.y_weights.ncols()),
+        )?),
+    );
+    model.extras.insert(
+        "wilks_lambda".into(),
+        PluginValue::Float(result.wilks_lambda),
+    );
+    model
+        .extras
+        .insert("f_stat".into(), PluginValue::Float(result.f_stat));
+    model
+        .extras
+        .insert("p_value".into(), PluginValue::Float(result.p_value));
+    model
+        .extras
+        .insert("n_obs".into(), PluginValue::Int(result.n_obs as i64));
+    model.extras.insert(
+        "x_vars".into(),
+        PluginValue::List(x_names.into_iter().map(PluginValue::Text).collect()),
+    );
+    model.extras.insert(
+        "y_vars".into(),
+        PluginValue::List(y_names.into_iter().map(PluginValue::Text).collect()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("wilks_lambda", PluginValue::Float(result.wilks_lambda)),
+            ("f_stat", PluginValue::Float(result.f_stat)),
+            ("p_value", PluginValue::Float(result.p_value)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_summarize_w(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["weight", "weights", "w", "mu0", "alpha"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "summarize_w: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("summarize_w: variable name must be a string"))?;
+    let data = Array1::from(column_f64(table, var_name)?);
+    let weight_name = options
+        .get("weight")
+        .or_else(|| options.get("weights").or_else(|| options.get("w")));
+    let weights: Option<Array1<f64>> = match weight_name {
+        Some(PluginValue::Text(name)) => Some(Array1::from(column_f64(table, name)?)),
+        _ => None,
+    };
+    let ds = greeners::DescrStatsW::new(&data, weights.as_ref())
+        .map_err(|error| PluginError::new(format!("summarize_w: {error}")))?;
+    let mu0 = match options.get("mu0") {
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        None | Some(PluginValue::Nil) => 0.0,
+        _ => return Err(PluginError::new("summarize_w: mu0 must be numeric")),
+    };
+    let alpha = match options.get("alpha") {
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        None | Some(PluginValue::Nil) => 0.05,
+        _ => return Err(PluginError::new("summarize_w: alpha must be numeric")),
+    };
+    let (t_stat, t_p) = ds
+        .ttest_mean(mu0)
+        .map_err(|error| PluginError::new(format!("summarize_w t-test: {error}")))?;
+    let (ci_lo, ci_hi) = ds
+        .conf_int_mean(alpha)
+        .map_err(|error| PluginError::new(format!("summarize_w CI: {error}")))?;
+    let label = if weights.is_some() {
+        "(weighted)"
+    } else {
+        "(equal weights)"
+    };
+    let mut display = String::new();
+    display.push_str(&format!(
+        "\n{:=^60}\n",
+        format!(" DescrStats {label} — {var_name} ")
+    ));
+    display.push_str(&format!(
+        "{:<20} {:>12}   {:<20} {:>12}\n",
+        "N",
+        ds.nobs as usize,
+        "Σ weights",
+        format!("{:.2}", ds.sum_weights)
+    ));
+    display.push_str(&format!(
+        "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
+        "Mean", ds.mean, "Std Dev", ds.std
+    ));
+    display.push_str(&format!(
+        "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
+        "Min", ds.min, "Max", ds.max
+    ));
+    display.push_str(&format!(
+        "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
+        "P25", ds.q25, "Median", ds.median
+    ));
+    display.push_str(&format!(
+        "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
+        "P75", ds.q75, "Variance", ds.var
+    ));
+    display.push_str(&format!(
+        "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
+        "Skewness", ds.skewness, "Kurtosis", ds.kurtosis
+    ));
+    display.push_str(&format!("{:-^60}\n", ""));
+    display.push_str(&format!(
+        "  t-test H₀: μ = {:.4}    t = {:.4}   p = {:.4}\n",
+        mu0, t_stat, t_p
+    ));
+    display.push_str(&format!(
+        "  CI {}%: [{:.6}, {:.6}]\n",
+        ((1.0 - alpha) * 100.0) as usize,
+        ci_lo,
+        ci_hi
+    ));
+    display.push_str(&format!("{:=^60}\n", ""));
+    let summary = format!(
+        "DescrStatsW{label}, n={}, mean={:.4}, t={:.4}, p={:.4}",
+        ds.nobs as usize, ds.mean, t_stat, t_p
+    );
+    let mut model = PluginModel::new("DescrStatsWResult", summary).with_display(display);
+    model.fit.insert("n".into(), ds.nobs);
+    model.fit.insert("sum_weights".into(), ds.sum_weights);
+    model.fit.insert("mean".into(), ds.mean);
+    model.fit.insert("std".into(), ds.std);
+    model.fit.insert("min".into(), ds.min);
+    model.fit.insert("max".into(), ds.max);
+    model.fit.insert("p25".into(), ds.q25);
+    model.fit.insert("median".into(), ds.median);
+    model.fit.insert("p75".into(), ds.q75);
+    model.fit.insert("variance".into(), ds.var);
+    model.fit.insert("skewness".into(), ds.skewness);
+    model.fit.insert("kurtosis".into(), ds.kurtosis);
+    model.fit.insert("t_stat".into(), t_stat);
+    model.fit.insert("t_pvalue".into(), t_p);
+    model.fit.insert("ci_low".into(), ci_lo);
+    model.fit.insert("ci_high".into(), ci_hi);
+    model.fit.insert("mu0".into(), mu0);
+    model.fit.insert("alpha".into(), alpha);
+    model
+        .extras
+        .insert("variable".into(), PluginValue::Text(var_name.to_string()));
+    model
+        .extras
+        .insert("weight".into(), PluginValue::Text(label.to_string()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("n", PluginValue::Int(ds.nobs as i64)),
+            ("sum_weights", PluginValue::Float(ds.sum_weights)),
+            ("mean", PluginValue::Float(ds.mean)),
+            ("std", PluginValue::Float(ds.std)),
+            ("min", PluginValue::Float(ds.min)),
+            ("max", PluginValue::Float(ds.max)),
+            ("p25", PluginValue::Float(ds.q25)),
+            ("median", PluginValue::Float(ds.median)),
+            ("p75", PluginValue::Float(ds.q75)),
+            ("variance", PluginValue::Float(ds.var)),
+            ("skewness", PluginValue::Float(ds.skewness)),
+            ("kurtosis", PluginValue::Float(ds.kurtosis)),
+            ("t_stat", PluginValue::Float(t_stat)),
+            ("t_pvalue", PluginValue::Float(t_p)),
+            ("ci_low", PluginValue::Float(ci_lo)),
+            ("ci_high", PluginValue::Float(ci_hi)),
+            ("mu0", PluginValue::Float(mu0)),
+            ("alpha", PluginValue::Float(alpha)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_hpfilter(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lambda", "df_name"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "hpfilter: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("hpfilter: variable name must be a string"))?;
+    let lambda = match options.get("lambda") {
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        None | Some(PluginValue::Nil) => 1600.0,
+        _ => return Err(PluginError::new("hpfilter: lambda must be numeric")),
+    };
+    let df_name = option_string(options, "df_name")?.unwrap_or_default();
+    let series = Array1::from(column_f64(table, var_name)?);
+    let (trend, cycle) = greeners::TimeSeries::hp_filter(&series, lambda)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let trend_name = format!("{var_name}_trend");
+    let cycle_name = format!("{var_name}_cycle");
+    let display =
+        format!("hpfilter: λ={lambda}  →  {trend_name} and {cycle_name} added to {df_name}\n");
+    let summary = format!("HPFilter λ={lambda}, {var_name} → {trend_name}/{cycle_name}");
+    let mut model = PluginModel::new("HPFilterResult", summary).with_display(display);
+    model.fit.insert("lambda".into(), lambda);
+    model
+        .extras
+        .insert("trend".into(), PluginValue::float_array(trend.to_vec()));
+    model
+        .extras
+        .insert("cycle".into(), PluginValue::float_array(cycle.to_vec()));
+    model
+        .extras
+        .insert("trend_name".into(), PluginValue::Text(trend_name.clone()));
+    model
+        .extras
+        .insert("cycle_name".into(), PluginValue::Text(cycle_name.clone()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("lambda", PluginValue::Float(lambda)),
+            ("trend_name", PluginValue::Text(trend_name)),
+            ("cycle_name", PluginValue::Text(cycle_name)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_bkfilter(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["low", "high", "k", "df_name"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "bkfilter: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("bkfilter: variable name must be a string"))?;
+    let low = parse_nonneg_option(options, "low", 6, "bkfilter")?;
+    let high = parse_nonneg_option(options, "high", 32, "bkfilter")?;
+    let k = parse_nonneg_option(options, "k", 12, "bkfilter")?;
+    let df_name = option_string(options, "df_name")?.unwrap_or_default();
+    let series = Array1::from(column_f64(table, var_name)?);
+    let cycle = greeners::TimeSeries::bk_filter(&series, low, high, k)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let cycle_name = format!("{var_name}_cycle");
+    let display =
+        format!("bkfilter: periods [{low},{high}] k={k}  →  {cycle_name} added to {df_name}\n");
+    let summary = format!("BKFilter [{low},{high}] k={k}, {var_name} → {cycle_name}");
+    let mut model = PluginModel::new("BKFilterResult", summary).with_display(display);
+    model.fit.insert("low".into(), low as f64);
+    model.fit.insert("high".into(), high as f64);
+    model.fit.insert("k".into(), k as f64);
+    model
+        .extras
+        .insert("cycle".into(), PluginValue::float_array(cycle.to_vec()));
+    model
+        .extras
+        .insert("cycle_name".into(), PluginValue::Text(cycle_name.clone()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("low", PluginValue::Int(low as i64)),
+            ("high", PluginValue::Int(high as i64)),
+            ("k", PluginValue::Int(k as i64)),
+            ("cycle_name", PluginValue::Text(cycle_name)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_cffilter(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["low", "high", "drift", "df_name"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "cffilter: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("cffilter: variable name must be a string"))?;
+    let low = parse_nonneg_option(options, "low", 6, "cffilter")?;
+    let high = parse_nonneg_option(options, "high", 32, "cffilter")?;
+    let drift = matches!(options.get("drift"), Some(PluginValue::Bool(true)));
+    let df_name = option_string(options, "df_name")?.unwrap_or_default();
+    let series = Array1::from(column_f64(table, var_name)?);
+    let cycle = greeners::TimeSeries::cf_filter(&series, low, high, drift)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let cycle_name = format!("{var_name}_cycle");
+    let display = format!(
+        "cffilter: periods [{low},{high}] drift={drift}  →  {cycle_name} added to {df_name}\n"
+    );
+    let summary = format!("CFFilter [{low},{high}] drift={drift}, {var_name} → {cycle_name}");
+    let mut model = PluginModel::new("CFFilterResult", summary).with_display(display);
+    model.fit.insert("low".into(), low as f64);
+    model.fit.insert("high".into(), high as f64);
+    model
+        .extras
+        .insert("drift".into(), PluginValue::Bool(drift));
+    model
+        .extras
+        .insert("cycle".into(), PluginValue::float_array(cycle.to_vec()));
+    model
+        .extras
+        .insert("cycle_name".into(), PluginValue::Text(cycle_name.clone()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("low", PluginValue::Int(low as i64)),
+            ("high", PluginValue::Int(high as i64)),
+            ("drift", PluginValue::Bool(drift)),
+            ("cycle_name", PluginValue::Text(cycle_name)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn handle_nls(

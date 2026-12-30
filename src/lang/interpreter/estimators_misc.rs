@@ -293,74 +293,17 @@ impl Interpreter {
                 "cancorr: xvars and yvars cannot be empty".into(),
             ));
         }
-        let n = df.n_rows();
-        let px = x_names.len();
-        let py = y_names.len();
-        let mut x_mat = ndarray::Array2::<f64>::zeros((n, px));
-        let mut y_mat = ndarray::Array2::<f64>::zeros((n, py));
-        for (j, name) in x_names.iter().enumerate() {
-            let c = get_col_f64(&df, name)?;
-            for (i, &v) in c.iter().enumerate() {
-                x_mat[[i, j]] = v;
-            }
-        }
-        for (j, name) in y_names.iter().enumerate() {
-            let c = get_col_f64(&df, name)?;
-            for (i, &v) in c.iter().enumerate() {
-                y_mat[[i, j]] = v;
-            }
-        }
-        let result = greeners::CanCorr::fit(&x_mat, &y_mat)
-            .map_err(|e| self.rt_err(format!("cancorr: {e}")))?;
-        let mut display = format!("{result}\n");
-        display.push_str(&format!("  X vars: {}\n", x_names.join(", ")));
-        display.push_str(&format!("  Y vars: {}\n", y_names.join(", ")));
-        let summary = format!(
-            "CanCorr(n={}), {} canonical correlations",
-            result.n_obs,
-            result.cancorr.len()
-        );
-        let x_weight_names: Vec<String> = (0..result.x_weights.ncols())
-            .map(|i| format!("can{}", i + 1))
-            .collect();
-        let y_weight_names: Vec<String> = (0..result.y_weights.ncols())
-            .map(|i| format!("can{}", i + 1))
-            .collect();
-        let fields = vec![
-            (
-                "cancorr".into(),
-                model_expansion::array1_to_series("cancorr", &result.cancorr),
-            ),
-            (
-                "x_weights".into(),
-                model_expansion::array2_to_dataframe_named(&result.x_weights, &x_weight_names),
-            ),
-            (
-                "y_weights".into(),
-                model_expansion::array2_to_dataframe_named(&result.y_weights, &y_weight_names),
-            ),
-            ("wilks_lambda".into(), Value::Float(result.wilks_lambda)),
-            ("f_stat".into(), Value::Float(result.f_stat)),
-            ("p_value".into(), Value::Float(result.p_value)),
-            ("n_obs".into(), Value::Int(result.n_obs as i64)),
-            (
-                "x_vars".into(),
-                Value::List(Arc::new(
-                    x_names.iter().map(|s| Value::Str(s.clone())).collect(),
-                )),
-            ),
-            (
-                "y_vars".into(),
-                Value::List(Arc::new(
-                    y_names.iter().map(|s| Value::Str(s.clone())).collect(),
-                )),
-            ),
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(x_names.into_iter().map(Value::Str).collect())),
+            Value::List(Arc::new(y_names.into_iter().map(Value::Str).collect())),
         ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "CanCorrResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("cancorr", plugin_args, HashMap::new())? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "cancorr: no plugin registered for builtin 'cancorr' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -396,115 +339,19 @@ impl Interpreter {
                 ))
             }
         };
-        let data = get_col_f64(&df, &var_name)?;
-        let weights = match opt_map
-            .get("weight")
-            .or_else(|| opt_map.get("weights").or_else(|| opt_map.get("w")))
-        {
-            Some(Value::Str(wname)) => {
-                let wc = get_col_f64(&df, wname)?;
-                Some(ndarray::Array1::from(wc.to_vec()))
+        let mut plugin_options = HashMap::new();
+        for key in ["weight", "weights", "w", "mu0", "alpha"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-            _ => None,
-        };
-        let w_ref = weights.as_ref();
-        let ds = greeners::DescrStatsW::new(&ndarray::Array1::from(data.to_vec()), w_ref)
-            .map_err(|e| self.rt_err(format!("summarize_w: {e}")))?;
-        let mu0 = match opt_map.get("mu0") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 0.0,
-        };
-        let alpha = match opt_map.get("alpha") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 0.05,
-        };
-        let (t_stat, t_p) = ds
-            .ttest_mean(mu0)
-            .map_err(|e| self.rt_err(format!("summarize_w t-test: {e}")))?;
-        let (ci_lo, ci_hi) = ds
-            .conf_int_mean(alpha)
-            .map_err(|e| self.rt_err(format!("summarize_w CI: {e}")))?;
-        let label = w_ref.map_or("(equal weights)".to_string(), |_| "(weighted)".to_string());
-        let mut display = String::new();
-        display.push_str(&format!(
-            "\n{:=^60}\n",
-            format!(" DescrStats {label} — {var_name} ")
-        ));
-        display.push_str(&format!(
-            "{:<20} {:>12}   {:<20} {:>12}\n",
-            "N",
-            ds.nobs as usize,
-            "Σ weights",
-            format!("{:.2}", ds.sum_weights)
-        ));
-        display.push_str(&format!(
-            "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
-            "Mean", ds.mean, "Std Dev", ds.std
-        ));
-        display.push_str(&format!(
-            "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
-            "Min", ds.min, "Max", ds.max
-        ));
-        display.push_str(&format!(
-            "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
-            "P25", ds.q25, "Median", ds.median
-        ));
-        display.push_str(&format!(
-            "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
-            "P75", ds.q75, "Variance", ds.var
-        ));
-        display.push_str(&format!(
-            "{:<20} {:>12.6}   {:<20} {:>12.6}\n",
-            "Skewness", ds.skewness, "Kurtosis", ds.kurtosis
-        ));
-        display.push_str(&format!("{:-^60}\n", ""));
-        display.push_str(&format!(
-            "  t-test H₀: μ = {:.4}    t = {:.4}   p = {:.4}\n",
-            mu0, t_stat, t_p
-        ));
-        display.push_str(&format!(
-            "  CI {}%: [{:.6}, {:.6}]\n",
-            ((1.0 - alpha) * 100.0) as usize,
-            ci_lo,
-            ci_hi
-        ));
-        display.push_str(&format!("{:=^60}\n", ""));
-        let summary = format!(
-            "DescrStatsW({label}), n={}, mean={:.4}, t={:.4}, p={:.4}",
-            ds.nobs as usize, ds.mean, t_stat, t_p
-        );
-        let fit = model_expansion::fit_dict(&[
-            ("n", Value::Int(ds.nobs as i64)),
-            ("sum_weights", Value::Float(ds.sum_weights)),
-            ("mean", Value::Float(ds.mean)),
-            ("std", Value::Float(ds.std)),
-            ("min", Value::Float(ds.min)),
-            ("max", Value::Float(ds.max)),
-            ("p25", Value::Float(ds.q25)),
-            ("median", Value::Float(ds.median)),
-            ("p75", Value::Float(ds.q75)),
-            ("variance", Value::Float(ds.var)),
-            ("skewness", Value::Float(ds.skewness)),
-            ("kurtosis", Value::Float(ds.kurtosis)),
-            ("t_stat", Value::Float(t_stat)),
-            ("t_pvalue", Value::Float(t_p)),
-            ("ci_low", Value::Float(ci_lo)),
-            ("ci_high", Value::Float(ci_hi)),
-            ("mu0", Value::Float(mu0)),
-            ("alpha", Value::Float(alpha)),
-        ]);
-        let fields = vec![
-            ("variable".into(), Value::Str(var_name.clone())),
-            ("weight".into(), Value::Str(label)),
-            ("fit".into(), fit),
-        ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "DescrStatsWResult",
-            fields,
+        }
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(var_name)];
+        if let Some(value) = self.call_builtin_plugin("summarize_w", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "summarize_w: no plugin registered for builtin 'summarize_w' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
@@ -1627,51 +1474,41 @@ impl Interpreter {
                 ))
             }
         };
-        let lambda = match opt_map.get("lambda") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 1600.0,
-        };
-        let series = ndarray::Array1::from(get_col_f64(&df, &var_name)?.to_vec());
-        let (trend, cycle) = greeners::TimeSeries::hp_filter(&series, lambda)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("lambda") {
+            plugin_options.insert("lambda".into(), value.clone());
+        }
+        plugin_options.insert("df_name".into(), Value::Str(df_name.clone()));
+        let plugin_args = vec![Value::DataFrame(df.clone()), Value::Str(var_name.clone())];
+        let value = self
+            .call_builtin_plugin("hpfilter", plugin_args, plugin_options)?
+            .ok_or_else(|| {
+                HayashiError::Runtime(
+                    "hpfilter: no plugin registered for builtin 'hpfilter' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                )
+            })?;
+        let view = value.to_model_view().ok_or_else(|| {
+            HayashiError::Runtime("hpfilter: plugin returned a non-model value".into())
+        })?;
+        let trend = view
+            .extra_vec("trend")
+            .ok_or_else(|| HayashiError::Runtime("hpfilter: plugin model missing trend".into()))?;
+        let cycle = view
+            .extra_vec("cycle")
+            .ok_or_else(|| HayashiError::Runtime("hpfilter: plugin model missing cycle".into()))?;
         let trend_name = format!("{var_name}_trend");
         let cycle_name = format!("{var_name}_cycle");
-        let trend_series = model_expansion::array1_to_series("trend", &trend);
-        let cycle_series = model_expansion::array1_to_series("cycle", &cycle);
         Arc::make_mut(&mut df)
-            .insert(trend_name.clone(), trend)
+            .insert(trend_name, ndarray::Array1::from(trend))
             .map_err(|e: hay_data::DataError| HayashiError::Runtime(e.to_string()))?;
         Arc::make_mut(&mut df)
-            .insert(cycle_name.clone(), cycle)
+            .insert(cycle_name, ndarray::Array1::from(cycle))
             .map_err(|e: hay_data::DataError| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!(
-            "hpfilter: λ={lambda}  →  {trend_name} and {cycle_name} added to {df_name}\n"
-        ));
-        let summary = format!("HPFilter λ={lambda}, {var_name} → {trend_name}/{cycle_name}");
-        let fit = model_expansion::fit_dict(&[
-            ("lambda", Value::Float(lambda)),
-            ("trend_name", Value::Str(trend_name.clone())),
-            ("cycle_name", Value::Str(cycle_name.clone())),
-        ]);
-        let fields = vec![
-            ("fit".into(), fit),
-            ("trend".into(), trend_series),
-            ("cycle".into(), cycle_series),
-            ("trend_name".into(), Value::Str(trend_name)),
-            ("cycle_name".into(), Value::Str(cycle_name)),
-        ];
         self.env.set(&df_name, Value::DataFrame(df))?;
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "HPFilterResult",
-            fields,
-        ))
+        Ok(value)
     }
 
-    #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn bkfilter(
         &mut self,
@@ -1705,55 +1542,36 @@ impl Interpreter {
                 ))
             }
         };
-        let low = match opt_map.get("low") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 6,
-        };
-        let high = match opt_map.get("high") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 32,
-        };
-        let k = match opt_map.get("k") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 12,
-        };
-        let series = ndarray::Array1::from(get_col_f64(&df, &var_name)?.to_vec());
-        let cycle = greeners::TimeSeries::bk_filter(&series, low, high, k)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let mut plugin_options = HashMap::new();
+        for key in ["low", "high", "k"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        plugin_options.insert("df_name".into(), Value::Str(df_name.clone()));
+        let plugin_args = vec![Value::DataFrame(df.clone()), Value::Str(var_name.clone())];
+        let value = self
+            .call_builtin_plugin("bkfilter", plugin_args, plugin_options)?
+            .ok_or_else(|| {
+                HayashiError::Runtime(
+                    "bkfilter: no plugin registered for builtin 'bkfilter' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                )
+            })?;
+        let view = value.to_model_view().ok_or_else(|| {
+            HayashiError::Runtime("bkfilter: plugin returned a non-model value".into())
+        })?;
+        let cycle = view
+            .extra_vec("cycle")
+            .ok_or_else(|| HayashiError::Runtime("bkfilter: plugin model missing cycle".into()))?;
         let cycle_name = format!("{var_name}_cycle");
-        let cycle_series = model_expansion::array1_to_series("cycle", &cycle);
         Arc::make_mut(&mut df)
-            .insert(cycle_name.clone(), cycle)
+            .insert(cycle_name, ndarray::Array1::from(cycle))
             .map_err(|e: hay_data::DataError| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!(
-            "bkfilter: periods [{low},{high}] k={k}  →  {cycle_name} added to {df_name}\n"
-        ));
-        let summary = format!("BKFilter [{low},{high}] k={k}, {var_name} → {cycle_name}");
-        let fit = model_expansion::fit_dict(&[
-            ("low", Value::Int(low as i64)),
-            ("high", Value::Int(high as i64)),
-            ("k", Value::Int(k as i64)),
-            ("cycle_name", Value::Str(cycle_name.clone())),
-        ]);
-        let fields = vec![
-            ("fit".into(), fit),
-            ("cycle".into(), cycle_series),
-            ("cycle_name".into(), Value::Str(cycle_name)),
-        ];
         self.env.set(&df_name, Value::DataFrame(df))?;
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "BKFilterResult",
-            fields,
-        ))
+        Ok(value)
     }
 
-    #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn cffilter(
         &mut self,
@@ -1787,51 +1605,36 @@ impl Interpreter {
                 ))
             }
         };
-        let low = match opt_map.get("low") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 6,
-        };
-        let high = match opt_map.get("high") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 32,
-        };
-        let drift = matches!(opt_map.get("drift"), Some(Value::Bool(true)));
-        let series = ndarray::Array1::from(get_col_f64(&df, &var_name)?.to_vec());
-        let cycle = greeners::TimeSeries::cf_filter(&series, low, high, drift)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let mut plugin_options = HashMap::new();
+        for key in ["low", "high", "drift"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
+            }
+        }
+        plugin_options.insert("df_name".into(), Value::Str(df_name.clone()));
+        let plugin_args = vec![Value::DataFrame(df.clone()), Value::Str(var_name.clone())];
+        let value = self
+            .call_builtin_plugin("cffilter", plugin_args, plugin_options)?
+            .ok_or_else(|| {
+                HayashiError::Runtime(
+                    "cffilter: no plugin registered for builtin 'cffilter' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                )
+            })?;
+        let view = value.to_model_view().ok_or_else(|| {
+            HayashiError::Runtime("cffilter: plugin returned a non-model value".into())
+        })?;
+        let cycle = view
+            .extra_vec("cycle")
+            .ok_or_else(|| HayashiError::Runtime("cffilter: plugin model missing cycle".into()))?;
         let cycle_name = format!("{var_name}_cycle");
-        let cycle_series = model_expansion::array1_to_series("cycle", &cycle);
         Arc::make_mut(&mut df)
-            .insert(cycle_name.clone(), cycle)
+            .insert(cycle_name, ndarray::Array1::from(cycle))
             .map_err(|e: hay_data::DataError| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!(
-            "cffilter: periods [{low},{high}] drift={drift}  →  {cycle_name} added to {df_name}\n"
-        ));
-        let summary = format!("CFFilter [{low},{high}] drift={drift}, {var_name} → {cycle_name}");
-        let fit = model_expansion::fit_dict(&[
-            ("low", Value::Int(low as i64)),
-            ("high", Value::Int(high as i64)),
-            ("drift", Value::Bool(drift)),
-            ("cycle_name", Value::Str(cycle_name.clone())),
-        ]);
-        let fields = vec![
-            ("fit".into(), fit),
-            ("cycle".into(), cycle_series),
-            ("cycle_name".into(), Value::Str(cycle_name)),
-        ];
         self.env.set(&df_name, Value::DataFrame(df))?;
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "CFFilterResult",
-            fields,
-        ))
+        Ok(value)
     }
 
-    #[cfg(feature = "greeners-ols")]
     #[cfg(feature = "greeners-ols")]
     pub(super) fn ridge(
         &mut self,

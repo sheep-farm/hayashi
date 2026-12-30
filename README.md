@@ -728,7 +728,7 @@ Available plugins:
 
 ```bash
 cargo build --release      # optimized binary -> target/release/hay
-cargo test                 # 884 tests, <1s
+cargo test                 # 885 tests, <1s
 ```
 
 63 example scripts in `examples/`, all passing.

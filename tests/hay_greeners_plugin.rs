@@ -1067,3 +1067,31 @@ assert(abs(glance(dfp)["r_squared"][0] - glance(fp)["r_squared"][0]) < 1e-8, "di
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_misc_stats_and_filter_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0],
+  "x": [2.0,4.0,5.0,4.0,5.0,7.0,8.0,9.0,10.0,12.0],
+  "w": [1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0]
+})
+let cc = cancorr(df, xvars=["x"], yvars=["y"])
+assert(glance(cc)["n_obs"][0] == 10, "cancorr n")
+assert(abs(cc.wilks_lambda) >= 0.0, "cancorr lambda")
+let dcc = greeners::cancorr(df, xvars=["x"], yvars=["y"])
+assert(abs(glance(dcc)["wilks_lambda"][0] - glance(cc)["wilks_lambda"][0]) < 1e-8, "direct cancorr matches")
+
+let sw = summarize_w(df, y, weight="w")
+assert(abs(sw.fit["mean"] - 5.5) < 1e-8, "summarize_w mean")
+let dsw = greeners::summarize_w(df, "y", weight="w")
+assert(abs(glance(dsw)["mean"][0] - glance(sw)["mean"][0]) < 1e-8, "direct summarize_w matches")
+
+let hp = hpfilter(df, y, lambda=1600)
+assert(hp.trend_name == "y_trend", "hpfilter trend name")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

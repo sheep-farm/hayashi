@@ -275,6 +275,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **NLS plugin:** `nls_exp`, `nls_power`, `nls_logistic`, `nls_cobb_douglas`
   and `nls_ces` now run through `GreenersPlugin` with native prediction
   functions, residual/fitted series and convergence metadata.
+- **Stats/filter plugin batch:** `cancorr`, `summarize_w`, `hpfilter`,
+  `bkfilter` and `cffilter` now run through `GreenersPlugin`; filter models
+  expose trend/cycle series in extras while the host maintains DataFrame
+  column insertion behavior.
 
 ### Changed
 
