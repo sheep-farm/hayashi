@@ -376,6 +376,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Cross-section estimator adapters moved to `hay-econ`:** `ols`/`reg`/
+  `regress`, `iv`, `qreg`, `wls`, `testparm`, `anova` and `manova` now live in
+  `crates/hay-econ/src/cross_section.rs`; the core `estimators_micro` module
+  no longer contains their formula/options adaptation. Extension builtin
+  aliases were also cleaned so cfg feature names cannot shadow commands.
 - **Panel, time-series, causal and ML estimator adapters moved to `hay-econ`:**
   panel commands (`panel_tobit`, `panel_heckman`, `panel_qreg`, `fmols`,
   `pstr`, `pvar`, `fcoef`, `mfvar`, `fapanel`), time-series commands

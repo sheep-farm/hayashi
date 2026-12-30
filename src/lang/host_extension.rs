@@ -199,6 +199,13 @@ impl<'a> HostContext<'a> {
     ) -> Result<(f64, f64, f64)> {
         self.interp.ols_delta_method(ols, grad, g_hat)
     }
+    pub fn ols_f_test(
+        &mut self,
+        ols: &crate::lang::interpreter::ols_view::OlsView,
+        indices: &[usize],
+    ) -> Result<(f64, f64)> {
+        self.interp.ols_f_test(ols, indices)
+    }
 
     pub fn t_critical_95(df: f64) -> f64 {
         crate::lang::interpreter::t_critical_95(df)
