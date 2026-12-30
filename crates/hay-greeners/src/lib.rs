@@ -5630,13 +5630,7 @@ fn handle_sfa(
     }
     .map_err(|error| PluginError::new(error.to_string()))?;
     let names: Vec<String> = std::iter::once("const".to_string())
-        .chain(
-            result
-                .variable_names
-                .clone()
-                .unwrap_or_default()
-                .into_iter(),
-        )
+        .chain(result.variable_names.clone().unwrap_or_default())
         .collect();
     let summary = format!(
         "SFA({}), n={}, lambda={:.4}, gamma={:.4}",
@@ -5742,13 +5736,7 @@ fn handle_bayes_sfa(
     }
     .map_err(|error| PluginError::new(error.to_string()))?;
     let names: Vec<String> = std::iter::once("const".to_string())
-        .chain(
-            result
-                .variable_names
-                .clone()
-                .unwrap_or_default()
-                .into_iter(),
-        )
+        .chain(result.variable_names.clone().unwrap_or_default())
         .collect();
     let summary = format!(
         "BayesSFA({}), n={}, mean_eff={:.4}",
@@ -5831,7 +5819,7 @@ fn handle_bayes_lm(
     let result = greeners::bayesian_linear::BayesianLinear::fit(&y, &x, Some(x_names))
         .map_err(|error| PluginError::new(error.to_string()))?;
     let names: Vec<String> = std::iter::once("const".to_string())
-        .chain(result.variable_names.clone().into_iter())
+        .chain(result.variable_names.clone())
         .collect();
     let ci_low = result.beta_ci.column(0).to_owned();
     let ci_high = result.beta_ci.column(1).to_owned();
