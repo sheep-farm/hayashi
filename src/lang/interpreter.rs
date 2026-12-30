@@ -878,7 +878,10 @@ impl Interpreter {
         Ok(ret)
     }
 
-    fn dict_to_dataframe(&self, map: &HashMap<String, Value>) -> Result<hay_data::DataFrame> {
+    pub(super) fn dict_to_dataframe(
+        &self,
+        map: &HashMap<String, Value>,
+    ) -> Result<hay_data::DataFrame> {
         let mut columns: indexmap::IndexMap<String, hay_data::Column> = indexmap::IndexMap::new();
         let mut expected_len: Option<usize> = None;
 

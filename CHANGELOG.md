@@ -376,6 +376,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Margins moved to `hay-econ`:** `margins()` and `marginsplot()` language
+  orchestration, option parsing (`dydx`, `at_`, `threshold`, `groups`,
+  `width`), DataFrame assembly and display moved out of the core into
+  `crates/hay-econ/src/margins.rs`. Numerical work stays in the plugin peer
+  operations (`margins_peer` and `predict`).
 - **Generic host extension point and `hay-econ` crate:** the neutral core now
   exposes `HostExtension`/`HostContext` so hosts can register language-level
   commands without the core depending on econometrics adapters. The new

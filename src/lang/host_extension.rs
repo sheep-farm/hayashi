@@ -97,6 +97,9 @@ impl<'a> HostContext<'a> {
     pub fn matrix_value_table(&self, prefix: &str, matrix: &Array2<f64>) -> Result<Value> {
         self.interp.matrix_value_table(prefix, matrix)
     }
+    pub fn dict_to_dataframe(&self, map: &HashMap<String, Value>) -> Result<DataFrame> {
+        self.interp.dict_to_dataframe(map)
+    }
 
     pub fn print(&self, text: &str) {
         crate::print_output(text);

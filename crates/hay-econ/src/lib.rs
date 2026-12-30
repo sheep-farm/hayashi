@@ -6,6 +6,7 @@
 
 mod diagnostics;
 mod iv;
+mod margins;
 
 use hayashi_lang::lang::ast::{Expr, Opt};
 use hayashi_lang::lang::error::Result;
@@ -48,6 +49,9 @@ impl HostExtension for EconExtension {
             "hltest",
             "linktest",
             "influence",
+            "margins",
+            "marginsplot",
+            "margins_plot",
         ]
     }
 
@@ -56,7 +60,7 @@ impl HostExtension for EconExtension {
         host: &mut HostContext<'_>,
         func: &str,
         args: &[Expr],
-        _opts: &[Opt],
+        opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Option<Value>> {
         let value = match func {
@@ -74,6 +78,8 @@ impl HostExtension for EconExtension {
             }
             "linktest" => Some(diagnostics::linktest(host, args)?),
             "influence" => Some(diagnostics::influence(host, args)?),
+            "margins" => Some(margins::margins(host, args, opts, opt_map)?),
+            "marginsplot" | "margins_plot" => Some(margins::marginsplot(host, args, opt_map)?),
             _ => None,
         };
         Ok(value)
