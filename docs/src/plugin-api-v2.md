@@ -545,6 +545,25 @@ kernels instead of requiring interpreted loops in Hayashi scripts:
 All accept neutral numeric columns/tables and return neutral lists/tables
 without C ABI/JSON boundaries.
 
+## Formal contracts
+
+`hay_plugin_api::contracts` is the single source of truth for the boundary
+between the host and first-party plugins:
+
+- `PEER_RECORD_SPECS` declares every peer helper operation (`stats_helper`,
+  `ts_diag`, `micro_diag`, `margins_peer`, `state_space`, `panel_diag`) with
+  either an exact record field set or the raw numeric-array shape used by
+  ACF/PACF. The host validates responses in `call_greeners_helper` and
+  `call_panel_helper`, so missing/extra keys or wrong shapes fail explicitly.
+- `MODEL_EXTRA_SCHEMAS` declares the host-visible extras per model family
+  (`OlsResult`, `BinaryResult`, `OrderedResult`, `GarchResult`, `VarResult`,
+  `MarkovSwitchingResult`, `PcaResult`, `FactorResult`, `DFMResult`,
+  rolling/recursive, etc.) with field types and required/optional status.
+  `plugin_model_to_value` checks them when a plugin model crosses the host
+  boundary. Plugin-private extras not read by the host stay allowed.
+- Transcript-compatible transport remains `PluginValue::Dict` for API v2, but
+  keys/types are no longer informal: both sides share the compiled schema.
+
 ## Named options
 
 Plugins receive named call options through `Plugin::call_with_options`

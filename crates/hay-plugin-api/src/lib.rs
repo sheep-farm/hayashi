@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
+pub mod contracts;
+
 /// Version of the plugin contract. Bump on any breaking change to
 /// `Plugin`, `PluginValue`, `PluginTable` or `PluginModel`.
 pub const PLUGIN_API_VERSION: u32 = 2;

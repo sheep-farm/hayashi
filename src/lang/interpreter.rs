@@ -1274,12 +1274,34 @@ impl Interpreter {
         args: Vec<Value>,
         options: HashMap<String, Value>,
     ) -> Result<Value> {
-        self.call_builtin_peer("ols", function, args, options)?
+        let op = if function == "margins_peer" {
+            match args.first() {
+                Some(Value::Str(op)) => op.clone(),
+                _ => {
+                    return Err(HayashiError::Runtime(
+                        "margins_peer: op must be a string".into(),
+                    ))
+                }
+            }
+        } else {
+            match options.get("op") {
+                Some(Value::Str(op)) => op.clone(),
+                _ => {
+                    return Err(HayashiError::Runtime(format!(
+                        "{function}: helper contract requires an 'op' option"
+                    )))
+                }
+            }
+        };
+        let value = self
+            .call_builtin_peer("ols", function, args, options)?
             .ok_or_else(|| {
                 HayashiError::Runtime(format!(
                     "{function}: no plugin registered for builtin 'ols' (register GreenersPlugin as 'greeners')"
                 ))
-            })
+            })?;
+        Self::validate_peer_response(function, &op, &value)?;
+        Ok(value)
     }
 
     pub(super) fn helper_bool(value: &Value, key: &str) -> Result<bool> {
@@ -1522,13 +1544,40 @@ impl Interpreter {
         mut options: HashMap<String, Value>,
     ) -> Result<Value> {
         options.insert("op".into(), Value::Str(op.to_string()));
-        self.call_builtin_peer("panel_tobit", "panel_diag", args, options)?
+        let value = self
+            .call_builtin_peer("panel_tobit", "panel_diag", args, options)?
             .ok_or_else(|| {
                 HayashiError::Runtime(
                     "panel diagnostics: no plugin registered for builtin 'panel_tobit' (register GreenersPlugin as 'greeners')"
                         .into(),
                 )
-            })
+            })?;
+        Self::validate_peer_response("panel_diag", op, &value)?;
+        Ok(value)
+    }
+
+    fn validate_peer_response(function: &str, op: &str, value: &Value) -> Result<()> {
+        let id = format!("{function}.{op}");
+        let spec = hay_plugin_api::contracts::record_spec(&id)
+            .ok_or_else(|| HayashiError::Runtime(format!("unknown peer helper contract '{id}'")))?;
+        match spec.shape {
+            hay_plugin_api::contracts::RecordShape::FloatArray => match value {
+                Value::List(_) | Value::Series(_) => Ok(()),
+                _ => Err(HayashiError::Runtime(format!(
+                    "{id}: peer helper must return a numeric array"
+                ))),
+            },
+            hay_plugin_api::contracts::RecordShape::Record(_) => match value {
+                Value::Dict(map) => {
+                    let keys: Vec<String> = map.keys().cloned().collect();
+                    hay_plugin_api::contracts::validate_record_keys(&id, &keys)
+                        .map_err(HayashiError::Runtime)
+                }
+                _ => Err(HayashiError::Runtime(format!(
+                    "{id}: peer helper must return a record"
+                ))),
+            },
+        }
     }
 
     pub(super) fn helper_f64(value: &Value, key: &str) -> Result<f64> {

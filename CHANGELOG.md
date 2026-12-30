@@ -344,6 +344,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   walk-forward kernel with numerically identical outputs and a large runtime
   reduction in the debug build (~40 s -> ~22 s; release measurement pending).
 
+- **Formal plugin contracts (`hay_plugin_api::contracts`):** peer helper
+  responses are registered in a central `RecordSpec` schema table (exact field
+  sets, or numeric-array shape for ACF/PACF) and validated at the host boundary;
+  model families declare formal host-visible extra schemas (`ExtraField` with
+  required/type checks) validated when a plugin model crosses into the host.
+  Typed kernels (`rolling_covariance`, `rolling_capm_expected_returns`,
+  `walk_forward_markowitz`) and report outputs are covered by the contract
+  module; plugin-private extras remain allowed outside declared host fields.
+
 ### Changed
 
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`

@@ -274,6 +274,8 @@ fn variable_dataframe(terms: &[String], values: &[f64], column: &str) -> Result<
 }
 
 fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
+    hay_plugin_api::contracts::validate_model_extras(&model.type_name, &model.extras)
+        .map_err(|error| format!("model contract: {error}"))?;
     let len = model.estimates.len();
     let type_name = model.type_name;
     let summary = model.summary;
