@@ -523,6 +523,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- `Cargo.lock` now resolves the Greeners `dev` patch at `1a35dc2` (which
+  includes the STL smoothing repair, the statistical inference contracts and
+  the repaired `cffilter`). This is a deliberate numerical bump: `cffilter`
+  now computes the asymmetric Christiano-Fitzgerald random-walk filter and
+  Greeners rejects degenerate designs that previously produced silent
+  singular or rank-deficient fits; affected tests now use non-degenerate
+  fixtures.
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`
   and `cargo test` in CI, so a Greeners release (including a numerical fix) can
   only reach Hayashi through a deliberate bump instead of a lockfile resolution.
@@ -539,6 +546,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- `cffilter` / `cf_filter` / `christiano_fitzgerald` no longer return the
+  symmetric-weight, mean-subtracted series that releases up to and including
+  0.2.10-1 produced (#148). Every observation, endpoints included, now matches
+  statsmodels on the new `cffilter_macrodata` validation case, with and without
+  drift. The known-bug notices in the runtime help, `KNOWN_GAPS.md` and both
+  books are replaced by a version note.
+- `bayes_lm` now passes only predictor columns to Greeners (which adds its own
+  intercept) and labels the intercept as `const`, fixing its coefficient and
+  covariance tables under the stricter dimension checks.
 - `import("greeners", as=alias)` now updates builtin ownership so peer helper
   calls continue to resolve on aliased plugin namespaces.
 - The validation workflow installs `renv` from the CRAN archive instead of the

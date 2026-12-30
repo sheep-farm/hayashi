@@ -1,0 +1,46 @@
+id: cffilter_macrodata
+title: Christiano-Fitzgerald band-pass cycle on log US real GDP
+estimator_family: cffilter
+status: pass
+dimension: numerical
+
+dataset:
+  name: statsmodels::macrodata
+  source: statsmodels.datasets.macrodata (FRED real GDP), written locally by data/gen.py
+  licence: Public domain, as stated by the statsmodels dataset notice
+  size: 203 quarterly observations, 1959Q1 to 2009Q3
+
+references:
+  - Python
+
+reference_evidence:
+  Python:
+    coefficients:
+      class: exact
+      rationale: Same asymmetric random-walk Christiano-Fitzgerald filter on the same series, band and drift setting, compared at every observation including both endpoints.
+    coefficients.nobs:
+      class: exact
+      rationale: Observation count of the shared input series.
+
+comparison:
+  quantities:
+    - coefficients
+    - coefficients.nobs
+  tolerances:
+    coefficients: 1.0e-10
+    coefficients.nobs: 0
+
+hayashi_script: cases/cffilter_macrodata/hayashi/run.hay
+reference_scripts:
+  Python: cases/cffilter_macrodata/reference/run.py
+
+notes: >-
+  All 203 cycle values of log real GDP, periods 6 to 32 quarters, with and without
+  drift adjustment, against statsmodels cffilter. Endpoints are included because the
+  asymmetric filter exists to estimate them. Python is the only declared reference;
+  R mFilter is not in the locked R environment. See case README.
+
+result:
+  summary: ""
+  known_differences: []
+  issues_opened: []

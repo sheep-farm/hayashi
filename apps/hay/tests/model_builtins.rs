@@ -73,7 +73,7 @@ assert(o[0] == 0 && o[1] == 2 && o[2] == 1, "argsort series")
 
 #[test]
 fn ols_model_is_exported_typed() {
-    use hayashi_lang::lang::host_api::{value_from_json, value_kind, value_to_json, Session};
+    use hayashi_lang::lang::host_api::{value_from_json, value_kind, value_to_json};
     let mut session = session_with_plugins();
     let json = serde_json::json!({
         "kind": "dataframe",

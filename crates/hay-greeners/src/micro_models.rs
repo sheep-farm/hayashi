@@ -2410,22 +2410,26 @@ pub(super) fn handle_bayes_lm(
 
     let x_value = PluginValue::List(x_names.iter().cloned().map(PluginValue::Text).collect());
 
-    let (y, x, _display_terms) = build_table_design(
+    // BayesianLinear adds its own intercept, so the design must exclude it.
+    let (y, x, predictor_names) = build_table_design(
         table,
         y_name,
         Some(&x_value),
         &design_options,
-        true,
+        false,
         "const",
         "bayes_lm",
     )?;
 
-    let result = greeners::bayesian_linear::BayesianLinear::fit(&y, &x, Some(x_names))
+    let result = greeners::bayesian_linear::BayesianLinear::fit(&y, &x, Some(predictor_names))
         .map_err(|error| PluginError::new(error.to_string()))?;
 
-    let names: Vec<String> = std::iter::once("const".to_string())
-        .chain(result.variable_names.clone())
-        .collect();
+    let mut names = result.variable_names.clone();
+    if let Some(first) = names.first_mut() {
+        if first == "Intercept" {
+            *first = "const".to_string();
+        }
+    }
 
     let ci_low = result.beta_ci.column(0).to_owned();
 
