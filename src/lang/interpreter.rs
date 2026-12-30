@@ -1574,6 +1574,83 @@ impl Interpreter {
         }
     }
 
+    fn ols_inference_call(
+        &mut self,
+        op: &str,
+        ols: &crate::lang::interpreter::ols_view::OlsView,
+        mut extra_args: Vec<Value>,
+    ) -> Result<Value> {
+        let mut args = vec![
+            self.matrix_value_table("x", &ols.x)?,
+            Self::f64_value_list(&ols.params.to_vec()),
+            Value::Float(ols.sigma),
+            Value::Int(ols.df_resid as i64),
+            Value::Str(ols.inference_type.clone()),
+        ];
+        args.append(&mut extra_args);
+        self.call_greeners_helper(
+            "ols_inference",
+            args,
+            HashMap::from([("op".to_string(), Value::Str(op.to_string()))]),
+        )
+    }
+
+    pub(super) fn ols_t_test(
+        &mut self,
+        ols: &crate::lang::interpreter::ols_view::OlsView,
+        r: &Array1<f64>,
+        q: f64,
+    ) -> Result<(f64, f64)> {
+        let helper = self.ols_inference_call(
+            "t_test",
+            ols,
+            vec![Self::f64_value_list(&r.to_vec()), Value::Float(q)],
+        )?;
+        Ok((
+            Self::helper_f64(&helper, "t_stat")?,
+            Self::helper_f64(&helper, "p_value")?,
+        ))
+    }
+
+    pub(super) fn ols_f_test(
+        &mut self,
+        ols: &crate::lang::interpreter::ols_view::OlsView,
+        indices: &[usize],
+    ) -> Result<(f64, f64)> {
+        let helper = self.ols_inference_call(
+            "f_test",
+            ols,
+            vec![Self::i64_list_value(
+                &indices
+                    .iter()
+                    .map(|&index| index as i64)
+                    .collect::<Vec<_>>(),
+            )],
+        )?;
+        Ok((
+            Self::helper_f64(&helper, "f_stat")?,
+            Self::helper_f64(&helper, "p_value")?,
+        ))
+    }
+
+    pub(super) fn ols_delta_method(
+        &mut self,
+        ols: &crate::lang::interpreter::ols_view::OlsView,
+        grad: &Array1<f64>,
+        g_hat: f64,
+    ) -> Result<(f64, f64, f64)> {
+        let helper = self.ols_inference_call(
+            "delta",
+            ols,
+            vec![Self::f64_value_list(&grad.to_vec()), Value::Float(g_hat)],
+        )?;
+        Ok((
+            Self::helper_f64(&helper, "se")?,
+            Self::helper_f64(&helper, "t_stat")?,
+            Self::helper_f64(&helper, "p_value")?,
+        ))
+    }
+
     pub(super) fn helper_f64(value: &Value, key: &str) -> Result<f64> {
         match value {
             Value::Dict(dict) => match dict.get(key) {

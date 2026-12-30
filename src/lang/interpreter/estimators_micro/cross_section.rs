@@ -300,7 +300,7 @@ impl Interpreter {
                     })
                 })
                 .collect::<Result<_>>()?;
-            let (f_stat, p_val) = ols.f_test(&indices)?;
+            let (f_stat, p_val) = self.ols_f_test(&ols, &indices)?;
             let df1 = indices.len();
             let df2 = ols.df_resid;
             println!("\n{:=^62}", " testparm — Joint F Test ");

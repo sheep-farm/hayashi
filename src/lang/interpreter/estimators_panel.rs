@@ -3099,7 +3099,7 @@ impl Interpreter {
                         let idx = find_idx(lhs_name)?;
                         let mut r = ndarray::Array1::<f64>::zeros(k);
                         r[idx] = 1.0;
-                        let (t, p) = ols.t_test(&r, val)?;
+                        let (t, p) = self.ols_t_test(&ols, &r, val)?;
                         let sig = Self::panel_sig_stars(p);
                         let display = format!(
                             "\n{:=^60}\n  H₀: {lhs_name} = {val}\n  t = {t:.4}   p = {p:.4}\n  {sig}\n",
@@ -3128,7 +3128,7 @@ impl Interpreter {
                         let mut r = ndarray::Array1::<f64>::zeros(k);
                         r[idx1] = 1.0;
                         r[idx2] = -1.0;
-                        let (t, p) = ols.t_test(&r, 0.0)?;
+                        let (t, p) = self.ols_t_test(&ols, &r, 0.0)?;
                         let sig = Self::panel_sig_stars(p);
                         let display = format!(
                             "\n{:=^60}\n  H₀: {lhs_name} = {rhs_trimmed}\n  t = {t:.4}   p = {p:.4}\n  {sig}\n",
@@ -3172,7 +3172,7 @@ impl Interpreter {
                     for name in &extra_names {
                         indices.push(find_idx(name)?);
                     }
-                    let (f, p) = ols.f_test(&indices)?;
+                    let (f, p) = self.ols_f_test(&ols, &indices)?;
                     let var_list: Vec<&str> = indices.iter().map(|&i| names[i].as_str()).collect();
                     let q = indices.len();
                     let hypothesis = if q == 1 {

@@ -1133,11 +1133,8 @@ impl Interpreter {
                     }
                 }
 
-                // SE = sqrt(g' V g), V = σ²(X'X)⁻¹
-                let vcov = ols.vcov_homoskedastic()?;
-                let se = (grad.dot(&vcov.dot(&grad))).max(0.0).sqrt();
-                let t = if se > 1e-15 { g / se } else { f64::NAN };
-                let p = t_pvalue_two(t, ols.df_resid as f64);
+                // SE = sqrt(g' V g), V = σ²(X'X)⁻¹ (computed by Greeners plugin)
+                let (se, t, p) = self.ols_delta_method(&ols, &grad, g)?;
 
                 println!("\n{:=^60}", " nlcom ");
                 println!("  g(β̂) = {g:.6}");
@@ -1215,7 +1212,7 @@ impl Interpreter {
                 // estimativa pontual c'β
                 let estimate = c.dot(&ols.params);
 
-                let (t, p) = ols.t_test(&c, 0.0)?;
+                let (t, p) = self.ols_t_test(&ols, &c, 0.0)?;
 
                 let se = if t.abs() > 1e-15 { estimate / t } else { 0.0 };
                 let df_t = ols.df_resid as f64;

@@ -1,10 +1,7 @@
 use crate::lang::error::{HayashiError, Result};
-use crate::lang::interpreter::helpers::invert_matrix;
 use crate::lang::interpreter::model_view::ModelView;
-use crate::lang::interpreter::t_pvalue_two;
 use crate::lang::interpreter::value::Value;
 use ndarray::{Array1, Array2};
-use statrs::distribution::{ContinuousCDF, FisherSnedecor, Normal};
 
 /// Generic OLS surface extracted from any model exposing `ModelView`
 /// (legacy `OlsModel` or an in-process plugin `GenericModel`).
@@ -120,83 +117,5 @@ impl OlsView {
             "ClusteredTwoWay" => " (2w-cluster)",
             _ => "",
         }
-    }
-
-    pub fn vcov_homoskedastic(&self) -> Result<Array2<f64>> {
-        let xt_x = self.x.t().dot(&self.x);
-        let inverse = invert_matrix(&xt_x)
-            .ok_or_else(|| HayashiError::Runtime("singular X'X matrix".into()))?;
-        Ok(inverse * self.sigma.powi(2))
-    }
-
-    pub fn t_test(&self, r: &Array1<f64>, q: f64) -> Result<(f64, f64)> {
-        let cov = self.vcov_homoskedastic()?;
-        let se = r.dot(&cov.dot(r)).max(0.0).sqrt();
-        if se < 1e-15 {
-            return Err(HayashiError::Runtime("Standard error is zero".into()));
-        }
-        let t_stat = (r.dot(&self.params) - q) / se;
-        let p_value = if self.inference_type == "Normal" {
-            let normal =
-                Normal::new(0.0, 1.0).map_err(|error| HayashiError::Runtime(error.to_string()))?;
-            2.0 * (1.0 - normal.cdf(t_stat.abs()))
-        } else {
-            t_pvalue_two(t_stat, self.df_resid as f64)
-        };
-        Ok((t_stat, p_value))
-    }
-
-    pub fn wald_test(&self, r_matrix: &Array2<f64>, q: &Array1<f64>) -> Result<(f64, f64)> {
-        let j = r_matrix.nrows();
-        let diff = &r_matrix.dot(&self.params) - q;
-        let cov = self.vcov_homoskedastic()?;
-        let r_cov_r = r_matrix.dot(&cov).dot(&r_matrix.t());
-        let r_cov_r_inv = invert_matrix(&r_cov_r)
-            .ok_or_else(|| HayashiError::Runtime("singular R V R' matrix".into()))?;
-        let wald_stat = diff.dot(&r_cov_r_inv.dot(&diff)) / j as f64;
-        let f_dist = FisherSnedecor::new(j as f64, self.df_resid as f64)
-            .map_err(|error| HayashiError::Runtime(error.to_string()))?;
-        let p_value = 1.0 - f_dist.cdf(wald_stat);
-        Ok((wald_stat, p_value))
-    }
-
-    pub fn f_test(&self, indices: &[usize]) -> Result<(f64, f64)> {
-        let j = indices.len();
-        let k = self.params.len();
-        let mut r_matrix = Array2::<f64>::zeros((j, k));
-        for (row, &col) in indices.iter().enumerate() {
-            r_matrix[[row, col]] = 1.0;
-        }
-        let q = Array1::<f64>::zeros(j);
-        self.wald_test(&r_matrix, &q)
-    }
-
-    pub fn nlcom<F>(&self, g: F) -> Result<(f64, f64, f64, f64)>
-    where
-        F: Fn(&[f64]) -> f64,
-    {
-        let params = self
-            .params
-            .as_slice()
-            .ok_or_else(|| HayashiError::Runtime("non-contiguous parameter array".into()))?;
-        let k = params.len();
-        let g_hat = g(params);
-        let h = 1e-7;
-        let mut grad = Array1::<f64>::zeros(k);
-        let mut perturbed = params.to_vec();
-        for j in 0..k {
-            let orig = perturbed[j];
-            perturbed[j] = orig + h;
-            let g_plus = g(&perturbed);
-            perturbed[j] = orig - h;
-            let g_minus = g(&perturbed);
-            grad[j] = (g_plus - g_minus) / (2.0 * h);
-            perturbed[j] = orig;
-        }
-        let vcov = self.vcov_homoskedastic()?;
-        let se = grad.dot(&vcov.dot(&grad)).max(0.0).sqrt();
-        let t = if se > 1e-15 { g_hat / se } else { f64::NAN };
-        let p = t_pvalue_two(t, self.df_resid as f64);
-        Ok((g_hat, se, t, p))
     }
 }

@@ -376,6 +376,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **OLS inference moved to Greeners plugin:** `OlsView` no longer computes
+  homoskedastic covariance, t/F/Wald tests or delta-method standard errors in
+  the core. A new `greeners` peer operation (`ols_inference`, schemas for
+  `t_test`, `f_test`, `wald_test`, `delta`) receives neutral design-matrix,
+  parameter and restriction values and uses Greeners linear algebra and
+  distributions. `lincom`, `nlcom`, `test`, `testparm` and panel Wald tests
+  keep the same behavior while the core keeps only model-view extraction and
+  formatting.
+
 ### Changed
 
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`

@@ -1869,6 +1869,7 @@ dependencies = [
  "hay-plugin-api",
  "indexmap",
  "ndarray",
+ "statrs",
 ]
 
 [[package]]

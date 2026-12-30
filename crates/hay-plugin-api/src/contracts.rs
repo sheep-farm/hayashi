@@ -125,6 +125,22 @@ pub const PEER_RECORD_SPECS: &[RecordSpec] = &[
         ]),
     },
     RecordSpec {
+        id: "ols_inference.t_test",
+        shape: RecordShape::Record(&["t_stat", "p_value"]),
+    },
+    RecordSpec {
+        id: "ols_inference.f_test",
+        shape: RecordShape::Record(&["f_stat", "p_value"]),
+    },
+    RecordSpec {
+        id: "ols_inference.wald_test",
+        shape: RecordShape::Record(&["f_stat", "p_value"]),
+    },
+    RecordSpec {
+        id: "ols_inference.delta",
+        shape: RecordShape::Record(&["se", "t_stat", "p_value"]),
+    },
+    RecordSpec {
         id: "panel_diag.ab_test",
         shape: RecordShape::Record(&["m1", "m2", "p1", "p2"]),
     },

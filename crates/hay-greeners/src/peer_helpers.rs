@@ -740,6 +740,140 @@ pub(super) fn handle_micro_diag(
     }
 }
 
+pub(super) fn handle_ols_inference(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    use greeners::linalg::LinalgInverse as _;
+    use statrs::distribution::{ContinuousCDF, Normal};
+
+    let op = option_string(options, "op")?
+        .ok_or_else(|| PluginError::new("ols_inference: op option is required"))?;
+    let x = matrix_arg(args, 0, "x")?;
+    let params = Array1::from(plugin_value_f64_vec(arg(args, 1, "params")?, "params")?);
+    let sigma = arg(args, 2, "sigma")?
+        .as_f64()
+        .ok_or_else(|| PluginError::new("ols_inference: sigma must be numeric"))?;
+    let df_resid = arg(args, 3, "df_resid")?
+        .as_i64()
+        .ok_or_else(|| PluginError::new("ols_inference: df_resid must be integer"))?;
+    if x.ncols() != params.len() || x.nrows() == 0 {
+        return Err(PluginError::new(format!(
+            "ols_inference: design matrix is {}x{} but params has {} entries",
+            x.nrows(),
+            x.ncols(),
+            params.len()
+        )));
+    }
+    if !sigma.is_finite() || df_resid <= 0 {
+        return Err(PluginError::new(
+            "ols_inference: sigma must be finite and df_resid positive",
+        ));
+    }
+    let inference = arg(args, 4, "inference_type")?
+        .as_str()
+        .unwrap_or("StudentT")
+        .to_string();
+    let xtx_inv = x.t().dot(&x).inv().map_err(|error| {
+        PluginError::new(format!("ols_inference: singular X'X matrix: {error}"))
+    })?;
+    let vcov = xtx_inv * sigma.powi(2);
+
+    let t_pvalue = |t_stat: f64| -> Result<f64, PluginError> {
+        if inference == "Normal" {
+            let normal = Normal::new(0.0, 1.0)
+                .map_err(|e| PluginError::new(format!("normal distribution: {e}")))?;
+            Ok(2.0 * (1.0 - normal.cdf(t_stat.abs())))
+        } else {
+            Ok(greeners::distributions::t_pvalue_two(
+                t_stat,
+                df_resid as f64,
+            ))
+        }
+    };
+
+    match op.as_str() {
+        "t_test" => {
+            let r = Array1::from(plugin_value_f64_vec(arg(args, 5, "r")?, "r")?);
+            let q = arg(args, 6, "q")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("ols_inference: q must be numeric"))?;
+            if r.len() != params.len() {
+                return Err(PluginError::new(
+                    "ols_inference: restriction vector length mismatch",
+                ));
+            }
+            let se = r.dot(&vcov.dot(&r)).max(0.0).sqrt();
+            if se < 1e-15 {
+                return Err(PluginError::new("Standard error is zero"));
+            }
+            let t_stat = (r.dot(&params) - q) / se;
+            Ok(PluginValue::dict(vec![
+                ("t_stat", PluginValue::Float(t_stat)),
+                ("p_value", PluginValue::Float(t_pvalue(t_stat)?)),
+            ]))
+        }
+        "f_test" | "wald_test" => {
+            let (r_matrix, q): (Array2<f64>, Array1<f64>) = if op == "f_test" {
+                let indices: Vec<usize> =
+                    plugin_value_i64_vec(arg(args, 5, "indices")?, "indices")?
+                        .into_iter()
+                        .map(|value| value.max(0) as usize)
+                        .collect();
+                if indices.is_empty() || indices.iter().any(|&index| index >= params.len()) {
+                    return Err(PluginError::new("ols_inference: invalid index"));
+                }
+                let mut r = Array2::<f64>::zeros((indices.len(), params.len()));
+                for (row, &col) in indices.iter().enumerate() {
+                    r[[row, col]] = 1.0;
+                }
+                (r, Array1::zeros(indices.len()))
+            } else {
+                let r = matrix_arg(args, 5, "r")?;
+                let q = Array1::from(plugin_value_f64_vec(arg(args, 6, "q")?, "q")?);
+                if r.ncols() != params.len() || r.nrows() == 0 || q.len() != r.nrows() {
+                    return Err(PluginError::new(
+                        "ols_inference: restriction matrix/vector dimensions mismatch",
+                    ));
+                }
+                (r, q)
+            };
+            let j = r_matrix.nrows();
+            let diff = &r_matrix.dot(&params) - &q;
+            let r_cov_r = r_matrix.dot(&vcov).dot(&r_matrix.t());
+            let r_cov_r_inv = r_cov_r.inv().map_err(|error| {
+                PluginError::new(format!("ols_inference: singular R V R': {error}"))
+            })?;
+            let stat = diff.dot(&r_cov_r_inv.dot(&diff)) / j as f64;
+            let p_value = greeners::distributions::f_pvalue(stat, j as f64, df_resid as f64);
+            Ok(PluginValue::dict(vec![
+                ("f_stat", PluginValue::Float(stat)),
+                ("p_value", PluginValue::Float(p_value)),
+            ]))
+        }
+        "delta" => {
+            let grad = Array1::from(plugin_value_f64_vec(arg(args, 5, "grad")?, "grad")?);
+            let g_hat = arg(args, 6, "g_hat")?
+                .as_f64()
+                .ok_or_else(|| PluginError::new("ols_inference: g_hat must be numeric"))?;
+            if grad.len() != params.len() {
+                return Err(PluginError::new("ols_inference: gradient length mismatch"));
+            }
+            let se = grad.dot(&vcov.dot(&grad)).max(0.0).sqrt();
+            let t_stat = if se > 1e-15 { g_hat / se } else { f64::NAN };
+            let p_value = greeners::distributions::t_pvalue_two(t_stat, df_resid as f64);
+            Ok(PluginValue::dict(vec![
+                ("se", PluginValue::Float(se)),
+                ("t_stat", PluginValue::Float(t_stat)),
+                ("p_value", PluginValue::Float(p_value)),
+            ]))
+        }
+        other => Err(PluginError::new(format!(
+            "ols_inference: unknown op '{other}'"
+        ))),
+    }
+}
+
 pub(super) fn handle_margins_peer(
     args: &[PluginValue],
     _options: &BTreeMap<String, PluginValue>,

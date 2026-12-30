@@ -10,4 +10,5 @@ hay-plugin-api = { path = "../hay-plugin-api" }
 greeners = { git = "https://github.com/sheep-farm/Greeners.git", branch = "dev", features = ["experimental"] }
 arrow = { version = "60", default-features = false, features = ["ffi"] }
 ndarray = "0.17"
+statrs = "0.18"
 indexmap = "2"

@@ -534,6 +534,10 @@ kernels instead of requiring interpreted loops in Hayashi scripts:
 
 - `greeners::rolling_covariance(data, window_start, window_len, lambda=0.94, annualization=252.0)`
   returns `sample` and `ewma` covariance matrices (list of numeric columns).
+- `GreenersPlugin` peer operation `ols_inference` (`t_test`, `f_test`,
+  `wald_test`, `delta`) performs OLS homoskedastic covariance and Wald/t/F/
+  delta-method inference using neutral arrays; the core `OlsView` only exposes
+  model data and formatting.
 - `frenchrs::rolling_capm_expected_returns(data, benchmark, risk_free, window_start, window_len, rf_form, erp, mode)`
   returns rolling expected returns (`mode="capm"` or `"historical"`).
 - `frenchrs::walk_forward_markowitz(...)` executes the complete walk-forward
