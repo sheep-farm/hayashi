@@ -1256,6 +1256,12 @@ propci(5, 10, alpha=0.05)
 chisq2x2(4, 2, 3, 5)
 multipletests([0.01, 0.2], method="bh", alpha=0.05)
 kalman(df, y, model="llt")
+
+let ret = [[1.0, 2.0, 3.0, 4.0], [2.0, 4.0, 6.0, 8.0]]
+let cov = greeners::rolling_covariance(ret, 0, 4, 0.5, 252.0)
+assert(len(cov["sample"]) == 2, "rolling covariance dims")
+assert(abs(cov["sample"][0][0] - 420.0) < 1e-8, "rolling covariance sample value")
+assert(abs(cov["ewma"][0][0] - cov["ewma"][0][0]) < 1e-12, "rolling covariance ewma finite")
 "#,
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);

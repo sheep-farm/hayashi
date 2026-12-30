@@ -46,6 +46,7 @@ impl Plugin for FrenchrsPlugin {
             "markowitz_prune_cardinality" => handle_prune_cardinality(args),
             "portfolio_risk" => handle_portfolio_risk(args),
             "portfolio_risk_contributions" => handle_risk_contributions(args),
+            "rolling_capm_expected_returns" => handle_rolling_capm_expected_returns(args),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
         }
     }
@@ -786,4 +787,119 @@ fn apply_constraint_options(
         set_arg(args, constraints_index, PluginValue::Dict(constraint_map));
     }
     Ok(())
+}
+
+/// Rolling CAPM expected returns for a panel of asset return series.
+///
+/// Args:
+/// 0. data: table or list of asset return columns (n_assets x n_obs)
+/// 1. benchmark: market return series
+/// 2. risk_free: risk-free return series (same length as data)
+/// 3. window_start: first observation index of the rolling window
+/// 4. window_len: number of observations in the rolling window
+/// 5. rf_form: risk-free rate used in the CAPM formula (per period)
+/// 6. erp: annual equity risk premium (returned in same per-period units)
+/// 7. mode: "capm" or "historical"
+fn handle_rolling_capm_expected_returns(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+    let data = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table
+            .to_f64_columns()
+            .map_err(|e| PluginError::new(format!("data: {e}")))?
+            .into_iter()
+            .map(|(_, values)| values)
+            .collect::<Vec<_>>(),
+        PluginValue::List(items) => items
+            .iter()
+            .map(|item| numeric_vec(item, "data"))
+            .collect::<Result<Vec<_>, _>>()?,
+        _ => {
+            return Err(PluginError::new(
+                "rolling_capm_expected_returns: data must be a table or list of columns",
+            ))
+        }
+    };
+    if data.is_empty() {
+        return Err(PluginError::new(
+            "rolling_capm_expected_returns: empty data",
+        ));
+    }
+    let benchmark = numeric_vec(arg(args, 1, "benchmark")?, "benchmark")?;
+    let risk_free = numeric_vec(arg(args, 2, "risk_free")?, "risk_free")?;
+    let window_start = arg(args, 3, "window_start")?
+        .as_i64()
+        .ok_or_else(|| {
+            PluginError::new("rolling_capm_expected_returns: window_start must be integer")
+        })?
+        .max(0) as usize;
+    let window_len = arg(args, 4, "window_len")?
+        .as_i64()
+        .ok_or_else(|| {
+            PluginError::new("rolling_capm_expected_returns: window_len must be integer")
+        })?
+        .max(0) as usize;
+    let rf_form = arg(args, 5, "rf_form")?.as_f64().ok_or_else(|| {
+        PluginError::new("rolling_capm_expected_returns: rf_form must be numeric")
+    })?;
+    let erp = arg(args, 6, "erp")?
+        .as_f64()
+        .ok_or_else(|| PluginError::new("rolling_capm_expected_returns: erp must be numeric"))?;
+    let mode = arg(args, 7, "mode")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("rolling_capm_expected_returns: mode must be text"))?
+        .to_lowercase();
+    let n_obs = data[0].len();
+    if data.iter().any(|column| column.len() != n_obs)
+        || benchmark.len() != n_obs
+        || risk_free.len() != n_obs
+    {
+        return Err(PluginError::new(
+            "rolling_capm_expected_returns: all series must have the same length",
+        ));
+    }
+    if window_len == 0 || window_start + window_len > n_obs {
+        return Err(PluginError::new(format!(
+            "rolling_capm_expected_returns: invalid window start={window_start} len={window_len} for n_obs={n_obs}"
+        )));
+    }
+    let mut expected = Vec::with_capacity(data.len());
+    if mode == "capm" {
+        let market_excess: Vec<f64> = (0..window_len)
+            .map(|k| benchmark[window_start + k] - risk_free[window_start + k])
+            .collect();
+        let market_mean = market_excess.iter().sum::<f64>() / window_len as f64;
+        let market_ss: f64 = market_excess
+            .iter()
+            .map(|value| (value - market_mean).powi(2))
+            .sum();
+        if market_ss <= 1e-30 {
+            return Err(PluginError::new(
+                "rolling CAPM: market excess return window has zero variance",
+            ));
+        }
+        // Single-regressor OLS slope, identical to CAPM::fit beta.
+        for asset in &data {
+            let mut asset_mean = 0.0;
+            for k in 0..window_len {
+                asset_mean += asset[window_start + k] - risk_free[window_start + k];
+            }
+            asset_mean /= window_len as f64;
+            let mut covariance = 0.0;
+            for k in 0..window_len {
+                let asset_ex = asset[window_start + k] - risk_free[window_start + k];
+                covariance += (asset_ex - asset_mean) * (market_excess[k] - market_mean);
+            }
+            let beta = covariance / market_ss;
+            expected.push(rf_form + beta * erp);
+        }
+    } else if mode == "historical" {
+        for asset in &data {
+            let sum: f64 = asset[window_start..window_start + window_len].iter().sum();
+            expected.push((sum / window_len as f64) * 252.0);
+        }
+    } else {
+        return Err(PluginError::new(format!(
+            "rolling_capm_expected_returns: unknown mode '{mode}' (use capm or historical)"
+        )));
+    }
+    Ok(PluginValue::float_array(expected))
 }

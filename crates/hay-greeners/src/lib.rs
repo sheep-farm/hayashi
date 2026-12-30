@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod cross_section;
+mod kernels;
 mod micro_models;
 mod ml_models;
 mod panel_models;
@@ -805,6 +806,7 @@ impl Plugin for GreenersPlugin {
             "micro_diag" => peer_helpers::handle_micro_diag(args, options),
             "margins_peer" => peer_helpers::handle_margins_peer(args, options),
             "state_space" => peer_helpers::handle_state_space(args, options),
+            "rolling_covariance" => kernels::handle_rolling_covariance(args),
             "sur" => panel_models::handle_sur(args, options),
             "threesl" => panel_models::handle_threesl(args, options),
             "dfm" => timeseries_models::handle_dfm(args, options),

@@ -333,6 +333,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `cross_section`, `ml_models` and `peer_helpers`; `lib.rs` keeps the plugin
   trait/dispatch and shared neutral helpers.
 
+- **Rolling project kernels:** `greeners::rolling_covariance(data, window_start,
+  window_len [, lambda, annualization])` computes sample and EWMA covariance
+  matrices in Rust; `frenchrs::rolling_capm_expected_returns(data, benchmark,
+  risk_free, window_start, window_len, rf_form, erp, mode)` computes rolling
+  CAPM (or historical) expected returns. The dynamic walk-forward Studio
+  project now calls these kernels instead of interpreted covariance/CAPM
+  loops, with numerically identical results against the previous run and a
+  substantial reduction in project runtime.
+
 ### Changed
 
 - Pinned the Greeners facade to `=2.0.0` and added `--locked` to `cargo clippy`

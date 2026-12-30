@@ -527,6 +527,19 @@ rebuilds Wald/t/F tests and delta-method `nlcom` from `ModelView` (parameters,
 standard errors, sigma, residual df and design matrix), so these commands do
 not require a concrete Greeners result type.
 
+## Project kernels
+
+For project-scale workloads the first-party plugins expose compiled Rust
+kernels instead of requiring interpreted loops in Hayashi scripts:
+
+- `greeners::rolling_covariance(data, window_start, window_len, lambda=0.94, annualization=252.0)`
+  returns `sample` and `ewma` covariance matrices (list of numeric columns).
+- `frenchrs::rolling_capm_expected_returns(data, benchmark, risk_free, window_start, window_len, rf_form, erp, mode)`
+  returns rolling expected returns (`mode="capm"` or `"historical"`).
+
+Both accept neutral numeric columns/tables and return neutral lists/tables
+without C ABI/JSON boundaries.
+
 ## Named options
 
 Plugins receive named call options through `Plugin::call_with_options`

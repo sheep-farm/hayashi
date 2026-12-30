@@ -60,6 +60,15 @@ let cm_opt = frenchrs::capm([0.02, -0.04, 0.06, 0.02, -0.02], [0.01, -0.02, 0.03
 assert(abs(coef(cm_opt, "beta") - 2.0) < 1e-8, "capm named cov option")
 assert(se(cm, "beta") < 1e-6, "capm model se")
 assert(glance(cm)["r_squared"][0] > 0.999, "capm model r2")
+
+let ret = [[0.02, -0.04, 0.06, 0.02, -0.02], [0.01, -0.02, 0.03, 0.01, -0.01]]
+let bm = [0.01, -0.02, 0.03, 0.01, -0.01]
+let rf = [0.0, 0.0, 0.0, 0.0, 0.0]
+let mu = frenchrs::rolling_capm_expected_returns(ret, bm, rf, 0, 5, 0.0, 0.05, "capm")
+assert(len(mu) == 2, "rolling capm length")
+assert(abs(mu[0] - 0.1) < 1e-8, "rolling capm beta=2 erp=5%")
+let mu_hist = frenchrs::rolling_capm_expected_returns(ret, bm, rf, 0, 5, 0.0, 0.05, "historical")
+assert(abs(mu_hist[0] - 0.008 * 252.0) < 1e-8, "rolling historical mu")
 "#,
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
