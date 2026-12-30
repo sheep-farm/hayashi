@@ -234,9 +234,6 @@ impl Interpreter {
                     HayashiError::Runtime("GARCH model has no standardized residuals".into())
                 })?)
             }
-            // ARIMA residuals
-            #[cfg(feature = "greeners-timeseries")]
-            Value::ArimaResult(m) => Array1::from_vec(m.residuals().to_vec()),
             // OLS residuals
             Value::Model(m) => {
                 if m.type_name() == "GarchResult" {
@@ -840,8 +837,6 @@ impl Interpreter {
                         .clone()
                 }
             }
-            #[cfg(feature = "greeners-timeseries")]
-            Value::ArimaResult(m) => Array1::from_vec(m.residuals().to_vec()),
             _ => {
                 return Err(HayashiError::Type(
                     "jb(): argument must be a DataFrame, OLS, ARIMA, or GARCH".into(),
@@ -1099,8 +1094,6 @@ impl Interpreter {
                         .clone()
                 }
             }
-            #[cfg(feature = "greeners-timeseries")]
-            Value::ArimaResult(m) => Array1::from_vec(m.residuals().to_vec()),
             _ => {
                 return Err(HayashiError::Type(
                     "acf(): argument must be a DataFrame or model".into(),
@@ -1153,8 +1146,6 @@ impl Interpreter {
                         .clone()
                 }
             }
-            #[cfg(feature = "greeners-timeseries")]
-            Value::ArimaResult(m) => Array1::from_vec(m.residuals().to_vec()),
             _ => {
                 return Err(HayashiError::Type(
                     "pacf(): argument must be a DataFrame or model".into(),
@@ -1430,6 +1421,7 @@ impl Interpreter {
                     "PanelResult" => self.diagnostics_panel(&view, &thick, &thin)?,
                     "ReResult" => self.diagnostics_re(&view, &thick, &thin)?,
                     "GarchResult" => self.diagnostics_garch(&view, &thick, &thin)?,
+                    "ArimaResult" => self.diagnostics_arima(&view, &thick, &thin)?,
                     _ => {
                         let ols = OlsView::from_model_view(view).ok_or_else(|| {
                             HayashiError::Type(
@@ -1441,8 +1433,6 @@ impl Interpreter {
                     }
                 }
             }
-            #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-timeseries"))]
-            Value::ArimaResult(ref m) => self.diagnostics_arima(m, &thick, &thin)?,
             #[cfg(feature = "greeners-timeseries")]
             Value::VarResult(ref m) => self.diagnostics_var(m, &thick, &thin)?,
             #[cfg(feature = "greeners-timeseries")]
@@ -1834,7 +1824,7 @@ impl Interpreter {
     #[cfg(all(feature = "greeners-diagnostics", feature = "greeners-timeseries"))]
     pub(super) fn diagnostics_arima(
         &mut self,
-        m: &greeners::arima::ArimaResult,
+        m: &crate::lang::interpreter::model_view::ModelView,
         thick: &str,
         thin: &str,
     ) -> Result<HashMap<String, Value>> {
@@ -1845,7 +1835,9 @@ impl Interpreter {
 
         diagnostics.insert("model".into(), Value::Str("ARIMA".into()));
 
-        let resid = Array1::from_vec(m.residuals().to_vec());
+        let resid = m.residuals.clone().ok_or_else(|| {
+            HayashiError::Runtime("diagnostics: ARIMA model has no residuals".into())
+        })?;
         diagnostics.insert("ljung_box".into(), self.arima_ljung_box(&resid)?);
         diagnostics.insert("jarque_bera".into(), self.arima_jarque_bera(&resid)?);
 

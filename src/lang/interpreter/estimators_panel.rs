@@ -1244,10 +1244,6 @@ impl Interpreter {
                 (ll, mv.params.len())
             }
 
-                        #[cfg(feature = "greeners-timeseries")]
-Value::ArimaResult(r) => {
-                (r.log_likelihood, r.ar_params.len() + r.ma_params.len() + 1)
-            }
             _ => {
                 return Err(HayashiError::Runtime(
                     "lrtest: model has no log-likelihood — supports OLS, logit/probit, Poisson, NegBin, Tobit, Ordered, Mixed, ZI, GLM, GARCH, ARIMA".into(),

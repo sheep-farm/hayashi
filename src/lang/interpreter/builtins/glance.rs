@@ -45,14 +45,6 @@ impl Interpreter {
                 } else {
                     match val {
                         #[cfg(feature = "greeners-timeseries")]
-                        Value::ArimaResult(r) => {
-                            let scalar = |v: f64| self.gf(v);
-                            map.insert("aic".into(), scalar(r.aic));
-                            map.insert("bic".into(), scalar(r.bic));
-                            map.insert("log_lik".into(), scalar(r.log_likelihood));
-                            map.insert("sigma2".into(), scalar(r.sigma2));
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
                         Value::VarResult(r) => {
                             let scalar = |v: f64| self.gf(v);
                             map.insert("aic".into(), scalar(r.aic));

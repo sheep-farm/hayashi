@@ -68,8 +68,6 @@ pub fn value_children(v: &Value) -> Vec<(String, Value)> {
         #[cfg(feature = "greeners-panel")]
         #[cfg(feature = "greeners-panel")]
         #[cfg(feature = "greeners-timeseries")]
-        Value::ArimaResult(r) => arima_children(r),
-        #[cfg(feature = "greeners-timeseries")]
         Value::VarResult(r) => var_children(r),
         #[cfg(feature = "greeners-timeseries")]
         Value::VecmResult(r) => vecm_children(r),
@@ -139,14 +137,6 @@ pub fn value_summary_and_type(v: &Value) -> (String, &'static str) {
         Value::List(lst) => (format!("List({} items)", lst.len()), "List"),
         Value::Dict(d) => (format!("Dict({} entries)", d.len()), "Dict"),
         Value::Series(s) => (format!("Series({}: {} values)", s.name, s.len()), "Series"),
-        #[cfg(feature = "greeners-timeseries")]
-        Value::ArimaResult(r) => (
-            format!(
-                "ARIMA(p={},d={},q={}), n={}, logLik={:.4}",
-                r.order.p, r.order.d, r.order.q, r.n_obs, r.log_likelihood
-            ),
-            "ArimaResult",
-        ),
         #[cfg(feature = "greeners-timeseries")]
         Value::VarResult(r) => (
             format!(

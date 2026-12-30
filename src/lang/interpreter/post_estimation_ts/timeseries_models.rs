@@ -290,55 +290,18 @@ impl Interpreter {
             }
         };
 
-        // extract series as Array1<f64>
-        let y = self.eval_col_expr(&Expr::Var(col_name.clone()), &df)?;
-        let y = ndarray::Array1::from(y);
-
-        // opts: p, d, q (ARIMA); P, D, Q, s (SARIMA); method ("hr" | "mle")
-        let get_usize = |key: &str, default: usize| -> usize {
-            match opt_map.get(key) {
-                Some(Value::Int(v)) => *v as usize,
-                Some(Value::Float(v)) => *v as usize,
-                _ => default,
+        let mut plugin_options = HashMap::new();
+        for key in ["p", "d", "q", "P", "D", "Q", "s", "method"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
-        };
-
-        let p = get_usize("p", 1);
-        let d = get_usize("d", 1);
-        let q = get_usize("q", 1);
-
-        let method = match opt_map.get("method") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => "hr".to_string(),
-        };
-
-        let result = if func == "sarima" {
-            let sp = get_usize("P", 0);
-            let sd = get_usize("D", 0);
-            let sq = get_usize("Q", 0);
-            let s = get_usize("s", 12);
-            if method == "mle" && (sp > 0 || sd > 0 || sq > 0) {
-                return Err(
-                    self.rt_err("SARIMA MLE is not supported; use method='hr' for seasonal models")
-                );
-            }
-            if method == "mle" {
-                greeners::ARIMA::fit_mle(&y, (p, d, q))
-                    .map_err(|e| self.rt_err(format!("ARIMA(MLE): {e}")))?
-            } else {
-                greeners::ARIMA::fit_sarimax(&y, (p, d, q), (sp, sd, sq, s), None)
-                    .map_err(|e| self.rt_err(format!("SARIMA: {e}")))?
-            }
-        } else {
-            if method == "mle" {
-                greeners::ARIMA::fit_mle(&y, (p, d, q))
-                    .map_err(|e| self.rt_err(format!("ARIMA(MLE): {e}")))?
-            } else {
-                greeners::ARIMA::fit(&y, (p, d, q))
-                    .map_err(|e| self.rt_err(format!("ARIMA: {e}")))?
-            }
-        };
-
-        Ok(Value::ArimaResult(Arc::new(result)))
+        }
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(col_name)];
+        if let Some(value) = self.call_builtin_plugin(func, plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(format!(
+            "{func}: no plugin registered for builtin '{func}' (register GreenersPlugin as 'greeners')"
+        )))
     }
 }

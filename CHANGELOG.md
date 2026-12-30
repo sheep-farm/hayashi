@@ -241,6 +241,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   standardized residuals travel in extras, forecast volatility and residual
   diagnostics use the generic model/plugin peer paths, and fit metadata stays
   available to `glance()`, `lrtest` and DAP.
+- **ARIMA plugin:** `arima` and `sarima` now run through `GreenersPlugin`.
+  Removed `Value::ArimaResult`; coefficient/inference data and residuals use
+  the generic model, `forecast` calls a plugin peer helper retaining the
+  original/differenced series state, and residual diagnostics read the model
+  through `ModelView`.
 
 ### Changed
 

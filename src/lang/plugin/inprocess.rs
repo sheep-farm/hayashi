@@ -313,7 +313,11 @@ fn plugin_model_to_value(model: PluginModel) -> Result<Value, String> {
         None => None,
     };
     let mut fields = fit.clone();
-    fields.extend(extras.clone());
+    for (key, value) in &extras {
+        if !key.starts_with('_') {
+            fields.insert(key.clone(), value.clone());
+        }
+    }
     fields.insert(
         "terms".into(),
         Value::List(Arc::new(terms.iter().cloned().map(Value::Str).collect())),

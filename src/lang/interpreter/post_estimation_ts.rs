@@ -975,15 +975,15 @@ impl Interpreter {
                     ));
                 }
 
-                let model = match self.eval_expr(&args[0])? {
-                    #[cfg(feature = "greeners-timeseries")]
-                    Value::ArimaResult(m) => m,
+                let model_val = self.eval_expr(&args[0])?;
+                match &model_val {
+                    Value::Model(m) if m.type_name() == "ArimaResult" => {}
                     _ => {
                         return Err(HayashiError::Type(
                             "forecast() requires an ARIMA model".into(),
                         ))
                     }
-                };
+                }
 
                 let steps = match opt_map.get("steps") {
                     Some(Value::Int(v)) => *v as usize,
@@ -995,10 +995,57 @@ impl Interpreter {
                     Some(Value::Int(v)) => *v as f64,
                     _ => 0.05,
                 };
-
-                let (fc, lo, hi) = model
-                    .predict_with_ci(steps, None, alpha)
-                    .map_err(|e| self.rt_err(format!("forecast: {e}")))?;
+                let mut helper_options = HashMap::new();
+                helper_options.insert("steps".into(), Value::Int(steps as i64));
+                helper_options.insert("alpha".into(), Value::Float(alpha));
+                let forecast_value = self
+                    .call_builtin_peer(
+                        "arima",
+                        "arima_forecast",
+                        vec![model_val],
+                        helper_options,
+                    )?
+                    .ok_or_else(|| {
+                        HayashiError::Runtime(
+                            "forecast: no plugin registered for builtin 'arima' (register GreenersPlugin as 'greeners')"
+                                .into(),
+                        )
+                    })?;
+                let forecast_map = match forecast_value {
+                    Value::Dict(map) => map,
+                    _ => {
+                        return Err(HayashiError::Runtime(
+                            "forecast: plugin returned an unexpected value".into(),
+                        ))
+                    }
+                };
+                let extract_series = |key: &str| -> Result<Vec<f64>> {
+                    let series = forecast_map.get(key).ok_or_else(|| {
+                        HayashiError::Runtime(format!("forecast: plugin missing '{key}'"))
+                    })?;
+                    let values: Vec<&Value> = match series {
+                        Value::Series(series) => series.values.iter().collect(),
+                        Value::List(items) => items.iter().collect(),
+                        _ => {
+                            return Err(HayashiError::Runtime(format!(
+                                "forecast: plugin '{key}' has unexpected type"
+                            )))
+                        }
+                    };
+                    values
+                        .into_iter()
+                        .map(|value| match value {
+                            Value::Float(v) => Ok(*v),
+                            Value::Int(v) => Ok(*v as f64),
+                            _ => Err(HayashiError::Runtime(format!(
+                                "forecast: plugin '{key}' contains non-numeric values"
+                            ))),
+                        })
+                        .collect()
+                };
+                let fc = extract_series("forecast")?;
+                let lo = extract_series("lower")?;
+                let hi = extract_series("upper")?;
 
                 let sep = "─".repeat(52);
                 println!(

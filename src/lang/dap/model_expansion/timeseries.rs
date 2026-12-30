@@ -1,54 +1,5 @@
 use super::*;
 
-#[cfg(feature = "greeners-timeseries")]
-pub fn arima_children(r: &greeners::arima::ArimaResult) -> Vec<(String, Value)> {
-    let mut params = vec![r.intercept];
-    params.extend(r.ar_params.iter());
-    params.extend(r.ma_params.iter());
-    params.extend(r.seasonal_ar_params.iter());
-    params.extend(r.seasonal_ma_params.iter());
-    if let Some(exog) = &r.exog_params {
-        params.extend(exog.iter());
-    }
-    let params = Array1::from_vec(params);
-    let names = r.param_names.clone();
-    regression_children(RegressionCtx {
-        names,
-        params: &params,
-        std_errors: &r.std_errors,
-        test_values: &r.t_values,
-        p_values: &r.p_values,
-        conf_lower: Some(&r.conf_lower),
-        conf_upper: Some(&r.conf_upper),
-        fit: arima_fit_dict(r),
-        residuals: Some(&r.residuals),
-        fitted_values: None,
-        x: None,
-    })
-}
-#[cfg(feature = "greeners-timeseries")]
-pub fn arima_fit_dict(r: &greeners::arima::ArimaResult) -> Value {
-    let mut entries = vec![
-        ("sigma2", Value::Float(r.sigma2)),
-        ("aic", Value::Float(r.aic)),
-        ("bic", Value::Float(r.bic)),
-        ("log_lik", Value::Float(r.log_likelihood)),
-        ("n_obs", Value::Int(r.n_obs as i64)),
-        ("df_model", Value::Int(r.df_model as i64)),
-        ("df_resid", Value::Int(r.df_resid as i64)),
-        ("p", Value::Int(r.order.p as i64)),
-        ("d", Value::Int(r.order.d as i64)),
-        ("q", Value::Int(r.order.q as i64)),
-        ("method", Value::Str(r.estimation_method.clone())),
-    ];
-    if let Some(so) = &r.seasonal_order {
-        entries.push(("seasonal_p", Value::Int(so.p as i64)));
-        entries.push(("seasonal_d", Value::Int(so.d as i64)));
-        entries.push(("seasonal_q", Value::Int(so.q as i64)));
-        entries.push(("seasonal_period", Value::Int(so.s as i64)));
-    }
-    fit_dict(&entries)
-}
 #[cfg(feature = "greeners-panel")]
 #[cfg(feature = "greeners-timeseries")]
 pub fn var_children(r: &greeners::var::VarResult) -> Vec<(String, Value)> {

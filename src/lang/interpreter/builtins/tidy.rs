@@ -277,42 +277,6 @@ impl Interpreter {
                 } else {
                     match val {
                         #[cfg(feature = "greeners-timeseries")]
-                        Value::ArimaResult(r) => {
-                            // ARIMA has ar_params, ma_params, intercept — concatenate
-                            let mut all_params = r.ar_params.to_vec();
-                            all_params.extend(r.ma_params.iter().cloned());
-                            all_params.push(r.intercept);
-                            let params = ndarray::Array1::from_vec(all_params);
-                            let p = r.p_values.len();
-                            let se = if r.std_errors.len() >= p {
-                                r.std_errors.slice(ndarray::s![..p]).to_owned()
-                            } else {
-                                ndarray::Array1::from_vec(vec![f64::NAN; p])
-                            };
-                            let tv = if r.t_values.len() >= p {
-                                r.t_values.slice(ndarray::s![..p]).to_owned()
-                            } else {
-                                ndarray::Array1::from_vec(vec![f64::NAN; p])
-                            };
-                            let pv = if r.p_values.len() >= p {
-                                r.p_values.slice(ndarray::s![..p]).to_owned()
-                            } else {
-                                ndarray::Array1::from_vec(vec![f64::NAN; p])
-                            };
-                            let names: Vec<String> = (0..params.len())
-                                .map(|i| {
-                                    if i < r.ar_params.len() {
-                                        format!("ar{}", i + 1)
-                                    } else if i < r.ar_params.len() + r.ma_params.len() {
-                                        format!("ma{}", i - r.ar_params.len() + 1)
-                                    } else {
-                                        "intercept".into()
-                                    }
-                                })
-                                .collect();
-                            map = self.build_tidy_simple(names, &params, &se, &tv, &pv);
-                        }
-                        #[cfg(feature = "greeners-timeseries")]
                         Value::VarResult(r) => {
                             // VAR: params is (1+k*p) x k matrix — flatten column by column
                             let k = r.n_vars;

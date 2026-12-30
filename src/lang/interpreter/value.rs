@@ -214,8 +214,6 @@ pub enum Value {
     Str(String),
     DataFrame(Arc<hay_data::DataFrame>),
     #[cfg(feature = "greeners-timeseries")]
-    ArimaResult(Arc<greeners::arima::ArimaResult>),
-    #[cfg(feature = "greeners-timeseries")]
     VarResult(Arc<greeners::var::VarResult>),
     #[cfg(feature = "greeners-timeseries")]
     VecmResult(Arc<greeners::vecm::VecmResult>),
@@ -514,8 +512,6 @@ impl std::fmt::Display for Value {
             Value::Bool(v) => write!(f, "{v}"),
             Value::Str(v) => write!(f, "{v}"),
             Value::DataFrame(df) => write!(f, "{df}"),
-            #[cfg(feature = "greeners-timeseries")]
-            Value::ArimaResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]
             Value::VarResult(r) => write!(f, "{r}"),
             #[cfg(feature = "greeners-timeseries")]

@@ -371,52 +371,6 @@ pub fn value_to_json(
         }
         // ── Model serialization: expose coefficients and fit stats as JSON dict ──
         Value::Model(m) => m.to_json(),
-        #[cfg(feature = "greeners-glm")]
-        #[cfg(feature = "greeners-timeseries")]
-        Value::ArimaResult(r) => {
-            let mut all_params = r.ar_params.to_vec();
-            all_params.extend(r.ma_params.iter().cloned());
-            all_params.push(r.intercept);
-            let p = r.p_values.len();
-            let se = if r.std_errors.len() >= p {
-                r.std_errors.slice(ndarray::s![..p]).to_vec()
-            } else {
-                vec![f64::NAN; p]
-            };
-            let tv = if r.t_values.len() >= p {
-                r.t_values.slice(ndarray::s![..p]).to_vec()
-            } else {
-                vec![f64::NAN; p]
-            };
-            let pv = if r.p_values.len() >= p {
-                r.p_values.slice(ndarray::s![..p]).to_vec()
-            } else {
-                vec![f64::NAN; p]
-            };
-            let names: Vec<String> = (0..all_params.len())
-                .map(|i| {
-                    if i < r.ar_params.len() {
-                        format!("ar{}", i + 1)
-                    } else if i < r.ar_params.len() + r.ma_params.len() {
-                        format!("ma{}", i - r.ar_params.len() + 1)
-                    } else {
-                        "intercept".into()
-                    }
-                })
-                .collect();
-            let mut map = serde_json::Map::new();
-            map.insert("__model_type__".into(), serde_json::json!("arima"));
-            map.insert("variable".into(), serde_json::json!(names));
-            map.insert("coef".into(), serde_json::json!(all_params));
-            map.insert("std_err".into(), serde_json::json!(se));
-            map.insert("t".into(), serde_json::json!(tv));
-            map.insert("p_value".into(), serde_json::json!(pv));
-            map.insert("aic".into(), serde_json::json!(r.aic));
-            map.insert("bic".into(), serde_json::json!(r.bic));
-            map.insert("log_lik".into(), serde_json::json!(r.log_likelihood));
-            map.insert("sigma2".into(), serde_json::json!(r.sigma2));
-            serde_json::Value::Object(map)
-        }
         Value::Geometry(wkt) => {
             let mut map = serde_json::Map::new();
             map.insert("__geometry_wkt__".to_string(), serde_json::json!(wkt));

@@ -311,6 +311,12 @@ rolling and recursive least squares. Coefficient histories and R² history or
 CUSUM series travel in extras; rolling tidy keeps the long `(date, term)`
 layout, and prediction exposes rolling residuals and recursive residuals/CUSUM.
 
+`greeners::arima` (`arima`) and `greeners::sarima` (`sarima`) expose ARIMA /
+SARIMA models (`ArimaResult`). Coefficient names, inference arrays, residuals
+and fit metadata (`sigma2`, `aic`, `bic`, `log_lik`, order and seasonal order)
+populate the generic model; `forecast` delegates to the plugin forecast helper
+so prediction retains the original/differenced series state. Internal
+`_`-prefixed extras are hidden from model field expansion and DAP.
 `greeners::garch`, `greeners::egarch` and `greeners::gjrgarch` expose
 GARCH-family volatility models (`GarchResult`). Conditional variance and
 standardized residual series travel in extras; `forecast_vol` calls the
@@ -389,7 +395,7 @@ rejects direct Greeners data/formula references in core code.
 `stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma`, `locallevel`, `kmeans`, `dbscan`, `gmm_clust`,
 `kde`, `isotonic`, `bart`, `gp`, `hclust`, `spectral`, `lowess`, `mice`,
 `rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `lpdid`, `rolling`,
-`recursive`, `garch`, `egarch` and `gjrgarch` in this way, so registering it makes the corresponding
+`recursive`, `garch`, `egarch`, `gjrgarch`, `arima` and `sarima` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return
 generic plugin models directly; there are no core fallbacks, so embedding

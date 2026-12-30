@@ -10,7 +10,9 @@ use greeners::{
     Link, Logit, MNLogit, NegBin, OrderedLogit, OrderedProbit, Poisson, Probit, RandomEffects,
     RobustNorm, GEE, GLM, GLSAR, IV, OLS, RLM, ZINB, ZIP,
 };
-use hay_plugin_api::{Plugin, PluginBuiltin, PluginError, PluginModel, PluginTable, PluginValue};
+use hay_plugin_api::{
+    Plugin, PluginBuiltin, PluginError, PluginModel, PluginObject, PluginTable, PluginValue,
+};
 use indexmap::IndexMap;
 use ndarray::{Array1, Array2};
 use std::collections::{BTreeMap, BTreeSet};
@@ -324,6 +326,14 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "arima",
+                function: "arima",
+            },
+            PluginBuiltin {
+                name: "sarima",
+                function: "sarima",
+            },
+            PluginBuiltin {
                 name: "garch",
                 function: "garch",
             },
@@ -430,6 +440,9 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "arima" => handle_arima("arima", args, options),
+            "sarima" => handle_arima("sarima", args, options),
+            "arima_forecast" => handle_arima_forecast(args, options),
             "garch" => handle_garch("garch", args, options),
             "egarch" => handle_garch("egarch", args, options),
             "gjrgarch" => handle_garch("gjrgarch", args, options),
@@ -5268,6 +5281,187 @@ fn handle_cox(
         .extras
         .insert("converged".into(), PluginValue::Bool(result.converged));
     Ok(PluginValue::Model(model))
+}
+
+fn handle_arima(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["p", "d", "q", "P", "D", "Q", "s", "method"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: column name must be a string")))?;
+    let get_usize = |key: &str, default: usize| -> Result<usize, PluginError> {
+        match options.get(key) {
+            None | Some(PluginValue::Nil) => Ok(default),
+            Some(PluginValue::Int(value)) if *value >= 0 => Ok(*value as usize),
+            Some(PluginValue::Float(value)) if *value >= 0.0 => Ok(*value as usize),
+            Some(_) => Err(PluginError::new(format!(
+                "{kind}: {key} must be a non-negative integer"
+            ))),
+        }
+    };
+    let p = get_usize("p", 1)?;
+    let d = get_usize("d", 1)?;
+    let q = get_usize("q", 1)?;
+    let method = option_string(options, "method")?.unwrap_or_else(|| "hr".to_string());
+    let y = Array1::from(column_f64(table, y_name)?);
+    let result = if kind == "sarima" {
+        let sp = get_usize("P", 0)?;
+        let sd = get_usize("D", 0)?;
+        let sq = get_usize("Q", 0)?;
+        let s = get_usize("s", 12)?;
+        if method == "mle" && (sp > 0 || sd > 0 || sq > 0) {
+            return Err(PluginError::new(
+                "SARIMA MLE is not supported; use method='hr' for seasonal models",
+            ));
+        }
+        if method == "mle" {
+            greeners::ARIMA::fit_mle(&y, (p, d, q))
+                .map_err(|error| PluginError::new(format!("ARIMA(MLE): {error}")))?
+        } else {
+            greeners::ARIMA::fit_sarimax(&y, (p, d, q), (sp, sd, sq, s), None)
+                .map_err(|error| PluginError::new(format!("SARIMA: {error}")))?
+        }
+    } else if method == "mle" {
+        greeners::ARIMA::fit_mle(&y, (p, d, q))
+            .map_err(|error| PluginError::new(format!("ARIMA(MLE): {error}")))?
+    } else {
+        greeners::ARIMA::fit(&y, (p, d, q))
+            .map_err(|error| PluginError::new(format!("ARIMA: {error}")))?
+    };
+    let mut all_params = Vec::new();
+    all_params.push(result.intercept);
+    all_params.extend(result.ar_params.iter().copied());
+    all_params.extend(result.ma_params.iter().copied());
+    all_params.extend(result.seasonal_ar_params.iter().copied());
+    all_params.extend(result.seasonal_ma_params.iter().copied());
+    if let Some(exog) = &result.exog_params {
+        all_params.extend(exog.iter().copied());
+    }
+    let display = result.to_string();
+    let summary = format!(
+        "{}(p={},d={},q={}), n={}, logLik={:.4}",
+        if kind == "sarima" { "SARIMA" } else { "ARIMA" },
+        result.order.p,
+        result.order.d,
+        result.order.q,
+        result.n_obs,
+        result.log_likelihood
+    );
+    let mut model = PluginModel::new("ArimaResult", summary)
+        .with_coefficients(
+            result.param_names.clone(),
+            all_params,
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.conf_lower = Some(result.conf_lower.to_vec());
+    model.conf_upper = Some(result.conf_upper.to_vec());
+    model.residuals = Some(result.residuals.to_vec());
+    model.fit.insert("sigma2".into(), result.sigma2);
+    model.fit.insert("aic".into(), result.aic);
+    model.fit.insert("bic".into(), result.bic);
+    model.fit.insert("log_lik".into(), result.log_likelihood);
+    model
+        .fit
+        .insert("log_likelihood".into(), result.log_likelihood);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("df_model".into(), result.df_model as f64);
+    model.fit.insert("df_resid".into(), result.df_resid as f64);
+    model.fit.insert("p".into(), result.order.p as f64);
+    model.fit.insert("d".into(), result.order.d as f64);
+    model.fit.insert("q".into(), result.order.q as f64);
+    let mut fit_entries = vec![
+        ("sigma2", PluginValue::Float(result.sigma2)),
+        ("aic", PluginValue::Float(result.aic)),
+        ("bic", PluginValue::Float(result.bic)),
+        ("log_lik", PluginValue::Float(result.log_likelihood)),
+        ("n_obs", PluginValue::Int(result.n_obs as i64)),
+        ("df_model", PluginValue::Int(result.df_model as i64)),
+        ("df_resid", PluginValue::Int(result.df_resid as i64)),
+        ("p", PluginValue::Int(result.order.p as i64)),
+        ("d", PluginValue::Int(result.order.d as i64)),
+        ("q", PluginValue::Int(result.order.q as i64)),
+        (
+            "method",
+            PluginValue::Text(result.estimation_method.clone()),
+        ),
+    ];
+    if let Some(so) = &result.seasonal_order {
+        model.fit.insert("seasonal_p".into(), so.p as f64);
+        model.fit.insert("seasonal_d".into(), so.d as f64);
+        model.fit.insert("seasonal_q".into(), so.q as f64);
+        model.fit.insert("seasonal_period".into(), so.s as f64);
+        fit_entries.push(("seasonal_p", PluginValue::Int(so.p as i64)));
+        fit_entries.push(("seasonal_d", PluginValue::Int(so.d as i64)));
+        fit_entries.push(("seasonal_q", PluginValue::Int(so.q as i64)));
+        fit_entries.push(("seasonal_period", PluginValue::Int(so.s as i64)));
+    }
+    model.extras.insert(
+        "method".into(),
+        PluginValue::Text(result.estimation_method.clone()),
+    );
+    model
+        .extras
+        .insert("fit".into(), PluginValue::dict(fit_entries));
+    model.extras.insert(
+        "_greeners_result".into(),
+        PluginValue::Object(PluginObject::new("ArimaResult", result)),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_arima_forecast(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["steps", "alpha"])?;
+    let model = match arg(args, 0, "model")? {
+        PluginValue::Model(model) => model,
+        _ => {
+            return Err(PluginError::new(
+                "arima_forecast: first argument must be an ARIMA model",
+            ))
+        }
+    };
+    let steps = match options.get("steps") {
+        Some(PluginValue::Int(value)) => *value as usize,
+        Some(PluginValue::Float(value)) => *value as usize,
+        None | Some(PluginValue::Nil) => 8,
+        _ => return Err(PluginError::new("arima_forecast: steps must be an integer")),
+    };
+    let alpha = match options.get("alpha") {
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        None | Some(PluginValue::Nil) => 0.05,
+        _ => return Err(PluginError::new("arima_forecast: alpha must be numeric")),
+    };
+    let result = match model.extras.get("_greeners_result") {
+        Some(PluginValue::Object(object)) => object
+            .downcast_ref::<greeners::arima::ArimaResult>()
+            .ok_or_else(|| PluginError::new("arima_forecast: invalid model state"))?,
+        _ => return Err(PluginError::new("arima_forecast: model has no ARIMA state")),
+    };
+    let (forecast, lower, upper) = result
+        .predict_with_ci(steps, None, alpha)
+        .map_err(|error| PluginError::new(format!("forecast: {error}")))?;
+    Ok(PluginValue::dict(vec![
+        ("forecast", PluginValue::float_array(forecast.to_vec())),
+        ("lower", PluginValue::float_array(lower.to_vec())),
+        ("upper", PluginValue::float_array(upper.to_vec())),
+    ]))
 }
 
 fn handle_garch(

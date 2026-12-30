@@ -922,3 +922,34 @@ assert(glance(gt)["n_obs"][0] == 40, "garch t dist")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_arima_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [1.0,2.2,3.1,4.8,5.2,6.9,7.1,8.8,9.2,10.9,11.1,12.8,13.2,14.9,
+        15.1,16.8,17.2,18.9,19.1,20.8,21.2,22.9,23.1,24.8,25.2,26.9,27.1,
+        28.8,29.2,30.9,31.1,32.8,33.2,34.9,35.1,36.8,37.2,38.9,39.1,40.8]
+})
+let m = arima(df, y, p=1, d=1, q=1)
+assert(glance(m)["n_obs"][0] > 0, "arima n")
+assert(glance(m)["p"][0] == 1, "arima p")
+assert(nrow(tidy(m)) > 0, "arima tidy rows")
+let dm = greeners::arima(df, "y", p=1, d=1, q=1)
+assert(abs(glance(dm)["aic"][0] - glance(m)["aic"][0]) < 1e-8, "direct arima matches global")
+let f = forecast(m, steps=5)
+assert(nrow(f) == 5, "arima forecast rows")
+let s = sarima(df, y, p=1, d=1, q=1, P=1, D=0, Q=1, s=4)
+assert(glance(s)["n_obs"][0] > 0, "sarima n")
+let fs = forecast(s, steps=4)
+assert(nrow(fs) == 4, "sarima forecast rows")
+let d = diagnostics(m)
+assert(d["model"] == "ARIMA", "arima diagnostics")
+let a = acf(m, lags=5)
+assert(len(a) == 6, "arima acf length")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

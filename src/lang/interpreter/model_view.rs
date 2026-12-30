@@ -635,9 +635,12 @@ pub fn model_view_to_children(mv: &ModelView) -> Vec<(String, Value)> {
         vars.push(("conf_upper".into(), array1_to_series("conf_upper", cu)));
     }
 
-    // Expose extras at the top level so `m.kind`, `m.var_names`, etc. work.
+    // Expose public extras at the top level so `m.kind`, `m.var_names`, etc.
+    // work. Keys prefixed with `_` are internal plugin state.
     for (k, v) in &mv.extras {
-        vars.push((k.clone(), v.clone()));
+        if !k.starts_with('_') {
+            vars.push((k.clone(), v.clone()));
+        }
     }
 
     vars
