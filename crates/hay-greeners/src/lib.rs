@@ -326,6 +326,26 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "nls_exp",
+                function: "nls_exp",
+            },
+            PluginBuiltin {
+                name: "nls_power",
+                function: "nls_power",
+            },
+            PluginBuiltin {
+                name: "nls_logistic",
+                function: "nls_logistic",
+            },
+            PluginBuiltin {
+                name: "nls_cobb_douglas",
+                function: "nls_cobb_douglas",
+            },
+            PluginBuiltin {
+                name: "nls_ces",
+                function: "nls_ces",
+            },
+            PluginBuiltin {
                 name: "eventstudy",
                 function: "eventstudy",
             },
@@ -628,6 +648,11 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "nls_exp" => handle_nls("nls_exp", args, options),
+            "nls_power" => handle_nls("nls_power", args, options),
+            "nls_logistic" => handle_nls("nls_logistic", args, options),
+            "nls_cobb_douglas" => handle_nls("nls_cobb_douglas", args, options),
+            "nls_ces" => handle_nls("nls_ces", args, options),
             "eventstudy" => handle_eventstudy(args, options),
             "double_ml" => handle_double_ml(args, options),
             "synthdid" => handle_synthdid(args, options),
@@ -5593,6 +5618,155 @@ fn parse_nonneg_option(
             "{context}: {key} must be a non-negative integer"
         ))),
     }
+}
+
+fn handle_nls(
+    kind: &str,
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["start", "max_iter", "tol"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}: first argument must be a DataFrame/table"
+            )))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new(format!("{kind}: y column must be a string")))?;
+    let x_names = string_list(args.get(2))?.unwrap_or_default();
+    let n_x = x_names.len();
+    let x = if x_names.is_empty() {
+        Array2::zeros((table.num_rows(), 0))
+    } else {
+        table_column_matrix(table, &x_names, kind)?
+    };
+    let y = Array1::from(column_f64(table, y_name)?);
+    let start: Vec<f64> = match options.get("start") {
+        Some(PluginValue::List(items)) => items.iter().filter_map(|item| item.as_f64()).collect(),
+        Some(PluginValue::Array(array)) => {
+            if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+                values.iter().flatten().collect()
+            } else if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+                values
+                    .iter()
+                    .filter_map(|value| value.map(|v| v as f64))
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        }
+        _ => {
+            return Err(PluginError::new(format!(
+                "{kind}() requires start=[v1, v2, ...] option with starting values"
+            )))
+        }
+    };
+    let max_iter = parse_nonneg_option(options, "max_iter", 200, kind)?;
+    let tol = match options.get("tol") {
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        None | Some(PluginValue::Nil) => 1e-8,
+        _ => return Err(PluginError::new(format!("{kind}: tol must be numeric"))),
+    };
+    #[allow(clippy::type_complexity)]
+    let (predict_fn, param_names): (&dyn Fn(&[f64], &[f64]) -> f64, Vec<String>) = match kind {
+        "nls_exp" => (&greeners::nls::predict_exp, vec!["a".into(), "b".into()]),
+        "nls_power" => (&greeners::nls::predict_power, vec!["a".into(), "b".into()]),
+        "nls_logistic" => (
+            &greeners::nls::predict_logistic,
+            vec!["a".into(), "b".into(), "c".into()],
+        ),
+        "nls_cobb_douglas" => {
+            let mut names = vec!["a".into()];
+            for i in 0..n_x {
+                names.push(format!("b{i}"));
+            }
+            (&greeners::nls::predict_cobb_douglas, names)
+        }
+        "nls_ces" => (
+            &greeners::nls::predict_ces,
+            vec!["a".into(), "b1".into(), "rho".into()],
+        ),
+        _ => return Err(PluginError::new(format!("unknown NLS variant '{kind}'"))),
+    };
+    if start.len() != param_names.len() {
+        return Err(PluginError::new(format!(
+            "{kind}() requires {} starting values, got {}",
+            param_names.len(),
+            start.len()
+        )));
+    }
+    let result =
+        greeners::nls::NLS::fit_with_names(&y, &x, predict_fn, &start, param_names, max_iter, tol)
+            .map_err(|error| PluginError::new(error.to_string()))?;
+    let summary = format!(
+        "NLS(k={}, n={}), R2={:.4}, converged={}",
+        result.n_params, result.n_obs, result.r_squared, result.converged
+    );
+    let display = result.to_string();
+    let names = result.param_names.clone().unwrap_or_default();
+    let coefficients = coef_table(
+        &names,
+        result.params.as_slice().unwrap_or(&[]),
+        result.std_errors.as_slice().unwrap_or(&[]),
+        result.t_values.as_slice().unwrap_or(&[]),
+        result.p_values.as_slice().unwrap_or(&[]),
+    )?;
+    let mut model = PluginModel::new("NlsResult", summary)
+        .with_coefficients(
+            names,
+            result.params.to_vec(),
+            result.std_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.residuals = Some(result.residuals.to_vec());
+    model.fitted_values = Some(result.fitted.to_vec());
+    model.fit.insert("rss".into(), result.rss);
+    model.fit.insert("r_squared".into(), result.r_squared);
+    model.fit.insert("r2".into(), result.r_squared);
+    model
+        .fit
+        .insert("adj_r_squared".into(), result.adj_r_squared);
+    model.fit.insert("sigma".into(), result.sigma);
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model.fit.insert("df_resid".into(), result.df_resid as f64);
+    model.fit.insert("n_params".into(), result.n_params as f64);
+    model.fit.insert("n_iter".into(), result.n_iter as f64);
+    model
+        .extras
+        .insert("converged".into(), PluginValue::Bool(result.converged));
+    model
+        .extras
+        .insert("coefficients".into(), PluginValue::Table(coefficients));
+    model.extras.insert(
+        "residuals".into(),
+        PluginValue::float_array(result.residuals.to_vec()),
+    );
+    model.extras.insert(
+        "fitted".into(),
+        PluginValue::float_array(result.fitted.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("rss", PluginValue::Float(result.rss)),
+            ("r_squared", PluginValue::Float(result.r_squared)),
+            ("adj_r_squared", PluginValue::Float(result.adj_r_squared)),
+            ("sigma", PluginValue::Float(result.sigma)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            ("df_resid", PluginValue::Int(result.df_resid as i64)),
+            ("n_params", PluginValue::Int(result.n_params as i64)),
+            ("n_iter", PluginValue::Int(result.n_iter as i64)),
+            ("converged", PluginValue::Bool(result.converged)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn coefficients_table_plugin(names: &[String], values: &[f64]) -> Result<PluginTable, PluginError> {

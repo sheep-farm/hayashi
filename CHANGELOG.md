@@ -272,6 +272,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `dml_crossfit`, `bsc` and `causal_impact` now run through `GreenersPlugin`,
   with covariance parsing moved into the plugin for event study and all
   downstream tables/arrays carried through generic models.
+- **NLS plugin:** `nls_exp`, `nls_power`, `nls_logistic`, `nls_cobb_douglas`
+  and `nls_ces` now run through `GreenersPlugin` with native prediction
+  functions, residual/fitted series and convergence metadata.
 
 ### Changed
 
