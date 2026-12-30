@@ -200,6 +200,9 @@ impl Plugin for LegacyVersionPlugin {
 fn registers_and_calls_in_process_plugin() {
     let mut session = Session::new();
     session
+        .register_extension(std::sync::Arc::new(hay_econ::EconExtension::new()))
+        .unwrap();
+    session
         .register_plugin("demo", Box::new(DemoPlugin))
         .unwrap();
     assert!(session.interp.has_plugin("demo"));

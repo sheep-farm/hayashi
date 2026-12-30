@@ -486,17 +486,14 @@ pub const BUILTIN_NAMES: &[&str] = &[
 
 mod aggregations_list;
 mod datetime;
-mod glance;
 mod list_builtins;
 mod list_files;
-mod model_access;
 mod names;
 mod order;
 mod regex;
 mod scalar_aggregations;
 mod series_methods;
 mod string_functions;
-mod tidy;
 mod type_conversions;
 
 impl Interpreter {
@@ -512,17 +509,6 @@ impl Interpreter {
                 self.aggregations_list(func, args, opts, _opt_map)
             }
             "date" | "datetime" => self.datetime(func, args, opts, _opt_map),
-            #[cfg(all(
-                feature = "bayesian",
-                feature = "causal",
-                feature = "glm",
-                feature = "imputation",
-                feature = "ols",
-                feature = "panel",
-                feature = "survival",
-                feature = "timeseries"
-            ))]
-            "glance" => self.glance(func, args, opts, _opt_map),
             "len" | "keys" | "values" | "has_key" | "dict_merge" | "dmerge" | "dict_set"
             | "dset" | "dict_remove" | "dremove" | "dataframe" => {
                 self.list_builtins(func, args, opts, _opt_map)
@@ -541,18 +527,6 @@ impl Interpreter {
             | "starts_with" | "ends_with" | "substr" | "split" | "str_replace" => {
                 self.string_functions(func, args, opts, _opt_map)
             }
-            #[cfg(all(
-                feature = "bayesian",
-                feature = "causal",
-                feature = "glm",
-                feature = "imputation",
-                feature = "ols",
-                feature = "panel",
-                feature = "survival",
-                feature = "timeseries"
-            ))]
-            "tidy" => self.tidy(func, args, opts, _opt_map),
-            "coef" | "se" => self.model_access(func, args, opts, _opt_map),
             "int" | "float" | "str" | "string" | "bool" | "is_nil" | "is_int" | "is_float"
             | "is_bool" | "is_str" | "is_string" | "is_list" | "is_dict" | "is_df"
             | "is_dataframe" | "is_fn" | "is_function" | "type" | "typeof" => {

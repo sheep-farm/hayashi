@@ -130,6 +130,13 @@ impl<'a> HostContext<'a> {
     pub fn runtime_error(&self, msg: impl Into<String>) -> HayashiError {
         self.interp.rt_err(msg)
     }
+    pub fn type_error(&self, msg: impl Into<String>) -> HayashiError {
+        self.interp.type_err(msg)
+    }
+
+    pub fn type_mismatch(&self, expected: &str, got: &Value) -> HayashiError {
+        self.interp.type_mismatch(expected, got)
+    }
 
     pub fn call_helper(
         &mut self,

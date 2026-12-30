@@ -16,6 +16,7 @@ mod micro_timeseries;
 mod misc;
 mod ml;
 mod nls;
+mod output;
 mod panel;
 mod penalized;
 mod post_estimation;
@@ -335,6 +336,10 @@ impl HostExtension for EconExtension {
             "za",
             "zivot",
             "zivot_andrews",
+            "tidy",
+            "glance",
+            "coef",
+            "se",
         ]
     }
 
@@ -375,6 +380,9 @@ impl HostExtension for EconExtension {
             "doublesort" | "double_sort" | "bivariate_sort" => {
                 Some(finance::doublesort(host, func, args, opts, opt_map)?)
             }
+            "tidy" => Some(output::tidy(host, func, args, opts, opt_map)?),
+            "glance" => Some(output::glance(host, func, args, opts, opt_map)?),
+            "coef" | "se" => Some(output::model_access(host, func, args, opts, opt_map)?),
             "ols" => Some(cross_section::ols(host, func, args, opts, opt_map)?),
             "iv" => Some(cross_section::iv(host, func, args, opts, opt_map)?),
             "qreg" => Some(cross_section::qreg(host, func, args, opts, opt_map)?),

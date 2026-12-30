@@ -764,7 +764,7 @@ impl Interpreter {
         }
     }
 
-    fn type_mismatch(&self, expected: &str, got: &Value) -> HayashiError {
+    pub(super) fn type_mismatch(&self, expected: &str, got: &Value) -> HayashiError {
         self.type_err(format!("expected {expected}, got {}", Self::type_name(got)))
     }
 
@@ -815,7 +815,7 @@ impl Interpreter {
         Ok(names)
     }
 
-    fn type_err(&self, msg: impl Into<String>) -> HayashiError {
+    pub(super) fn type_err(&self, msg: impl Into<String>) -> HayashiError {
         let m = msg.into();
         if self.current_line > 0 {
             HayashiError::Type(format!("line {}: {}", self.current_line, m))
