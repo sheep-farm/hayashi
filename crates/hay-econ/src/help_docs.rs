@@ -39,9 +39,9 @@ pub fn help_about() -> String {
 pub fn help_text(topic: &str) -> Option<String> {
     let topic = topic.trim();
     if topic.is_empty() {
-        return Some(crate::lang::commands::metadata::help_index());
+        return Some(crate::command_metadata::help_index());
     }
-    if let Some(help) = crate::lang::commands::metadata::command_help(topic) {
+    if let Some(help) = crate::command_metadata::command_help(topic) {
         return Some(help.to_string());
     }
     legacy_help_text(topic).map(str::to_string)

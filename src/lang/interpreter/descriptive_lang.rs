@@ -24,7 +24,6 @@ impl Interpreter {
             "import" | "require" => self.import(func, args, opts, opt_map),
             "install" => self.install(func, args, opts, opt_map),
             "plugin_path" => self.plugin_path(func, args, opts, opt_map),
-            "help" => self.help(func, args, opts, opt_map),
             _ => return Ok(None),
         };
         result.map(Some)
@@ -618,75 +617,6 @@ impl Interpreter {
             summary,
             "plugin_path",
             fields,
-        ))
-    }
-
-    pub(super) fn help(
-        &mut self,
-        _func: &str,
-        args: &[Expr],
-        _opts: &[Opt],
-        _opt_map: &HashMap<String, Value>,
-    ) -> Result<Value> {
-        let topic = if args.is_empty() {
-            String::new()
-        } else {
-            match &args[0] {
-                Expr::Var(n) | Expr::Str(n) => n.clone(),
-                _ => String::new(),
-            }
-        };
-        let mut display = String::new();
-        let mut found = false;
-        if topic == "about" {
-            display.push_str(&crate::lang::help::help_about());
-            found = true;
-        } else if topic == "license" {
-            display.push_str(&crate::lang::help::help_license());
-            found = true;
-        } else {
-            match crate::lang::help::help_text(&topic) {
-                Some(h) => {
-                    display.push_str(&h);
-                    found = true;
-                }
-                None => {
-                    if let Some(Value::UserFn(uf)) = self.env.get(&topic) {
-                        if let Some(doc) = &uf.doc {
-                            display.push_str(&format!(
-                                "fn {}({})\n{}",
-                                topic,
-                                uf.params.join(", "),
-                                doc
-                            ));
-                        } else {
-                            display.push_str(&format!(
-                                "fn {}({})\n  (no docstring)",
-                                topic,
-                                uf.params.join(", ")
-                            ));
-                        }
-                        found = true;
-                    } else {
-                        display.push_str(&format!(
-                            "help: '{}' not documented. Type help() for full list.",
-                            topic
-                        ));
-                    }
-                }
-            }
-        }
-        let summary = if found {
-            format!("help topic '{topic}'")
-        } else {
-            format!("help topic '{topic}' not found")
-        };
-        let fields = vec![
-            ("topic".to_string(), Value::Str(topic.clone())),
-            ("found".to_string(), Value::Bool(found)),
-        ];
-        Ok(model_expansion::model_result(
-            display, summary, "help", fields,
         ))
     }
 }

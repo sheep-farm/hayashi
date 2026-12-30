@@ -229,6 +229,7 @@ impl<'a, 'b> DescriptiveHost<'a, 'b> {
             "eststo" | "est_store" => Some(self.eststo(func, args, opts, opt_map)?),
             "estclear" => Some(self.estclear(func, args, opts, opt_map)?),
             "esttab" => Some(self.esttab(func, args, opts, opt_map)?),
+            "help" => Some(self.help(func, args, opts, opt_map)?),
             _ => None,
         };
         Ok(value)
@@ -1629,5 +1630,73 @@ impl<'a, 'b> DescriptiveHost<'a, 'b> {
         columns.insert("adj_r2".into(), Value::List(Arc::new(tab_adj_r2)));
         let df = self.host.dict_to_dataframe(&columns)?;
         Ok(Value::DataFrame(Arc::new(df)))
+    }
+    pub(super) fn help(
+        &mut self,
+        _func: &str,
+        args: &[Expr],
+        _opts: &[Opt],
+        _opt_map: &HashMap<String, Value>,
+    ) -> Result<Value> {
+        let topic = if args.is_empty() {
+            String::new()
+        } else {
+            match &args[0] {
+                Expr::Var(n) | Expr::Str(n) => n.clone(),
+                _ => String::new(),
+            }
+        };
+        let mut display = String::new();
+        let mut found = false;
+        if topic == "about" {
+            display.push_str(&crate::help_docs::help_about());
+            found = true;
+        } else if topic == "license" {
+            display.push_str(&crate::help_docs::help_license());
+            found = true;
+        } else {
+            match crate::help_docs::help_text(&topic) {
+                Some(h) => {
+                    display.push_str(&h);
+                    found = true;
+                }
+                None => {
+                    if let Some(Value::UserFn(uf)) = self.host.get_value(&topic) {
+                        if let Some(doc) = &uf.doc {
+                            display.push_str(&format!(
+                                "fn {}({})\n{}",
+                                topic,
+                                uf.params.join(", "),
+                                doc
+                            ));
+                        } else {
+                            display.push_str(&format!(
+                                "fn {}({})\n  (no docstring)",
+                                topic,
+                                uf.params.join(", ")
+                            ));
+                        }
+                        found = true;
+                    } else {
+                        display.push_str(&format!(
+                            "help: '{}' not documented. Type help() for full list.",
+                            topic
+                        ));
+                    }
+                }
+            }
+        }
+        let summary = if found {
+            format!("help topic '{topic}'")
+        } else {
+            format!("help topic '{topic}' not found")
+        };
+        let fields = vec![
+            ("topic".to_string(), Value::Str(topic.clone())),
+            ("found".to_string(), Value::Bool(found)),
+        ];
+        Ok(model_expansion::model_result(
+            display, summary, "help", fields,
+        ))
     }
 }

@@ -133,7 +133,8 @@ panel/time-series estimators and diagnostics, while the numeric work stays in
 the `micro_diag`, `margins_peer`, `panel_diag`, `predict`, `ols_inference`
 and plugin-builtin operations. Model output builtins (`tidy`, `glance`, `coef`, `se`) and descriptive/table
 commands (`describe`, `codebook`, `correlate`, `summarize`, `esttab`, etc.) are
-extension adapters as well. Official
+extension adapters as well, together with the help/command metadata
+catalog. Official
 `hay` binaries register `EconExtension`; a third-party host can use
 `hayashi-lang` with only its own plugin and extension crates.
 

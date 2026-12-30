@@ -5,11 +5,13 @@
 //! orchestration while numerical work stays in registered plugins.
 
 mod causal;
+mod command_metadata;
 mod cross_section;
 mod descriptive;
 mod diagnostics;
 mod discrete;
 mod finance;
+mod help_docs;
 mod iv;
 mod legacy_estimators;
 mod margins;
@@ -355,6 +357,7 @@ impl HostExtension for EconExtension {
             "est_store",
             "estclear",
             "esttab",
+            "help",
         ]
     }
 

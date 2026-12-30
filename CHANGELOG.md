@@ -376,6 +376,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Help/command metadata moved to `hay-econ`:** the `help()` command, help
+  text corpus and command metadata index now live in
+  `crates/hay-econ/src/help_docs.rs`, `command_metadata.rs` and
+  `descriptive.rs`; the core `src/lang/help.rs` and `src/lang/commands/`
+  modules were removed.
 - **Descriptive/table language moved to `hay-econ`:** `describe`, `codebook`,
   `format`, `duplicates`, `label`, `correlate`/`pwcorr`, `summarize`,
   `eststo`/`estclear` and `esttab` now live in

@@ -2,10 +2,8 @@
 // Its `Send + Sync` guarantees are checked structurally by the compiler.
 
 pub mod ast;
-pub mod commands;
 pub mod dap;
 pub mod error;
-pub mod help;
 pub mod host_api;
 pub mod host_extension;
 pub mod interpreter;
