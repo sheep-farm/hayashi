@@ -2,8 +2,6 @@ use super::*;
 #[cfg(feature = "causal")]
 mod causal;
 mod cross_section;
-#[cfg(feature = "diagnostics")]
-mod diagnostics;
 #[cfg(feature = "glm")]
 mod discrete;
 mod finance;
@@ -43,16 +41,6 @@ impl Interpreter {
             "ols" => self.ols(func, args, opts, opt_map),
             #[cfg(feature = "ols")]
             "iv" => self.iv(func, args, opts, opt_map),
-            #[cfg(all(feature = "diagnostics", feature = "glm"))]
-            "estat_classification" | "classification" => {
-                self.estat_classification(func, args, opts, opt_map)
-            }
-            #[cfg(all(feature = "diagnostics", feature = "glm"))]
-            "lroc" | "roc" | "estat_roc" => self.lroc(func, args, opts, opt_map),
-            #[cfg(all(feature = "diagnostics", feature = "glm"))]
-            "estat_gof" | "hosmer_lemeshow" | "hltest" => self.estat_gof(func, args, opts, opt_map),
-            #[cfg(all(feature = "diagnostics", feature = "glm"))]
-            "linktest" => self.linktest(func, args, opts, opt_map),
             #[cfg(feature = "glm")]
             "logit" => self.logit(func, args, opts, opt_map),
             #[cfg(feature = "glm")]
@@ -262,8 +250,6 @@ impl Interpreter {
             "betareg" | "beta" => self.betareg(func, args, opts, opt_map),
             #[cfg(feature = "glm")]
             "glm" => self.glm(func, args, opts, opt_map),
-            #[cfg(feature = "diagnostics")]
-            "influence" => self.influence(func, args, opts, opt_map),
             #[cfg(feature = "ml")]
             "lowess" => self.lowess(func, args, opts, opt_map),
             #[cfg(feature = "ml")]

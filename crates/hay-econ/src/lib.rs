@@ -4,6 +4,7 @@
 //! It owns formula adaptation, diagnostic display and post-estimation command
 //! orchestration while numerical work stays in registered plugins.
 
+mod diagnostics;
 mod iv;
 
 use hayashi_lang::lang::ast::{Expr, Opt};
@@ -37,6 +38,16 @@ impl HostExtension for EconExtension {
             "estat_endog",
             "endog_test",
             "dwh",
+            "estat_classification",
+            "classification",
+            "lroc",
+            "roc",
+            "estat_roc",
+            "estat_gof",
+            "hosmer_lemeshow",
+            "hltest",
+            "linktest",
+            "influence",
         ]
     }
 
@@ -46,7 +57,7 @@ impl HostExtension for EconExtension {
         func: &str,
         args: &[Expr],
         _opts: &[Opt],
-        _opt_map: &HashMap<String, Value>,
+        opt_map: &HashMap<String, Value>,
     ) -> Result<Option<Value>> {
         let value = match func {
             "weak_iv" => Some(iv::weak_iv(host, args)?),
@@ -54,6 +65,15 @@ impl HostExtension for EconExtension {
                 Some(iv::estat_overid(host, args)?)
             }
             "estat_endog" | "endog_test" | "dwh" => Some(iv::estat_endog(host, args)?),
+            "estat_classification" | "classification" => {
+                Some(diagnostics::estat_classification(host, args, opt_map)?)
+            }
+            "lroc" | "roc" | "estat_roc" => Some(diagnostics::lroc(host, args)?),
+            "estat_gof" | "hosmer_lemeshow" | "hltest" => {
+                Some(diagnostics::estat_gof(host, args, opt_map)?)
+            }
+            "linktest" => Some(diagnostics::linktest(host, args)?),
+            "influence" => Some(diagnostics::influence(host, args)?),
             _ => None,
         };
         Ok(value)

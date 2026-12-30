@@ -133,6 +133,13 @@ impl<'a> HostContext<'a> {
     pub fn helper_string_vec(value: &Value, key: &str) -> Result<Vec<String>> {
         Interpreter::helper_string_vec(value, key)
     }
+    pub fn helper_i64_vec(value: &Value, key: &str) -> Result<Vec<i64>> {
+        Interpreter::helper_i64_vec(value, key)
+    }
+
+    pub fn helper_matrix(value: &Value, key: &str) -> Result<Array2<f64>> {
+        Interpreter::helper_matrix(value, key)
+    }
 
     pub fn diag_with(rendered: String, fields: HashMap<String, Value>) -> Value {
         Value::DiagResult(Arc::new(DiagResult { rendered, fields }))

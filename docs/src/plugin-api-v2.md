@@ -118,11 +118,12 @@ use `Session::register_extension`.
 
 `crates/hay-econ` is the first-party extension. It owns language-level formula
 adaptation, Stock-Yogo display and orchestration for `weak_iv`,
-`estat_overid` (`sargan`, `overid`, `sargan_test`) and `estat_endog`
-(`endog_test`, `dwh`) while the numeric work stays in the `micro_diag` peer
-operations of `GreenersPlugin`. Official `hay` binaries register
-`EconExtension`; a third-party host can use `hayashi-lang` with only its own
-plugin and extension crates.
+`estat_overid` (`sargan`, `overid`, `sargan_test`), `estat_endog`
+(`endog_test`, `dwh`), binary diagnostics (`estat_classification`, `lroc`,
+`estat_gof`, `linktest`) and OLS `influence` while the numeric work stays in
+the `micro_diag` and `predict` peer operations of `GreenersPlugin`. Official
+`hay` binaries register `EconExtension`; a third-party host can use
+`hayashi-lang` with only its own plugin and extension crates.
 
 ## First-party reference: Frenchrs## First-party reference: Frenchrs
 
