@@ -381,8 +381,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `ologit`, `oprobit`, `mlogit`, `xtlogit`/`xtprobit`/`xtpoisson`/`xtgee`,
   `zip`/`zinb`), robust/GLM wrappers (`rlm`, `gee`, `mixed`, `glsar`,
   `betareg`, `glm`), nonlinear least squares (`nls_*`), frontier/bayesian
-  linear (`sfa_*`, `bayes_*`) and survival (`km`, `cox`) moved out of the
-  core into `crates/hay-econ`. Formula adaptation and plugin option assembly
+  linear (`sfa_*`, `bayes_*`), survival (`km`, `cox`) and spatial
+  (`spatial_sar`/`spatial_sem`, `spatial_durbin`, `spatial_panel_sar`) moved
+  out of the core into `crates/hay-econ`. Formula adaptation and plugin option assembly
   stay in the extension; the core keeps generic formula materialization and
   plugin dispatch.
 - **`predict` statement moved to `hay-econ`:** the core gained a generic

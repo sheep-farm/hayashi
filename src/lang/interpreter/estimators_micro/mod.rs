@@ -7,8 +7,6 @@ mod finance;
 mod ml;
 #[cfg(feature = "panel")]
 mod panel;
-#[cfg(all(feature = "spatial", feature = "experimental"))]
-mod spatial;
 #[cfg(feature = "timeseries")]
 mod timeseries;
 
@@ -53,10 +51,6 @@ impl Interpreter {
             "panel_tobit" => self.panel_tobit(func, args, opts, opt_map),
             #[cfg(feature = "panel")]
             "panel_heckman" => self.panel_heckman(func, args, opts, opt_map),
-            #[cfg(all(feature = "spatial", feature = "experimental"))]
-            "spatial_panel_sar" | "spatial_panel_sem" => {
-                self.spatial_panel_sar(func, args, opts, opt_map)
-            }
             #[cfg(feature = "timeseries")]
             "midas" => self.midas(func, args, opts, opt_map),
             #[cfg(feature = "timeseries")]
@@ -69,14 +63,10 @@ impl Interpreter {
             "msvar" | "ms_var" => self.msvar(func, args, opts, opt_map),
             #[cfg(all(feature = "bayesian", feature = "timeseries"))]
             "favar" => self.favar(func, args, opts, opt_map),
-            #[cfg(all(feature = "spatial", feature = "experimental"))]
-            "spatial_durbin" | "sdm" => self.spatial_durbin(func, args, opts, opt_map),
             #[cfg(all(feature = "timeseries", feature = "experimental"))]
             "johansen_break" => self.johansen_break(func, args, opts, opt_map),
             #[cfg(all(feature = "timeseries", feature = "experimental"))]
             "tvp_var" => self.tvp_var(func, args, opts, opt_map),
-            #[cfg(all(feature = "spatial", feature = "experimental"))]
-            "spatial_durbin_error" | "sdem" => self.spatial_durbin_error(func, args, opts, opt_map),
             #[cfg(all(all(feature = "ols", feature = "panel"), feature = "experimental"))]
             "fmols" => self.fmols(func, args, opts, opt_map),
             #[cfg(feature = "timeseries")]
@@ -179,8 +169,6 @@ impl Interpreter {
             "umap" => self.umap(func, args, opts, opt_map),
             #[cfg(feature = "ml")]
             "biplot" | "pca_biplot" => self.biplot(func, args, opts, opt_map),
-            #[cfg(all(feature = "spatial", feature = "experimental"))]
-            "spatial_sar" | "spatial_sem" => self.spatial_sar(func, args, opts, opt_map),
             #[cfg(feature = "ols")]
             "qreg" => self.qreg(func, args, opts, opt_map),
             #[cfg(feature = "ols")]

@@ -13,6 +13,7 @@ mod post_estimation;
 mod predict;
 mod production;
 mod robust;
+mod spatial;
 mod survival;
 mod timeseries;
 
@@ -117,6 +118,14 @@ impl HostExtension for EconExtension {
             "betareg",
             "beta",
             "glm",
+            "spatial_panel_sar",
+            "spatial_panel_sem",
+            "spatial_durbin",
+            "sdm",
+            "spatial_durbin_error",
+            "sdem",
+            "spatial_sar",
+            "spatial_sem",
         ]
     }
 
@@ -180,6 +189,18 @@ impl HostExtension for EconExtension {
             "glsar" | "prais" => Some(robust::glsar(host, func, args, opts, opt_map)?),
             "betareg" | "beta" => Some(robust::betareg(host, func, args, opts, opt_map)?),
             "glm" => Some(robust::glm(host, func, args, opts, opt_map)?),
+            "spatial_panel_sar" | "spatial_panel_sem" => {
+                Some(spatial::spatial_panel_sar(host, func, args, opts, opt_map)?)
+            }
+            "spatial_durbin" | "sdm" => {
+                Some(spatial::spatial_durbin(host, func, args, opts, opt_map)?)
+            }
+            "spatial_durbin_error" | "sdem" => Some(spatial::spatial_durbin_error(
+                host, func, args, opts, opt_map,
+            )?),
+            "spatial_sar" | "spatial_sem" => {
+                Some(spatial::spatial_sar(host, func, args, opts, opt_map)?)
+            }
             "vecm" => Some(timeseries::vecm(host, args, opt_map)?),
             "var" => Some(timeseries::var(host, args, opt_map)?),
             "irf" => Some(timeseries::irf(host, args, opt_map)?),
