@@ -376,6 +376,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Panel, time-series, causal and ML estimator adapters moved to `hay-econ`:**
+  panel commands (`panel_tobit`, `panel_heckman`, `panel_qreg`, `fmols`,
+  `pstr`, `pvar`, `fcoef`, `mfvar`, `fapanel`), time-series commands
+  (`midas`, `tvp`, `setar`, `msvar`, `favar`, `johansen_break`, `tvp_var`,
+  `qvar`, `modwt`, `copula`, `nardl`, `dcc_garch`, `tvar`, `bvar`,
+  `tvcopula`, `sv`, `hawkes`), causal/ML wrappers (`rd`, `psm`, `synth`,
+  `did`, `eventstudy`, `double_ml`, `rf`, `gbm`, `mlp`, `qrf`,
+  `xgboost`, clustering/density/PCA/factor and related commands) now live in
+  separate `hay-econ` modules. The core `estimators_micro` directory keeps only
+  the residual cross-section/finance adapters.
 - **Estimator language adapters moved to `hay-econ`:** discrete-choice and
   count wrappers (`logit`, `probit`, `heckman`, `tobit`, `poisson`, `nbreg`,
   `ologit`, `oprobit`, `mlogit`, `xtlogit`/`xtprobit`/`xtpoisson`/`xtgee`,

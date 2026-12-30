@@ -91,6 +91,15 @@ impl<'a> HostContext<'a> {
         self.interp
             .extract_formula_args(args, opts, allow_no_intercept)
     }
+    #[allow(clippy::type_complexity)]
+    pub fn extract_midas_args(
+        &mut self,
+        args: &[Expr],
+        opts: &[Opt],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<(Formula, Arc<DataFrame>, Arc<DataFrame>)> {
+        self.interp.extract_midas_args(args, opts, opt_map)
+    }
 
     #[allow(clippy::type_complexity)]
     pub fn prepare_formula(

@@ -1949,18 +1949,6 @@ impl Interpreter {
         )
     }
 
-    fn extract_binary_args_filtered_allow_no_intercept(
-        &mut self,
-        args: &[Expr],
-        opts: &[Opt],
-    ) -> Result<(Formula, Arc<DataFrame>)> {
-        self.extract_binary_args_filtered_with_policy(
-            args,
-            opts,
-            FormulaInterceptPolicy::AllowNoIntercept,
-        )
-    }
-
     pub(super) fn extract_formula_args(
         &mut self,
         args: &[Expr],
@@ -2004,7 +1992,7 @@ impl Interpreter {
     }
 
     /// Extract formula and (optionally separate) low/high-frequency DataFrames for MIDAS.
-    fn extract_midas_args(
+    pub(super) fn extract_midas_args(
         &mut self,
         args: &[Expr],
         opts: &[Opt],

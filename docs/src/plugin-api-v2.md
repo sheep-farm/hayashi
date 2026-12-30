@@ -125,9 +125,10 @@ adaptation, Stock-Yogo display and orchestration for `weak_iv`,
 `estat_gof`, `linktest`), OLS `influence`, `lincom`/`nlcom`, and the
 `margins`/`marginsplot`, plus `vecm`, `var`, `irf`, `fevd`, `arima`/`sarima`,
 `autoreg`, `ardl`, `kalman`, `forecast`, the `predict` statement, and
-estimator adapters for discrete/count/robust/GLM/NLS/frontier/survival
-commands, while the numeric work stays in the `micro_diag`, `margins_peer`,
-`predict`, `ols_inference` and plugin-builtin operations. Official
+estimator adapters for discrete/count/robust/GLM/NLS/frontier/survival,
+panel, time-series, causal, ML and spatial commands, while the numeric work
+stays in the `micro_diag`, `margins_peer`, `predict`, `ols_inference` and
+plugin-builtin operations. Official
 `hay` binaries register `EconExtension`; a third-party host can use
 `hayashi-lang` with only its own plugin and extension crates.
 
