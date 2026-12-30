@@ -992,6 +992,55 @@ fn handle_weak_iv(args: &[PluginValue]) -> Result<PluginValue, PluginError> {
     ]))
 }
 
+fn binary_mle_vcov(
+    kind: &str,
+    params: &Array1<f64>,
+    y: &Array1<f64>,
+    x: &Array2<f64>,
+) -> Option<Array2<f64>> {
+    use greeners::linalg::LinalgInverse as _;
+    use statrs::distribution::{ContinuousCDF, Normal};
+
+    if x.ncols() != params.len() || x.nrows() != y.len() {
+        return None;
+    }
+
+    let xb = x.dot(params);
+    let normal_dist = match kind {
+        "logit" => None,
+        "probit" => Some(Normal::new(0.0, 1.0).ok()?),
+        _ => return None,
+    };
+
+    let mut x_weighted = x.to_owned();
+    for i in 0..x.nrows() {
+        let weight = if kind == "logit" {
+            let p = greeners::distributions::logistic(xb[i]);
+            p * (1.0 - p)
+        } else {
+            // Observed-information probit Hessian, matching statsmodels:
+            // -H = X' diag(lambda_i * (lambda_i + x_i'beta)) X.
+            let q = if y[i] > 0.5 { 1.0 } else { -1.0 };
+            let qxb = q * xb[i];
+            let p = normal_dist
+                .as_ref()
+                .map(|dist| dist.cdf(qxb))
+                .unwrap_or(f64::NAN)
+                .clamp(1e-10, 1.0 - 1e-10);
+            let lambda = q * greeners::distributions::norm_pdf(qxb) / p;
+            lambda * (lambda + xb[i])
+        };
+        if !weight.is_finite() || weight <= 0.0 {
+            return None;
+        }
+        for j in 0..x.ncols() {
+            x_weighted[[i, j]] *= weight;
+        }
+    }
+
+    x.t().dot(&x_weighted).inv().ok()
+}
+
 pub(super) fn handle_margins_peer(
     args: &[PluginValue],
     _options: &BTreeMap<String, PluginValue>,
@@ -1002,7 +1051,20 @@ pub(super) fn handle_margins_peer(
     let params = Array1::from(plugin_value_f64_vec(arg(args, 1, "params")?, "params")?);
     let x = matrix_arg(args, 2, "x")?;
     let names = plugin_value_string_vec(arg(args, 3, "names")?, "names")?;
-    let vcov = if args.len() > 4 && !matches!(args[4], PluginValue::Nil) {
+    let mle_kind = match op {
+        "ame_logit_mle" => Some("logit"),
+        "ame_probit_mle" => Some("probit"),
+        _ => None,
+    };
+    let vcov = if let Some(kind) = mle_kind {
+        let y = Array1::from(plugin_value_f64_vec(arg(args, 4, "y")?, "y")?);
+        let x_model = if args.len() > 5 && !matches!(args[5], PluginValue::Nil) {
+            matrix_arg(args, 5, "x_model")?
+        } else {
+            x.clone()
+        };
+        binary_mle_vcov(kind, &params, &y, &x_model)
+    } else if args.len() > 4 && !matches!(args[4], PluginValue::Nil) {
         Some(match &args[4] {
             PluginValue::Table(table) => table_all_f64_matrix(table, "vcov")?,
             _ => return Err(PluginError::new("margins: vcov must be a matrix table")),
@@ -1010,15 +1072,23 @@ pub(super) fn handle_margins_peer(
     } else {
         None
     };
-    let result = match (op, &vcov) {
+    let mut result = match (op, &vcov) {
         ("ame_logit", Some(v)) => {
             greeners::margins::Margins::ame_logit_with_vcov(&params, &x, &names, v)
         }
         ("ame_logit", None) => greeners::margins::Margins::ame_logit(&params, &x, &names),
+        ("ame_logit_mle", Some(v)) => {
+            greeners::margins::Margins::ame_logit_with_vcov(&params, &x, &names, v)
+        }
+        ("ame_logit_mle", None) => greeners::margins::Margins::ame_logit(&params, &x, &names),
         ("ame_probit", Some(v)) => {
             greeners::margins::Margins::ame_probit_with_vcov(&params, &x, &names, v)
         }
         ("ame_probit", None) => greeners::margins::Margins::ame_probit(&params, &x, &names),
+        ("ame_probit_mle", Some(v)) => {
+            greeners::margins::Margins::ame_probit_with_vcov(&params, &x, &names, v)
+        }
+        ("ame_probit_mle", None) => greeners::margins::Margins::ame_probit(&params, &x, &names),
         ("ame_exponential", Some(v)) => {
             greeners::margins::Margins::ame_exponential_with_vcov(&params, &x, &names, v)
         }
@@ -1032,6 +1102,19 @@ pub(super) fn handle_margins_peer(
             )))
         }
     };
+    if mle_kind.is_some() {
+        use statrs::distribution::{ContinuousCDF, Normal};
+        let normal_dist = Normal::new(0.0, 1.0)
+            .map_err(|e| PluginError::new(format!("normal distribution: {e}")))?;
+        for i in 0..result.effects.len() {
+            let se = result.std_errors[i];
+            if se.is_finite() && se > 1e-15 {
+                let z = result.effects[i] / se;
+                result.z_values[i] = z;
+                result.p_values[i] = 2.0 * (1.0 - normal_dist.cdf(z.abs()));
+            }
+        }
+    }
     Ok(PluginValue::dict(vec![
         (
             "variable_names",

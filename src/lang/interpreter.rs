@@ -5,12 +5,11 @@ use crate::lang::error::{HayashiError, Result};
 use crate::lang::lexer::Lexer;
 use crate::lang::parser::{parse_formula_text, Parser};
 
-use crate::lang::interpreter::helpers::{chi2_pvalue, logistic, norm_pdf, t_quantile};
+use crate::lang::interpreter::helpers::t_quantile;
 use hay_data::DataFrame;
 use hay_data::Formula as GFormula;
-use ndarray::{Array1, Array2, Array3, Axis};
+use ndarray::{Array1, Array2, Array3};
 use serde_json::{json, Value as JsonValue};
-use statrs::distribution::{ContinuousCDF, Normal};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write as _};
 use std::sync::Arc;
@@ -770,51 +769,6 @@ impl Interpreter {
 
     fn type_mismatch(&self, expected: &str, got: &Value) -> HayashiError {
         self.type_err(format!("expected {expected}, got {}", Self::type_name(got)))
-    }
-
-    fn binary_mle_vcov(
-        kind: &str,
-        params: &Array1<f64>,
-        y: &Array1<f64>,
-        x: &Array2<f64>,
-    ) -> Option<Array2<f64>> {
-        if x.ncols() != params.len() || x.nrows() != y.len() {
-            return None;
-        }
-
-        let xb = x.dot(params);
-        let mut x_weighted = x.to_owned();
-        let normal_dist = match kind {
-            "logit" => None,
-            "probit" => Some(Normal::new(0.0, 1.0).ok()?),
-            _ => return None,
-        };
-
-        for (i, mut row) in x_weighted.axis_iter_mut(Axis(0)).enumerate() {
-            let weight = if kind == "logit" {
-                let p = logistic(xb[i]);
-                p * (1.0 - p)
-            } else {
-                // Observed-information probit Hessian, matching statsmodels:
-                // -H = X' diag(lambda_i * (lambda_i + x_i'beta)) X.
-                let q = if y[i] > 0.5 { 1.0 } else { -1.0 };
-                let qxb = q * xb[i];
-                let p = normal_dist
-                    .as_ref()
-                    .map(|dist| dist.cdf(qxb))
-                    .unwrap_or(f64::NAN)
-                    .clamp(1e-10, 1.0 - 1e-10);
-                let lambda = q * norm_pdf(qxb) / p;
-                lambda * (lambda + xb[i])
-            };
-
-            if !weight.is_finite() || weight <= 0.0 {
-                return None;
-            }
-            row *= weight;
-        }
-
-        invert_matrix(&x.t().dot(&x_weighted))
     }
 
     pub(super) fn eval_as_int(&mut self, expr: &Expr, ctx: &str) -> Result<i64> {

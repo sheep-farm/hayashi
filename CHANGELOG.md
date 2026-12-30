@@ -376,6 +376,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Binary MLE margins moved to Greeners plugin:** the core no longer
+  computes observed-information covariance matrices for logit/probit models.
+  New `margins_peer` operations `ame_logit_mle` and `ame_probit_mle` receive
+  the model design matrix, response and evaluation matrix, rebuild the
+  covariance inside the plugin and return neutral marginal effects with
+  normal z/p-values; `margins()` and `marginsplot()` only assemble arguments
+  and format results.
+
 - **Weak-IV diagnostics moved to Greeners plugin:** `weak_iv()` no longer
   builds first-stage projections, residual covariance or the Cragg-Donald
   statistic in the core. The new `micro_diag` `weak_iv` operation receives the

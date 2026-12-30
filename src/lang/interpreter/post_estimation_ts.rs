@@ -291,22 +291,19 @@ impl Interpreter {
                                         x_use.column_mut(idx).fill(*val);
                                     }
                                 }
-                                let vcov =
-                                    Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
                                 let ame_op = if bm.kind == "logit" {
-                                    "ame_logit"
+                                    "ame_logit_mle"
                                 } else {
-                                    "ame_probit"
+                                    "ame_probit_mle"
                                 };
-                                let mut ame_args = vec![
+                                let ame_args = vec![
                                     Value::Str(ame_op.into()),
                                     Self::f64_value_list(&bm.params.to_vec()),
                                     self.matrix_value_table("x", &x_use)?,
                                     Self::string_value_list(&bm.variable_names),
+                                    Self::f64_value_list(&bm.y.to_vec()),
+                                    self.matrix_value_table("xm", &bm.x)?,
                                 ];
-                                if let Some(v) = &vcov {
-                                    ame_args.push(self.matrix_value_table("v", v)?);
-                                }
                                 let ame_helper = self.call_greeners_helper(
                                     "margins_peer",
                                     ame_args,
@@ -317,22 +314,9 @@ impl Interpreter {
                                 let ame_effects = Self::helper_vec_f64(&ame_helper, "effects")?;
                                 let ame_std_errors =
                                     Self::helper_vec_f64(&ame_helper, "std_errors")?;
-                                let mut ame_z_values =
-                                    Self::helper_vec_f64(&ame_helper, "z_values")?;
-                                let mut ame_p_values =
-                                    Self::helper_vec_f64(&ame_helper, "p_values")?;
+                                let ame_z_values = Self::helper_vec_f64(&ame_helper, "z_values")?;
+                                let ame_p_values = Self::helper_vec_f64(&ame_helper, "p_values")?;
                                 let ame_n_obs = Self::helper_i64(&ame_helper, "n_obs")?;
-                                if let Ok(normal_dist) = Normal::new(0.0, 1.0) {
-                                    for i in 0..ame_effects.len() {
-                                        let se = ame_std_errors[i];
-                                        if se.is_finite() && se > 1e-15 {
-                                            let z = ame_effects[i] / se;
-                                            ame_z_values[i] = z;
-                                            ame_p_values[i] =
-                                                2.0 * (1.0 - normal_dist.cdf(z.abs()));
-                                        }
-                                    }
-                                }
                                 let at_label = if at_vals.is_empty() {
                                     String::new()
                                 } else {
@@ -455,21 +439,19 @@ impl Interpreter {
                             .ok_or_else(|| {
                                 HayashiError::Type("margins: expected binary model".into())
                             })?;
-                        let vcov = Self::binary_mle_vcov(&bm.kind, &bm.params, &bm.y, &bm.x);
                         let ame_op = if bm.kind == "logit" {
-                            "ame_logit"
+                            "ame_logit_mle"
                         } else {
-                            "ame_probit"
+                            "ame_probit_mle"
                         };
-                        let mut ame_args = vec![
+                        let ame_args = vec![
                             Value::Str(ame_op.into()),
                             Self::f64_value_list(&bm.params.to_vec()),
                             self.matrix_value_table("x", &bm.x)?,
                             Self::string_value_list(&bm.variable_names),
+                            Self::f64_value_list(&bm.y.to_vec()),
+                            self.matrix_value_table("xm", &bm.x)?,
                         ];
-                        if let Some(v) = &vcov {
-                            ame_args.push(self.matrix_value_table("v", v)?);
-                        }
                         let ame_helper =
                             self.call_greeners_helper("margins_peer", ame_args, HashMap::new())?;
                         let ame_names = Self::helper_string_vec(&ame_helper, "variable_names")?;

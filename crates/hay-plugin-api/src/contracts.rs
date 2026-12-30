@@ -23,6 +23,28 @@ pub struct RecordSpec {
 /// Complete registry of peer helper schemas.
 pub const PEER_RECORD_SPECS: &[RecordSpec] = &[
     RecordSpec {
+        id: "margins_peer.ame_logit_mle",
+        shape: RecordShape::Record(&[
+            "effects",
+            "n_obs",
+            "p_values",
+            "std_errors",
+            "variable_names",
+            "z_values",
+        ]),
+    },
+    RecordSpec {
+        id: "margins_peer.ame_probit_mle",
+        shape: RecordShape::Record(&[
+            "effects",
+            "n_obs",
+            "p_values",
+            "std_errors",
+            "variable_names",
+            "z_values",
+        ]),
+    },
+    RecordSpec {
         id: "margins_peer.ame_exponential",
         shape: RecordShape::Record(&[
             "effects",
