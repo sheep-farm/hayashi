@@ -326,6 +326,34 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "adf",
+                function: "adf",
+            },
+            PluginBuiltin {
+                name: "kpss",
+                function: "kpss",
+            },
+            PluginBuiltin {
+                name: "pp",
+                function: "pp",
+            },
+            PluginBuiltin {
+                name: "za",
+                function: "za",
+            },
+            PluginBuiltin {
+                name: "granger",
+                function: "granger",
+            },
+            PluginBuiltin {
+                name: "engle_granger",
+                function: "engle_granger",
+            },
+            PluginBuiltin {
+                name: "johansen",
+                function: "johansen",
+            },
+            PluginBuiltin {
                 name: "cancorr",
                 function: "cancorr",
             },
@@ -668,6 +696,13 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "adf" => handle_adf(args, options),
+            "kpss" => handle_kpss(args, options),
+            "pp" => handle_pp(args, options),
+            "za" => handle_za(args, options),
+            "granger" => handle_granger(args, options),
+            "engle_granger" => handle_engle_granger(args, options),
+            "johansen" => handle_johansen(args, options),
             "cancorr" => handle_cancorr(args, options),
             "summarize_w" => handle_summarize_w(args, options),
             "hpfilter" => handle_hpfilter(args, options),
@@ -5643,6 +5678,644 @@ fn parse_nonneg_option(
             "{context}: {key} must be a non-negative integer"
         ))),
     }
+}
+
+fn optional_lags(
+    options: &BTreeMap<String, PluginValue>,
+    context: &str,
+) -> Result<Option<usize>, PluginError> {
+    match options.get("lags") {
+        Some(PluginValue::Int(value)) if *value >= 0 => Ok(Some(*value as usize)),
+        Some(PluginValue::Float(value)) if *value >= 0.0 => Ok(Some(*value as usize)),
+        None | Some(PluginValue::Nil) => Ok(None),
+        _ => Err(PluginError::new(format!(
+            "{context}: lags must be a non-negative integer"
+        ))),
+    }
+}
+
+fn handle_adf(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "adf: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("adf: variable name must be a string"))?;
+    let max_lags = optional_lags(options, "adf")?;
+    let series = Array1::from(column_f64(table, var_name)?);
+    let r = greeners::TimeSeries::adf(&series, max_lags)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut display = String::new();
+    display.push_str(&format!("\n{:=^60}\n", " Augmented Dickey-Fuller Test "));
+    display.push_str(&format!(
+        "  Variable: {var_name}   Lags used: {}\n",
+        r.lags_used
+    ));
+    display.push_str("  H₀: series has a unit root (non-stationary)\n");
+    display.push_str(&format!("  Test statistic:  {:>10.4}\n", r.test_statistic));
+    if let Some(p) = r.p_value {
+        display.push_str(&format!("  p-value:         {:>10.4}\n", p));
+    }
+    let (cv1, cv5, cv10) = r.critical_values;
+    display.push_str(&format!(
+        "  Critical values:  1%={cv1:.3}  5%={cv5:.3}  10%={cv10:.3}\n"
+    ));
+    display.push_str(&format!(
+        "  Conclusion: {}\n",
+        if r.is_stationary {
+            "REJECT H₀ — stationary"
+        } else {
+            "Does not reject H₀ — unit root present"
+        }
+    ));
+    let summary = format!(
+        "ADF test: stat={:.4}, lags={}, stationary={}",
+        r.test_statistic, r.lags_used, r.is_stationary
+    );
+    let mut model = PluginModel::new("ADFTestResult", summary).with_display(display);
+    model.fit.insert("statistic".into(), r.test_statistic);
+    if let Some(p) = r.p_value {
+        model.fit.insert("p_value".into(), p);
+    }
+    model.fit.insert("cv_1pct".into(), cv1);
+    model.fit.insert("cv_5pct".into(), cv5);
+    model.fit.insert("cv_10pct".into(), cv10);
+    model.fit.insert("lags_used".into(), r.lags_used as f64);
+    model.fit.insert("n_obs".into(), r.n_obs as f64);
+    model
+        .extras
+        .insert("variable".into(), PluginValue::Text(var_name.to_string()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("statistic", PluginValue::Float(r.test_statistic)),
+            (
+                "p_value",
+                match r.p_value {
+                    Some(p) => PluginValue::Float(p),
+                    None => PluginValue::Nil,
+                },
+            ),
+            ("cv_1pct", PluginValue::Float(cv1)),
+            ("cv_5pct", PluginValue::Float(cv5)),
+            ("cv_10pct", PluginValue::Float(cv10)),
+            ("is_stationary", PluginValue::Bool(r.is_stationary)),
+            ("lags_used", PluginValue::Int(r.lags_used as i64)),
+            ("n_obs", PluginValue::Int(r.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_kpss(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "regression"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "kpss: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("kpss: variable name must be a string"))?;
+    let regression = option_string(options, "regression")?.unwrap_or_else(|| "c".to_string());
+    let max_lags = optional_lags(options, "kpss")?;
+    let series = Array1::from(column_f64(table, var_name)?);
+    let r = greeners::TimeSeries::kpss(&series, &regression, max_lags)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut display = String::new();
+    display.push_str(&format!("\n{:=^60}\n", " KPSS Test "));
+    display.push_str(&format!(
+        "  Variable: {var_name}   Regression: {}   Lags: {}\n",
+        r.regression, r.lags_used
+    ));
+    display.push_str("  H₀: series is stationary\n");
+    display.push_str(&format!("  Test statistic:  {:>10.4}\n", r.test_statistic));
+    let (cv10, cv5, cv25, cv1) = r.critical_values;
+    display.push_str(&format!(
+        "  Critical values:  10%={cv10:.3}  5%={cv5:.3}  2.5%={cv25:.3}  1%={cv1:.3}\n"
+    ));
+    display.push_str(&format!(
+        "  Conclusion: {}\n",
+        if r.is_stationary {
+            "Does not reject H₀ — stationary"
+        } else {
+            "REJECT H₀ — non-stationary"
+        }
+    ));
+    let summary = format!(
+        "KPSS test: stat={:.4}, regression={}, lags={}, stationary={}",
+        r.test_statistic, r.regression, r.lags_used, r.is_stationary
+    );
+    let mut model = PluginModel::new("KPSSTestResult", summary).with_display(display);
+    model.fit.insert("statistic".into(), r.test_statistic);
+    model.fit.insert("cv_10pct".into(), cv10);
+    model.fit.insert("cv_5pct".into(), cv5);
+    model.fit.insert("cv_2_5pct".into(), cv25);
+    model.fit.insert("cv_1pct".into(), cv1);
+    model.fit.insert("lags_used".into(), r.lags_used as f64);
+    model.fit.insert("n_obs".into(), r.n_obs as f64);
+    model
+        .extras
+        .insert("variable".into(), PluginValue::Text(var_name.to_string()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("statistic", PluginValue::Float(r.test_statistic)),
+            ("cv_10pct", PluginValue::Float(cv10)),
+            ("cv_5pct", PluginValue::Float(cv5)),
+            ("cv_2_5pct", PluginValue::Float(cv25)),
+            ("cv_1pct", PluginValue::Float(cv1)),
+            ("is_stationary", PluginValue::Bool(r.is_stationary)),
+            ("lags_used", PluginValue::Int(r.lags_used as i64)),
+            ("regression", PluginValue::Text(r.regression.clone())),
+            ("n_obs", PluginValue::Int(r.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_pp(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "pp: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("pp: variable name must be a string"))?;
+    let max_lags = optional_lags(options, "pp")?;
+    let series = Array1::from(column_f64(table, var_name)?);
+    let r = greeners::TimeSeries::phillips_perron(&series, max_lags)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut display = String::new();
+    display.push_str(&format!("\n{:=^60}\n", " Phillips-Perron Test "));
+    display.push_str(&format!(
+        "  Variable: {var_name}   Lags used: {}\n",
+        r.lags_used
+    ));
+    display.push_str("  H₀: series has a unit root (non-stationary)\n");
+    display.push_str(&format!("  Zα statistic:    {:>10.4}\n", r.z_alpha));
+    display.push_str(&format!("  Zt statistic:    {:>10.4}\n", r.z_t));
+    let (cv1, cv5, cv10) = r.critical_values;
+    display.push_str(&format!(
+        "  Critical values:  1%={cv1:.3}  5%={cv5:.3}  10%={cv10:.3}\n"
+    ));
+    display.push_str(&format!(
+        "  Conclusion: {}\n",
+        if r.is_stationary {
+            "REJECT H₀ — stationary"
+        } else {
+            "Does not reject H₀ — unit root present"
+        }
+    ));
+    let summary = format!(
+        "Phillips-Perron: Zα={:.4}, Zt={:.4}, stationary={}",
+        r.z_alpha, r.z_t, r.is_stationary
+    );
+    let mut model = PluginModel::new("PhillipsPerronResult", summary).with_display(display);
+    model.fit.insert("statistic".into(), r.z_t);
+    model.fit.insert("z_alpha".into(), r.z_alpha);
+    model.fit.insert("z_t".into(), r.z_t);
+    model.fit.insert("cv_1pct".into(), cv1);
+    model.fit.insert("cv_5pct".into(), cv5);
+    model.fit.insert("cv_10pct".into(), cv10);
+    model.fit.insert("lags_used".into(), r.lags_used as f64);
+    model.fit.insert("n_obs".into(), r.n_obs as f64);
+    model
+        .extras
+        .insert("variable".into(), PluginValue::Text(var_name.to_string()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("statistic", PluginValue::Float(r.z_t)),
+            ("z_alpha", PluginValue::Float(r.z_alpha)),
+            ("z_t", PluginValue::Float(r.z_t)),
+            ("cv_1pct", PluginValue::Float(cv1)),
+            ("cv_5pct", PluginValue::Float(cv5)),
+            ("cv_10pct", PluginValue::Float(cv10)),
+            ("is_stationary", PluginValue::Bool(r.is_stationary)),
+            ("lags_used", PluginValue::Int(r.lags_used as i64)),
+            ("n_obs", PluginValue::Int(r.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_za(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["trim"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "za: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_name = arg(args, 1, "var")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("za: variable name must be a string"))?;
+    let trim = match options.get("trim") {
+        Some(PluginValue::Float(value)) => *value,
+        Some(PluginValue::Int(value)) => *value as f64,
+        None | Some(PluginValue::Nil) => 0.15,
+        _ => return Err(PluginError::new("za: trim must be numeric")),
+    };
+    let series = Array1::from(column_f64(table, var_name)?);
+    let r = greeners::TimeSeries::zivot_andrews(&series, trim)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut display = String::new();
+    display.push_str(&format!("\n{:=^60}\n", " Zivot-Andrews Test "));
+    display.push_str(&format!("  Variable: {var_name}\n"));
+    display.push_str("  H₀: unit root (sem quebra estrutural)\n");
+    display.push_str(&format!("  Test statistic:  {:>10.4}\n", r.statistic));
+    display.push_str(&format!("  Break point:     obs {}\n", r.break_point));
+    let (cv1, cv5, cv10) = r.critical_values;
+    display.push_str(&format!(
+        "  Critical values:  1%={cv1:.3}  5%={cv5:.3}  10%={cv10:.3}\n"
+    ));
+    display.push_str(&format!(
+        "  Conclusion: {}\n",
+        if r.is_stationary {
+            "REJECT H₀ — stationary with break"
+        } else {
+            "Does not reject H₀ — unit root"
+        }
+    ));
+    let summary = format!(
+        "Zivot-Andrews: stat={:.4}, break={}, stationary={}",
+        r.statistic, r.break_point, r.is_stationary
+    );
+    let mut model = PluginModel::new("ZivotAndrewsResult", summary).with_display(display);
+    model.fit.insert("statistic".into(), r.statistic);
+    model.fit.insert("break_point".into(), r.break_point as f64);
+    model.fit.insert("cv_1pct".into(), cv1);
+    model.fit.insert("cv_5pct".into(), cv5);
+    model.fit.insert("cv_10pct".into(), cv10);
+    model.fit.insert("n_obs".into(), r.n_obs as f64);
+    model
+        .extras
+        .insert("variable".into(), PluginValue::Text(var_name.to_string()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("statistic", PluginValue::Float(r.statistic)),
+            ("break_point", PluginValue::Int(r.break_point as i64)),
+            ("cv_1pct", PluginValue::Float(cv1)),
+            ("cv_5pct", PluginValue::Float(cv5)),
+            ("cv_10pct", PluginValue::Float(cv10)),
+            ("is_stationary", PluginValue::Bool(r.is_stationary)),
+            ("n_obs", PluginValue::Int(r.n_obs as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_granger(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "granger: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y_name = arg(args, 1, "y")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("granger: y name must be a string"))?;
+    let x_name = arg(args, 2, "x")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("granger: x name must be a string"))?;
+    let lags = parse_nonneg_option(options, "lags", 4, "granger")?;
+    let y = Array1::from(column_f64(table, y_name)?);
+    let x = Array1::from(column_f64(table, x_name)?);
+    let r = greeners::TimeSeries::granger_causality(&y, &x, lags)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut display = String::new();
+    display.push_str(&format!("\n{:=^60}\n", " Granger Causality Test "));
+    display.push_str(&format!(
+        "  H₀: {x_name} does not Granger-cause {y_name}   (lags={lags})\n"
+    ));
+    display.push_str(&format!(
+        "  F({}, {}) = {:.4}   p = {:.4}\n",
+        r.df_num, r.df_denom, r.f_statistic, r.p_value
+    ));
+    display.push_str(&format!(
+        "  Conclusion: {}\n",
+        if r.p_value < 0.05 {
+            format!("REJECT H₀ — {x_name} Granger-causes {y_name}")
+        } else {
+            "Does not reject H₀".to_string()
+        }
+    ));
+    let summary = format!(
+        "Granger causality: F={:.4}, p={:.4}, lags={}",
+        r.f_statistic, r.p_value, r.lags
+    );
+    let mut model = PluginModel::new("GrangerCausalityResult", summary).with_display(display);
+    model.fit.insert("statistic".into(), r.f_statistic);
+    model.fit.insert("p_value".into(), r.p_value);
+    model.fit.insert("df_num".into(), r.df_num as f64);
+    model.fit.insert("df_denom".into(), r.df_denom as f64);
+    model.fit.insert("lags".into(), r.lags as f64);
+    model
+        .extras
+        .insert("y".into(), PluginValue::Text(y_name.to_string()));
+    model
+        .extras
+        .insert("x".into(), PluginValue::Text(x_name.to_string()));
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("statistic", PluginValue::Float(r.f_statistic)),
+            ("p_value", PluginValue::Float(r.p_value)),
+            ("df_num", PluginValue::Int(r.df_num as i64)),
+            ("df_denom", PluginValue::Int(r.df_denom as i64)),
+            ("lags", PluginValue::Int(r.lags as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_engle_granger(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &[])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "engle_granger: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let y1_name = arg(args, 1, "y1")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("engle_granger: y1 must be a string"))?;
+    let y2_name = arg(args, 2, "y2")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("engle_granger: y2 must be a string"))?;
+    let y1 = Array1::from(column_f64(table, y1_name)?);
+    let y2 = Array1::from(column_f64(table, y2_name)?);
+    let r = greeners::TimeSeries::engle_granger(&y1, &y2)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut display = String::new();
+    display.push_str(&format!(
+        "\n{:=^60}\n",
+        " Engle-Granger Cointegration Test "
+    ));
+    display.push_str(&format!("  Variables: {y1_name}, {y2_name}\n"));
+    display.push_str("  H₀: no cointegration\n");
+    display.push_str(&format!("  ADF statistic: {:>10.4}\n", r.adf_statistic));
+    let (cv1, cv5, cv10) = r.critical_values;
+    display.push_str(&format!(
+        "  Critical values:  1%={cv1:.3}  5%={cv5:.3}  10%={cv10:.3}\n"
+    ));
+    let coef = &r.cointegrating_vector;
+    if coef.len() >= 2 {
+        display.push_str(&format!(
+            "  Vetor cointegrante: [{:.4}, {:.4}]\n",
+            coef[0], coef[1]
+        ));
+    }
+    display.push_str(&format!(
+        "  Conclusion: {}\n",
+        if r.is_cointegrated {
+            "REJECT H₀ — cointegrated series"
+        } else {
+            "Does not reject H₀ — no cointegration"
+        }
+    ));
+    let summary = format!(
+        "Engle-Granger: ADF={:.4}, cointegrated={}",
+        r.adf_statistic, r.is_cointegrated
+    );
+    let mut model = PluginModel::new("EngleGrangerResult", summary).with_display(display);
+    model.fit.insert("statistic".into(), r.adf_statistic);
+    model.fit.insert("cv_1pct".into(), cv1);
+    model.fit.insert("cv_5pct".into(), cv5);
+    model.fit.insert("cv_10pct".into(), cv10);
+    model
+        .extras
+        .insert("y1".into(), PluginValue::Text(y1_name.to_string()));
+    model
+        .extras
+        .insert("y2".into(), PluginValue::Text(y2_name.to_string()));
+    model.extras.insert(
+        "cointegrating_vector".into(),
+        PluginValue::float_array(r.cointegrating_vector.to_vec()),
+    );
+    model.extras.insert(
+        "residuals".into(),
+        PluginValue::float_array(r.residuals.to_vec()),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("statistic", PluginValue::Float(r.adf_statistic)),
+            ("cv_1pct", PluginValue::Float(cv1)),
+            ("cv_5pct", PluginValue::Float(cv5)),
+            ("cv_10pct", PluginValue::Float(cv10)),
+            ("is_cointegrated", PluginValue::Bool(r.is_cointegrated)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
+fn handle_johansen(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(options, &["lags", "det"])?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "johansen: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let var_names = string_list(args.get(1))?
+        .filter(|names| !names.is_empty())
+        .ok_or_else(|| PluginError::new("johansen: variable list is empty"))?;
+    let lags = parse_nonneg_option(options, "lags", 2, "johansen")?;
+    let det = match options.get("det") {
+        Some(PluginValue::Int(value)) => *value as i32,
+        Some(PluginValue::Float(value)) => *value as i32,
+        None | Some(PluginValue::Nil) => 0,
+        _ => return Err(PluginError::new("johansen: det must be an integer")),
+    };
+    let data = table_column_matrix(table, &var_names, "johansen")?;
+    let r = greeners::TimeSeries::johansen(&data, lags, det)
+        .map_err(|error| PluginError::new(error.to_string()))?;
+    let mut display = String::new();
+    display.push_str(&format!("\n{:=^60}\n", " Johansen Cointegration Test "));
+    display.push_str(&format!(
+        "  Variables: {}   Lags: {lags}   Det order: {det}\n",
+        var_names.join(", ")
+    ));
+    display.push_str(&format!("  Cointegrating rank: {}\n", r.cointegrating_rank));
+    display.push_str("\n  Trace Test:\n");
+    display.push_str(&format!(
+        "  {:>4}  {:>12}  {:>10}  {:>10}  {:>10}\n",
+        "Rank", "Trace stat", "10%", "5%", "1%"
+    ));
+    let mut trace_rank = Vec::new();
+    let mut trace_stat = Vec::new();
+    let mut trace_cv10 = Vec::new();
+    let mut trace_cv5 = Vec::new();
+    let mut trace_cv1 = Vec::new();
+    for i in 0..r.n_vars {
+        let stat = r.trace_stats[i];
+        let cv = r.trace_critical_values.row(i);
+        display.push_str(&format!(
+            "  {:>4}  {:>12.4}  {:>10.4}  {:>10.4}  {:>10.4}\n",
+            i, stat, cv[0], cv[1], cv[2]
+        ));
+        trace_rank.push(i as i64);
+        trace_stat.push(stat);
+        trace_cv10.push(cv[0]);
+        trace_cv5.push(cv[1]);
+        trace_cv1.push(cv[2]);
+    }
+    let trace_table = PluginTable::try_new(vec![
+        (
+            "rank".to_string(),
+            Arc::new(Int64Array::from(trace_rank)) as ArrayRef,
+        ),
+        (
+            "trace_stat".to_string(),
+            Arc::new(Float64Array::from(trace_stat)) as ArrayRef,
+        ),
+        (
+            "cv_10pct".to_string(),
+            Arc::new(Float64Array::from(trace_cv10)) as ArrayRef,
+        ),
+        (
+            "cv_5pct".to_string(),
+            Arc::new(Float64Array::from(trace_cv5)) as ArrayRef,
+        ),
+        (
+            "cv_1pct".to_string(),
+            Arc::new(Float64Array::from(trace_cv1)) as ArrayRef,
+        ),
+    ])?;
+    display.push_str("\n  Max-Eigenvalue Test:\n");
+    display.push_str(&format!(
+        "  {:>4}  {:>12}  {:>10}  {:>10}  {:>10}\n",
+        "Rank", "Max-eig", "10%", "5%", "1%"
+    ));
+    let mut me_rank = Vec::new();
+    let mut me_stat = Vec::new();
+    let mut me_cv10 = Vec::new();
+    let mut me_cv5 = Vec::new();
+    let mut me_cv1 = Vec::new();
+    for i in 0..r.n_vars {
+        let stat = r.max_eigen_stats[i];
+        let cv = r.max_eigen_critical_values.row(i);
+        display.push_str(&format!(
+            "  {:>4}  {:>12.4}  {:>10.4}  {:>10.4}  {:>10.4}\n",
+            i, stat, cv[0], cv[1], cv[2]
+        ));
+        me_rank.push(i as i64);
+        me_stat.push(stat);
+        me_cv10.push(cv[0]);
+        me_cv5.push(cv[1]);
+        me_cv1.push(cv[2]);
+    }
+    let max_eigen_table = PluginTable::try_new(vec![
+        (
+            "rank".to_string(),
+            Arc::new(Int64Array::from(me_rank)) as ArrayRef,
+        ),
+        (
+            "max_eigen_stat".to_string(),
+            Arc::new(Float64Array::from(me_stat)) as ArrayRef,
+        ),
+        (
+            "cv_10pct".to_string(),
+            Arc::new(Float64Array::from(me_cv10)) as ArrayRef,
+        ),
+        (
+            "cv_5pct".to_string(),
+            Arc::new(Float64Array::from(me_cv5)) as ArrayRef,
+        ),
+        (
+            "cv_1pct".to_string(),
+            Arc::new(Float64Array::from(me_cv1)) as ArrayRef,
+        ),
+    ])?;
+    let summary = format!(
+        "Johansen: rank={}, n_vars={}, lags={}",
+        r.cointegrating_rank, r.n_vars, lags
+    );
+    let mut model = PluginModel::new("JohansenResult", summary).with_display(display);
+    model
+        .fit
+        .insert("cointegrating_rank".into(), r.cointegrating_rank as f64);
+    model.fit.insert("n_vars".into(), r.n_vars as f64);
+    model.fit.insert("lags".into(), lags as f64);
+    model.fit.insert("det".into(), det as f64);
+    model.extras.insert(
+        "variables".into(),
+        PluginValue::List(var_names.iter().cloned().map(PluginValue::Text).collect()),
+    );
+    model
+        .extras
+        .insert("trace".into(), PluginValue::Table(trace_table));
+    model
+        .extras
+        .insert("max_eigen".into(), PluginValue::Table(max_eigen_table));
+    model.extras.insert(
+        "eigenvalues".into(),
+        PluginValue::float_array(r.eigenvalues.to_vec()),
+    );
+    model.extras.insert(
+        "eigenvectors".into(),
+        PluginValue::Table(matrix_table(&r.eigenvectors, &var_names)?),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            (
+                "cointegrating_rank",
+                PluginValue::Int(r.cointegrating_rank as i64),
+            ),
+            ("n_vars", PluginValue::Int(r.n_vars as i64)),
+            ("lags", PluginValue::Int(lags as i64)),
+            ("det", PluginValue::Int(det as i64)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
 }
 
 fn handle_cancorr(

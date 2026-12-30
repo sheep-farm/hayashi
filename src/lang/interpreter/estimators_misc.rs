@@ -2062,7 +2062,6 @@ impl Interpreter {
     }
 
     #[cfg(feature = "greeners-timeseries")]
-    #[cfg(feature = "greeners-timeseries")]
     pub(super) fn adf(
         &mut self,
         _func: &str,
@@ -2093,71 +2092,20 @@ impl Interpreter {
                 ))
             }
         };
-        let series = get_col_f64(&df, &var_name)?;
-        let max_lags = match opt_map.get("lags") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let arr = ndarray::Array1::from(series.to_vec());
-        let r = greeners::TimeSeries::adf(&arr, max_lags)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!("\n{:=^60}\n", " Augmented Dickey-Fuller Test "));
-        display.push_str(&format!(
-            "  Variable: {var_name}   Lags used: {}\n",
-            r.lags_used
-        ));
-        display.push_str("  H₀: series has a unit root (non-stationary)\n");
-        display.push_str(&format!("  Test statistic:  {:>10.4}\n", r.test_statistic));
-        if let Some(p) = r.p_value {
-            display.push_str(&format!("  p-value:         {:>10.4}\n", p));
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(var_name)];
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("lags") {
+            plugin_options.insert("lags".into(), value.clone());
         }
-        let (cv1, cv5, cv10) = r.critical_values;
-        display.push_str(&format!(
-            "  Critical values:  1%={cv1:.3}  5%={cv5:.3}  10%={cv10:.3}\n"
-        ));
-        display.push_str(&format!(
-            "  Conclusion: {}\n",
-            if r.is_stationary {
-                "REJECT H₀ — stationary"
-            } else {
-                "Does not reject H₀ — unit root present"
-            }
-        ));
-        let summary = format!(
-            "ADF test: stat={:.4}, lags={}, stationary={}",
-            r.test_statistic, r.lags_used, r.is_stationary
-        );
-        let fit = model_expansion::fit_dict(&[
-            ("statistic", Value::Float(r.test_statistic)),
-            (
-                "p_value",
-                match r.p_value {
-                    Some(p) => Value::Float(p),
-                    None => Value::Nil,
-                },
-            ),
-            ("cv_1pct", Value::Float(cv1)),
-            ("cv_5pct", Value::Float(cv5)),
-            ("cv_10pct", Value::Float(cv10)),
-            ("is_stationary", Value::Bool(r.is_stationary)),
-            ("lags_used", Value::Int(r.lags_used as i64)),
-            ("n_obs", Value::Int(r.n_obs as i64)),
-        ]);
-        let fields = vec![
-            ("variable".into(), Value::Str(var_name)),
-            ("fit".into(), fit),
-        ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "ADFTestResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("adf", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "adf: no plugin registered for builtin 'adf' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn kpss(
         &mut self,
@@ -2191,67 +2139,23 @@ impl Interpreter {
                 ))
             }
         };
-        let series = get_col_f64(&df, &var_name)?;
-        let regression = match opt_map.get("regression") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => "c".to_string(),
-        };
-        let max_lags = match opt_map.get("lags") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let arr = ndarray::Array1::from(series.to_vec());
-        let r = greeners::TimeSeries::kpss(&arr, &regression, max_lags)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!("\n{:=^60}\n", " KPSS Test "));
-        display.push_str(&format!(
-            "  Variable: {var_name}   Regression: {}   Lags: {}\n",
-            r.regression, r.lags_used
-        ));
-        display.push_str("  H₀: series is stationary\n");
-        display.push_str(&format!("  Test statistic:  {:>10.4}\n", r.test_statistic));
-        let (cv10, cv5, cv25, cv1) = r.critical_values;
-        display.push_str(&format!(
-            "  Critical values:  10%={cv10:.3}  5%={cv5:.3}  2.5%={cv25:.3}  1%={cv1:.3}\n"
-        ));
-        display.push_str(&format!(
-            "  Conclusion: {}\n",
-            if r.is_stationary {
-                "Does not reject H₀ — stationary"
-            } else {
-                "REJECT H₀ — non-stationary"
-            }
-        ));
-        let summary = format!(
-            "KPSS test: stat={:.4}, regression={}, lags={}, stationary={}",
-            r.test_statistic, r.regression, r.lags_used, r.is_stationary
-        );
-        let fit = model_expansion::fit_dict(&[
-            ("statistic", Value::Float(r.test_statistic)),
-            ("cv_10pct", Value::Float(cv10)),
-            ("cv_5pct", Value::Float(cv5)),
-            ("cv_2_5pct", Value::Float(cv25)),
-            ("cv_1pct", Value::Float(cv1)),
-            ("is_stationary", Value::Bool(r.is_stationary)),
-            ("lags_used", Value::Int(r.lags_used as i64)),
-            ("regression", Value::Str(r.regression.clone())),
-            ("n_obs", Value::Int(r.n_obs as i64)),
-        ]);
-        let fields = vec![
-            ("variable".into(), Value::Str(var_name)),
-            ("fit".into(), fit),
-        ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "KPSSTestResult",
-            fields,
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(var_name)];
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("lags") {
+            plugin_options.insert("lags".into(), value.clone());
+        }
+        if let Some(value) = opt_map.get("regression") {
+            plugin_options.insert("regression".into(), value.clone());
+        }
+        if let Some(value) = self.call_builtin_plugin("kpss", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "kpss: no plugin registered for builtin 'kpss' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn pp(
         &mut self,
@@ -2283,64 +2187,20 @@ impl Interpreter {
                 ))
             }
         };
-        let series = get_col_f64(&df, &var_name)?;
-        let max_lags = match opt_map.get("lags") {
-            Some(Value::Int(v)) => Some(*v as usize),
-            Some(Value::Float(v)) => Some(*v as usize),
-            _ => None,
-        };
-        let arr = ndarray::Array1::from(series.to_vec());
-        let r = greeners::TimeSeries::phillips_perron(&arr, max_lags)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!("\n{:=^60}\n", " Phillips-Perron Test "));
-        display.push_str(&format!(
-            "  Variable: {var_name}   Lags used: {}\n",
-            r.lags_used
-        ));
-        display.push_str("  H₀: series has a unit root (non-stationary)\n");
-        display.push_str(&format!("  Zα statistic:    {:>10.4}\n", r.z_alpha));
-        display.push_str(&format!("  Zt statistic:    {:>10.4}\n", r.z_t));
-        let (cv1, cv5, cv10) = r.critical_values;
-        display.push_str(&format!(
-            "  Critical values:  1%={cv1:.3}  5%={cv5:.3}  10%={cv10:.3}\n"
-        ));
-        display.push_str(&format!(
-            "  Conclusion: {}\n",
-            if r.is_stationary {
-                "REJECT H₀ — stationary"
-            } else {
-                "Does not reject H₀ — unit root present"
-            }
-        ));
-        let summary = format!(
-            "Phillips-Perron: Zα={:.4}, Zt={:.4}, stationary={}",
-            r.z_alpha, r.z_t, r.is_stationary
-        );
-        let fit = model_expansion::fit_dict(&[
-            ("statistic", Value::Float(r.z_t)),
-            ("z_alpha", Value::Float(r.z_alpha)),
-            ("z_t", Value::Float(r.z_t)),
-            ("cv_1pct", Value::Float(cv1)),
-            ("cv_5pct", Value::Float(cv5)),
-            ("cv_10pct", Value::Float(cv10)),
-            ("is_stationary", Value::Bool(r.is_stationary)),
-            ("lags_used", Value::Int(r.lags_used as i64)),
-            ("n_obs", Value::Int(r.n_obs as i64)),
-        ]);
-        let fields = vec![
-            ("variable".into(), Value::Str(var_name)),
-            ("fit".into(), fit),
-        ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "PhillipsPerronResult",
-            fields,
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(var_name)];
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("lags") {
+            plugin_options.insert("lags".into(), value.clone());
+        }
+        if let Some(value) = self.call_builtin_plugin("pp", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "pp: no plugin registered for builtin 'pp' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn za(
         &mut self,
@@ -2372,59 +2232,20 @@ impl Interpreter {
                 ))
             }
         };
-        let series = get_col_f64(&df, &var_name)?;
-        let trim = match opt_map.get("trim") {
-            Some(Value::Float(v)) => *v,
-            Some(Value::Int(v)) => *v as f64,
-            _ => 0.15,
-        };
-        let arr = ndarray::Array1::from(series.to_vec());
-        let r = greeners::TimeSeries::zivot_andrews(&arr, trim)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!("\n{:=^60}\n", " Zivot-Andrews Test "));
-        display.push_str(&format!("  Variable: {var_name}\n"));
-        display.push_str("  H₀: unit root (sem quebra estrutural)\n");
-        display.push_str(&format!("  Test statistic:  {:>10.4}\n", r.statistic));
-        display.push_str(&format!("  Break point:     obs {}\n", r.break_point));
-        let (cv1, cv5, cv10) = r.critical_values;
-        display.push_str(&format!(
-            "  Critical values:  1%={cv1:.3}  5%={cv5:.3}  10%={cv10:.3}\n"
-        ));
-        display.push_str(&format!(
-            "  Conclusion: {}\n",
-            if r.is_stationary {
-                "REJECT H₀ — stationary with break"
-            } else {
-                "Does not reject H₀ — unit root"
-            }
-        ));
-        let summary = format!(
-            "Zivot-Andrews: stat={:.4}, break={}, stationary={}",
-            r.statistic, r.break_point, r.is_stationary
-        );
-        let fit = model_expansion::fit_dict(&[
-            ("statistic", Value::Float(r.statistic)),
-            ("break_point", Value::Int(r.break_point as i64)),
-            ("cv_1pct", Value::Float(cv1)),
-            ("cv_5pct", Value::Float(cv5)),
-            ("cv_10pct", Value::Float(cv10)),
-            ("is_stationary", Value::Bool(r.is_stationary)),
-            ("n_obs", Value::Int(r.n_obs as i64)),
-        ]);
-        let fields = vec![
-            ("variable".into(), Value::Str(var_name)),
-            ("fit".into(), fit),
-        ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "ZivotAndrewsResult",
-            fields,
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(var_name)];
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("trim") {
+            plugin_options.insert("trim".into(), value.clone());
+        }
+        if let Some(value) = self.call_builtin_plugin("za", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "za: no plugin registered for builtin 'za' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn granger(
         &mut self,
@@ -2464,57 +2285,20 @@ impl Interpreter {
                 ))
             }
         };
-        let lags = match opt_map.get("lags") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 4,
-        };
-        let y_arr = ndarray::Array1::from(get_col_f64(&df, &y_name)?.to_vec());
-        let x_arr = ndarray::Array1::from(get_col_f64(&df, &x_name)?.to_vec());
-        let r = greeners::TimeSeries::granger_causality(&y_arr, &x_arr, lags)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!("\n{:=^60}\n", " Granger Causality Test "));
-        display.push_str(&format!(
-            "  H₀: {x_name} does not Granger-cause {y_name}   (lags={lags})\n"
-        ));
-        display.push_str(&format!(
-            "  F({}, {}) = {:.4}   p = {:.4}\n",
-            r.df_num, r.df_denom, r.f_statistic, r.p_value
-        ));
-        display.push_str(&format!(
-            "  Conclusion: {}\n",
-            if r.p_value < 0.05 {
-                format!("REJECT H₀ — {x_name} Granger-causes {y_name}")
-            } else {
-                "Does not reject H₀".to_string()
-            }
-        ));
-        let summary = format!(
-            "Granger causality: F={:.4}, p={:.4}, lags={}",
-            r.f_statistic, r.p_value, r.lags
-        );
-        let fit = model_expansion::fit_dict(&[
-            ("statistic", Value::Float(r.f_statistic)),
-            ("p_value", Value::Float(r.p_value)),
-            ("df_num", Value::Int(r.df_num as i64)),
-            ("df_denom", Value::Int(r.df_denom as i64)),
-            ("lags", Value::Int(r.lags as i64)),
-        ]);
-        let fields = vec![
-            ("y".into(), Value::Str(y_name)),
-            ("x".into(), Value::Str(x_name)),
-            ("fit".into(), fit),
-        ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "GrangerCausalityResult",
-            fields,
+        let plugin_args = vec![Value::DataFrame(df), Value::Str(y_name), Value::Str(x_name)];
+        let mut plugin_options = HashMap::new();
+        if let Some(value) = opt_map.get("lags") {
+            plugin_options.insert("lags".into(), value.clone());
+        }
+        if let Some(value) = self.call_builtin_plugin("granger", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "granger: no plugin registered for builtin 'granger' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn engle_granger(
         &mut self,
@@ -2554,67 +2338,22 @@ impl Interpreter {
                 ))
             }
         };
-        let y1_arr = ndarray::Array1::from(get_col_f64(&df, &y1_name)?.to_vec());
-        let y2_arr = ndarray::Array1::from(get_col_f64(&df, &y2_name)?.to_vec());
-        let r = greeners::TimeSeries::engle_granger(&y1_arr, &y2_arr)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!(
-            "\n{:=^60}\n",
-            " Engle-Granger Cointegration Test "
-        ));
-        display.push_str(&format!("  Variables: {y1_name}, {y2_name}\n"));
-        display.push_str("  H₀: no cointegration\n");
-        display.push_str(&format!("  ADF statistic: {:>10.4}\n", r.adf_statistic));
-        let (cv1, cv5, cv10) = r.critical_values;
-        display.push_str(&format!(
-            "  Critical values:  1%={cv1:.3}  5%={cv5:.3}  10%={cv10:.3}\n"
-        ));
-        let coef = &r.cointegrating_vector;
-        if coef.len() >= 2 {
-            display.push_str(&format!(
-                "  Vetor cointegrante: [{:.4}, {:.4}]\n",
-                coef[0], coef[1]
-            ));
-        }
-        display.push_str(&format!(
-            "  Conclusion: {}\n",
-            if r.is_cointegrated {
-                "REJECT H₀ — cointegrated series"
-            } else {
-                "Does not reject H₀ — no cointegration"
-            }
-        ));
-        let summary = format!(
-            "Engle-Granger: ADF={:.4}, cointegrated={}",
-            r.adf_statistic, r.is_cointegrated
-        );
-        let fit = model_expansion::fit_dict(&[
-            ("statistic", Value::Float(r.adf_statistic)),
-            ("cv_1pct", Value::Float(cv1)),
-            ("cv_5pct", Value::Float(cv5)),
-            ("cv_10pct", Value::Float(cv10)),
-            ("is_cointegrated", Value::Bool(r.is_cointegrated)),
-        ]);
-        let cointegrating_vector =
-            model_expansion::array1_to_series("cointegrating_vector", &r.cointegrating_vector);
-        let residuals = model_expansion::array1_to_series("residuals", &r.residuals);
-        let fields = vec![
-            ("y1".into(), Value::Str(y1_name)),
-            ("y2".into(), Value::Str(y2_name)),
-            ("cointegrating_vector".into(), cointegrating_vector),
-            ("residuals".into(), residuals),
-            ("fit".into(), fit),
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::Str(y1_name),
+            Value::Str(y2_name),
         ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "EngleGrangerResult",
-            fields,
+        if let Some(value) =
+            self.call_builtin_plugin("engle_granger", plugin_args, HashMap::new())?
+        {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "engle_granger: no plugin registered for builtin 'engle_granger' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 
-    #[cfg(feature = "greeners-timeseries")]
     #[cfg(feature = "greeners-timeseries")]
     pub(super) fn johansen(
         &mut self,
@@ -2648,129 +2387,22 @@ impl Interpreter {
                 ))
             }
         };
-        let lags = match opt_map.get("lags") {
-            Some(Value::Int(v)) => *v as usize,
-            Some(Value::Float(v)) => *v as usize,
-            _ => 2,
-        };
-        let det = match opt_map.get("det") {
-            Some(Value::Int(v)) => *v as i32,
-            Some(Value::Float(v)) => *v as i32,
-            _ => 0i32,
-        };
-        let n = df.n_rows();
-        let k = var_names.len();
-        let mut data = ndarray::Array2::<f64>::zeros((n, k));
-        for (j, name) in var_names.iter().enumerate() {
-            let col = get_col_f64(&df, name)?;
-            for i in 0..n {
-                data[[i, j]] = col[i];
+        let mut plugin_options = HashMap::new();
+        for key in ["lags", "det"] {
+            if let Some(value) = opt_map.get(key) {
+                plugin_options.insert(key.to_string(), value.clone());
             }
         }
-        let r = greeners::TimeSeries::johansen(&data, lags, det)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let mut display = String::new();
-        display.push_str(&format!("\n{:=^60}\n", " Johansen Cointegration Test "));
-        display.push_str(&format!(
-            "  Variables: {}   Lags: {lags}   Det order: {det}\n",
-            var_names.join(", ")
-        ));
-        display.push_str(&format!("  Cointegrating rank: {}\n", r.cointegrating_rank));
-        display.push_str("\n  Trace Test:\n");
-        display.push_str(&format!(
-            "  {:>4}  {:>12}  {:>10}  {:>10}  {:>10}\n",
-            "Rank", "Trace stat", "10%", "5%", "1%"
-        ));
-        let mut trace_rank = Vec::new();
-        let mut trace_stat = Vec::new();
-        let mut trace_cv10 = Vec::new();
-        let mut trace_cv5 = Vec::new();
-        let mut trace_cv1 = Vec::new();
-        for i in 0..r.n_vars {
-            let stat = r.trace_stats[i];
-            let cv = r.trace_critical_values.row(i);
-            display.push_str(&format!(
-                "  {:>4}  {:>12.4}  {:>10.4}  {:>10.4}  {:>10.4}\n",
-                i, stat, cv[0], cv[1], cv[2]
-            ));
-            trace_rank.push(Value::Int(i as i64));
-            trace_stat.push(Value::Float(stat));
-            trace_cv10.push(Value::Float(cv[0]));
-            trace_cv5.push(Value::Float(cv[1]));
-            trace_cv1.push(Value::Float(cv[2]));
-        }
-        let trace_map = HashMap::from([
-            ("rank".into(), Value::List(Arc::new(trace_rank))),
-            ("trace_stat".into(), Value::List(Arc::new(trace_stat))),
-            ("cv_10pct".into(), Value::List(Arc::new(trace_cv10))),
-            ("cv_5pct".into(), Value::List(Arc::new(trace_cv5))),
-            ("cv_1pct".into(), Value::List(Arc::new(trace_cv1))),
-        ]);
-        let trace_df = self.dict_to_dataframe(&trace_map)?;
-        display.push_str("\n  Max-Eigenvalue Test:\n");
-        display.push_str(&format!(
-            "  {:>4}  {:>12}  {:>10}  {:>10}  {:>10}\n",
-            "Rank", "Max-eig", "10%", "5%", "1%"
-        ));
-        let mut me_rank = Vec::new();
-        let mut me_stat = Vec::new();
-        let mut me_cv10 = Vec::new();
-        let mut me_cv5 = Vec::new();
-        let mut me_cv1 = Vec::new();
-        for i in 0..r.n_vars {
-            let stat = r.max_eigen_stats[i];
-            let cv = r.max_eigen_critical_values.row(i);
-            display.push_str(&format!(
-                "  {:>4}  {:>12.4}  {:>10.4}  {:>10.4}  {:>10.4}\n",
-                i, stat, cv[0], cv[1], cv[2]
-            ));
-            me_rank.push(Value::Int(i as i64));
-            me_stat.push(Value::Float(stat));
-            me_cv10.push(Value::Float(cv[0]));
-            me_cv5.push(Value::Float(cv[1]));
-            me_cv1.push(Value::Float(cv[2]));
-        }
-        let max_eigen_map = HashMap::from([
-            ("rank".into(), Value::List(Arc::new(me_rank))),
-            ("max_eigen_stat".into(), Value::List(Arc::new(me_stat))),
-            ("cv_10pct".into(), Value::List(Arc::new(me_cv10))),
-            ("cv_5pct".into(), Value::List(Arc::new(me_cv5))),
-            ("cv_1pct".into(), Value::List(Arc::new(me_cv1))),
-        ]);
-        let max_eigen_df = self.dict_to_dataframe(&max_eigen_map)?;
-        let summary = format!(
-            "Johansen: rank={}, n_vars={}, lags={}",
-            r.cointegrating_rank, r.n_vars, lags
-        );
-        let eigenvalues = model_expansion::array1_to_series("eigenvalues", &r.eigenvalues);
-        let eigenvectors = model_expansion::array2_to_dataframe_named(&r.eigenvectors, &var_names);
-        let fit = model_expansion::fit_dict(&[
-            (
-                "cointegrating_rank",
-                Value::Int(r.cointegrating_rank as i64),
-            ),
-            ("n_vars", Value::Int(r.n_vars as i64)),
-            ("lags", Value::Int(lags as i64)),
-            ("det", Value::Int(det as i64)),
-        ]);
-        let fields = vec![
-            (
-                "variables".into(),
-                Value::List(Arc::new(
-                    var_names.iter().map(|s| Value::Str(s.clone())).collect(),
-                )),
-            ),
-            ("trace".into(), Value::DataFrame(Arc::new(trace_df))),
-            ("max_eigen".into(), Value::DataFrame(Arc::new(max_eigen_df))),
-            ("eigenvalues".into(), eigenvalues),
-            ("eigenvectors".into(), eigenvectors),
-            ("fit".into(), fit),
+        let plugin_args = vec![
+            Value::DataFrame(df),
+            Value::List(Arc::new(var_names.into_iter().map(Value::Str).collect())),
         ];
-        Ok(model_expansion::model_result(
-            display,
-            summary,
-            "JohansenResult",
-            fields,
+        if let Some(value) = self.call_builtin_plugin("johansen", plugin_args, plugin_options)? {
+            return Ok(value);
+        }
+        Err(HayashiError::Runtime(
+            "johansen: no plugin registered for builtin 'johansen' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 

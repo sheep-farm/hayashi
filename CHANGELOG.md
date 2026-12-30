@@ -279,6 +279,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `bkfilter` and `cffilter` now run through `GreenersPlugin`; filter models
   expose trend/cycle series in extras while the host maintains DataFrame
   column insertion behavior.
+- **Time-series diagnostic plugin batch:** `adf`, `kpss`, `pp`, `za`,
+  `granger`, `engle_granger` and `johansen` now run through `GreenersPlugin`
+  with display formatting, critical-value tables and matrix outputs preserved.
 
 ### Changed
 

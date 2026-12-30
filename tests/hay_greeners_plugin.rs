@@ -1095,3 +1095,39 @@ assert(hp.trend_name == "y_trend", "hpfilter trend name")
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_timeseries_diagnostic_plugins() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+let df = dataframe({
+  "y": [1.0,2.1,2.9,4.2,4.8,6.1,6.9,8.2,8.8,10.1,10.9,12.2,12.8,14.1,
+        14.9,16.2,16.8,18.1,18.9,20.2,20.8,22.1,22.9,24.2,24.8,26.1,26.9,
+        28.2,28.8,30.1],
+  "x": [5.0,5.8,4.9,6.1,5.2,6.4,5.5,6.7,5.8,7.0,6.1,7.3,6.4,7.6,6.7,7.9,
+        7.0,8.2,7.3,8.5,7.6,8.8,7.9,9.1,8.2,9.4,8.5,9.7,8.8,10.0]
+})
+let a = adf(df, y, lags=2)
+assert(glance(a)["n_obs"][0] > 0, "adf n")
+let da = greeners::adf(df, "y", lags=2)
+assert(abs(glance(da)["statistic"][0] - glance(a)["statistic"][0]) < 1e-8, "direct adf matches")
+
+let k = kpss(df, y, regression="c", lags=2)
+assert(glance(k)["n_obs"][0] > 0, "kpss n")
+let dk = greeners::kpss(df, "y", regression="c", lags=2)
+assert(abs(glance(dk)["statistic"][0] - glance(k)["statistic"][0]) < 1e-8, "direct kpss matches")
+
+let g = granger(df, y, x, lags=2)
+assert(glance(g)["lags"][0] == 2, "granger lags")
+let dg = greeners::granger(df, "y", "x", lags=2)
+assert(abs(glance(dg)["statistic"][0] - glance(g)["statistic"][0]) < 1e-8, "direct granger matches")
+
+let j = johansen(df, ["y", "x"], lags=1, det=0)
+assert(glance(j)["n_vars"][0] == 2, "johansen vars")
+let dj = greeners::johansen(df, ["y", "x"], lags=1, det=0)
+assert(glance(dj)["cointegrating_rank"][0] == glance(j)["cointegrating_rank"][0], "direct johansen matches")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
