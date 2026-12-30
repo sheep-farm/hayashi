@@ -228,6 +228,10 @@ fn main() {
 }
 
 fn register_first_party_plugins(session: &mut Session) {
+    let extension = std::sync::Arc::new(hay_econ::EconExtension::new());
+    if let Err(error) = session.register_extension(extension) {
+        eprintln!("warning: failed to register extension 'hay-econ': {error}");
+    }
     if let Err(error) =
         session.register_plugin("greeners", Box::new(hay_greeners::GreenersPlugin::new()))
     {

@@ -23,7 +23,7 @@ pub(super) enum ColResult {
 }
 
 impl Interpreter {
-    pub(super) fn eval_expr(&mut self, expr: &Expr) -> Result<Value> {
+    pub(crate) fn eval_expr(&mut self, expr: &Expr) -> Result<Value> {
         match expr {
             Expr::Float(v) => Ok(Value::Float(*v)),
             Expr::Int(v) => Ok(Value::Int(*v)),

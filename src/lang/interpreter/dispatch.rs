@@ -72,6 +72,9 @@ impl Interpreter {
         try_group!(eval_call_estimators_panel);
         try_group!(eval_call_estimators_micro);
         try_group!(eval_call_builtins);
+        if let Some(v) = self.call_extensions(func, args, opts, &opt_map)? {
+            return Ok(v);
+        }
 
         // ── User-defined function ───────────────────────────────────────
         let other = func;
@@ -133,6 +136,11 @@ impl Interpreter {
                 _ => {
                     let mut known = self.env.all_names();
                     known.extend(BUILTIN_NAMES.iter().map(|s| s.to_string()));
+                    known.extend(
+                        self.extension_builtin_names()
+                            .into_iter()
+                            .map(|s| s.to_string()),
+                    );
                     let hint = Self::suggest(other, &known)
                         .map(|s| format!(" — did you mean '{s}'?"))
                         .unwrap_or_default();

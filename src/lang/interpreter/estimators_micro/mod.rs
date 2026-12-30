@@ -43,14 +43,6 @@ impl Interpreter {
             "ols" => self.ols(func, args, opts, opt_map),
             #[cfg(feature = "ols")]
             "iv" => self.iv(func, args, opts, opt_map),
-            #[cfg(feature = "diagnostics")]
-            "weak_iv" => self.weak_iv(func, args, opts, opt_map),
-            #[cfg(feature = "diagnostics")]
-            "estat_overid" | "sargan" | "overid" | "sargan_test" => {
-                self.estat_overid(func, args, opts, opt_map)
-            }
-            #[cfg(all(feature = "diagnostics", feature = "ols"))]
-            "estat_endog" | "endog_test" | "dwh" => self.estat_endog(func, args, opts, opt_map),
             #[cfg(all(feature = "diagnostics", feature = "glm"))]
             "estat_classification" | "classification" => {
                 self.estat_classification(func, args, opts, opt_map)

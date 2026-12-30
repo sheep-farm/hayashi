@@ -72,7 +72,59 @@ Hayashi through `Session` can call `Session::register_plugin`; metadata is
 available through `Interpreter::plugin_metadata`, and version mismatches are
 rejected at registration.
 
-## First-party reference: Frenchrs
+## Host extensions (`hay-econ`)
+
+The neutral core also exposes a language-adaptation extension point separate
+from numerical plugins:
+
+```rust
+use hayashi_lang::{HostContext, HostExtension};
+use hayashi_lang::lang::ast::{Expr, Opt};
+use hayashi_lang::lang::error::Result;
+use hayashi_lang::lang::interpreter::value::Value;
+use std::collections::HashMap;
+
+struct MyExtension;
+
+impl HostExtension for MyExtension {
+    fn name(&self) -> &str { "my-extension" }
+    fn builtin_names(&self) -> &'static [&'static str] { &["my_command"] }
+
+    fn try_call(
+        &self,
+        host: &mut HostContext<'_>,
+        func: &str,
+        args: &[Expr],
+        _opts: &[Opt],
+        _opt_map: &HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        if func != "my_command" { return Ok(None); }
+        // Formula adaptation, helper calls and display orchestration live here.
+        let _ = host;
+        let _ = args;
+        Ok(Some(Value::Nil))
+    }
+}
+
+let mut interp = hayashi_lang::Interpreter::new();
+interp.register_extension(std::sync::Arc::new(MyExtension))?;
+```
+
+`HostContext` exposes expression evaluation, formula resolution and
+materialization, neutral value/helper constructors, `call_helper` (with peer
+contract validation), and output capture. Extensions are checked after the
+core capability groups and before user-defined functions; `Session` hosts can
+use `Session::register_extension`.
+
+`crates/hay-econ` is the first-party extension. It owns language-level formula
+adaptation, Stock-Yogo display and orchestration for `weak_iv`,
+`estat_overid` (`sargan`, `overid`, `sargan_test`) and `estat_endog`
+(`endog_test`, `dwh`) while the numeric work stays in the `micro_diag` peer
+operations of `GreenersPlugin`. Official `hay` binaries register
+`EconExtension`; a third-party host can use `hayashi-lang` with only its own
+plugin and extension crates.
+
+## First-party reference: Frenchrs## First-party reference: Frenchrs
 
 `crates/hay-frenchrs` is the first in-process first-party plugin. It depends
 only on `hay-plugin-api` and `frenchrs` (0.2.0) and exposes:

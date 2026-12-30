@@ -23,6 +23,10 @@ fn main() {
 }
 
 fn register_first_party_plugins(interp: &mut hayashi_lang::Interpreter) {
+    let extension = std::sync::Arc::new(hay_econ::EconExtension::new());
+    if let Err(error) = interp.register_extension(extension) {
+        eprintln!("warning: failed to register extension 'hay-econ': {error}");
+    }
     if let Err(error) =
         interp.register_plugin("greeners", Box::new(hay_greeners::GreenersPlugin::new()))
     {

@@ -1,0 +1,253 @@
+//! Generic host extension point for language-level commands.
+//!
+//! The neutral core owns syntax, values, execution and the plugin boundary.
+//! Language-specific econometric commands (formula adaptation, diagnostics,
+//! post-estimation and display) can live in a host extension crate such as
+//! `hay-econ` and register themselves through this trait without the core
+//! depending on plugins or on that crate.
+
+use crate::lang::ast::{Expr, Formula, Opt};
+use crate::lang::error::{HayashiError, Result};
+use crate::lang::interpreter::value::{DiagResult, Value};
+use crate::lang::interpreter::Interpreter;
+use hay_data::{DataFrame, Formula as DataFormula};
+use ndarray::Array2;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// A language-level command handler registered on an interpreter.
+///
+/// Extensions are checked after the core capability groups and before
+/// user-defined functions. Every handler returns `Ok(None)` for names it does
+/// not own so multiple extensions can be registered together.
+pub trait HostExtension: Send + Sync {
+    /// Stable extension name used for registration errors and diagnostics.
+    fn name(&self) -> &str;
+
+    /// Global builtin aliases provided by this extension (used for unknown
+    /// function suggestions and discovery).
+    fn builtin_names(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Handles `func(...)` when it belongs to this extension.
+    #[allow(clippy::too_many_arguments)]
+    fn try_call(
+        &self,
+        host: &mut HostContext<'_>,
+        func: &str,
+        args: &[Expr],
+        opts: &[Opt],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<Option<Value>>;
+}
+
+/// Narrow, stable surface exposed to [`HostExtension`] implementations.
+///
+/// The interpreter internals stay private; extensions receive evaluated
+/// values, formula materialization, neutral plugin-helper calls, value
+/// constructors and output capture through this wrapper.
+pub struct HostContext<'a> {
+    interp: &'a mut Interpreter,
+}
+
+impl<'a> HostContext<'a> {
+    pub(crate) fn new(interp: &'a mut Interpreter) -> Self {
+        Self { interp }
+    }
+
+    pub fn eval_expr(&mut self, expr: &Expr) -> Result<Value> {
+        self.interp.eval_expr(expr)
+    }
+
+    pub fn resolve_formula_allow_no_intercept(&mut self, expr: &Expr) -> Result<Formula> {
+        self.interp.resolve_formula_allow_no_intercept(expr)
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn prepare_formula_allow_no_intercept(
+        &mut self,
+        formula: &Formula,
+        df: &Arc<DataFrame>,
+    ) -> Result<(Arc<DataFrame>, DataFormula, Vec<String>)> {
+        self.interp.prepare_formula_allow_no_intercept(formula, df)
+    }
+
+    pub fn get_value(&self, name: &str) -> Option<Value> {
+        self.interp.env.get(name).cloned()
+    }
+
+    pub fn set_value(&mut self, name: &str, value: Value) -> Result<()> {
+        self.interp.env.set(name, value)
+    }
+
+    pub fn runtime_error(&self, msg: impl Into<String>) -> HayashiError {
+        self.interp.rt_err(msg)
+    }
+
+    pub fn call_helper(
+        &mut self,
+        function: &str,
+        args: Vec<Value>,
+        options: HashMap<String, Value>,
+    ) -> Result<Value> {
+        self.interp.call_greeners_helper(function, args, options)
+    }
+
+    pub fn matrix_value_table(&self, prefix: &str, matrix: &Array2<f64>) -> Result<Value> {
+        self.interp.matrix_value_table(prefix, matrix)
+    }
+
+    pub fn print(&self, text: &str) {
+        crate::print_output(text);
+    }
+
+    pub fn f64_value_list(values: &[f64]) -> Value {
+        Interpreter::f64_value_list(values)
+    }
+
+    pub fn i64_list_value(values: &[i64]) -> Value {
+        Interpreter::i64_list_value(values)
+    }
+
+    pub fn string_value_list(values: &[String]) -> Value {
+        Interpreter::string_value_list(values)
+    }
+
+    pub fn helper_f64(value: &Value, key: &str) -> Result<f64> {
+        Interpreter::helper_f64(value, key)
+    }
+
+    pub fn helper_i64(value: &Value, key: &str) -> Result<i64> {
+        Interpreter::helper_i64(value, key)
+    }
+
+    pub fn helper_str(value: &Value, key: &str) -> Result<String> {
+        Interpreter::helper_str(value, key)
+    }
+
+    pub fn helper_vec_f64(value: &Value, key: &str) -> Result<Vec<f64>> {
+        Interpreter::helper_vec_f64(value, key)
+    }
+
+    pub fn helper_string_vec(value: &Value, key: &str) -> Result<Vec<String>> {
+        Interpreter::helper_string_vec(value, key)
+    }
+
+    pub fn diag_with(rendered: String, fields: HashMap<String, Value>) -> Value {
+        Value::DiagResult(Arc::new(DiagResult { rendered, fields }))
+    }
+}
+
+impl Interpreter {
+    /// Registers a language-level host extension.
+    pub fn register_extension(&mut self, extension: Arc<dyn HostExtension>) -> Result<()> {
+        let name = extension.name().trim();
+        if name.is_empty() {
+            return Err(HayashiError::Runtime(
+                "register_extension: name cannot be empty".into(),
+            ));
+        }
+        if self
+            .extensions
+            .iter()
+            .any(|existing| existing.name() == name)
+        {
+            return Err(HayashiError::Runtime(format!(
+                "register_extension: extension '{name}' is already registered"
+            )));
+        }
+        for builtin in extension.builtin_names() {
+            if self
+                .extensions
+                .iter()
+                .any(|existing| existing.builtin_names().contains(builtin))
+            {
+                return Err(HayashiError::Runtime(format!(
+                    "register_extension: builtin '{builtin}' is already provided by another extension"
+                )));
+            }
+        }
+        self.extensions.push(extension);
+        Ok(())
+    }
+
+    /// Removes a registered extension by name; returns true if it existed.
+    pub fn unregister_extension(&mut self, name: &str) -> bool {
+        let before = self.extensions.len();
+        self.extensions.retain(|ext| ext.name() != name);
+        self.extensions.len() != before
+    }
+
+    pub fn extension_builtin_names(&self) -> Vec<&'static str> {
+        self.extensions
+            .iter()
+            .flat_map(|ext| ext.builtin_names().iter().copied())
+            .collect()
+    }
+
+    pub(super) fn call_extensions(
+        &mut self,
+        func: &str,
+        args: &[Expr],
+        opts: &[Opt],
+        opt_map: &HashMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        let extensions = self.extensions.clone();
+        for extension in extensions {
+            let mut host = HostContext::new(self);
+            if let Some(value) = extension.try_call(&mut host, func, args, opts, opt_map)? {
+                return Ok(Some(value));
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct EchoExtension;
+
+    impl HostExtension for EchoExtension {
+        fn name(&self) -> &str {
+            "echo"
+        }
+
+        fn builtin_names(&self) -> &'static [&'static str] {
+            &["echo_ext"]
+        }
+
+        fn try_call(
+            &self,
+            _host: &mut HostContext<'_>,
+            func: &str,
+            _args: &[Expr],
+            _opts: &[Opt],
+            _opt_map: &HashMap<String, Value>,
+        ) -> Result<Option<Value>> {
+            if func == "echo_ext" {
+                Ok(Some(Value::Int(42)))
+            } else {
+                Ok(None)
+            }
+        }
+    }
+
+    #[test]
+    fn host_extension_dispatch_and_registration() {
+        let mut interp = Interpreter::new();
+        interp
+            .register_extension(Arc::new(EchoExtension))
+            .expect("register extension");
+        crate::lang::run_source("let result = echo_ext()", &mut interp)
+            .expect("extension dispatch");
+        let value = interp.env.get("result").cloned().expect("result binding");
+        assert!(matches!(value, Value::Int(42)));
+        assert_eq!(interp.extension_builtin_names(), vec!["echo_ext"]);
+        assert!(interp.register_extension(Arc::new(EchoExtension)).is_err());
+        assert!(interp.unregister_extension("echo"));
+        assert!(!interp.unregister_extension("echo"));
+    }
+}

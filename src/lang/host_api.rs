@@ -98,6 +98,16 @@ impl Session {
         self.run_captured(source)
     }
 
+    /// Registers a language-level host extension (for example `hay-econ`).
+    pub fn register_extension(
+        &mut self,
+        extension: std::sync::Arc<dyn crate::lang::host_extension::HostExtension>,
+    ) -> Result<(), String> {
+        self.interp
+            .register_extension(extension)
+            .map_err(|error| error.to_string())
+    }
+
     /// Registers an in-process Rust plugin for hosts embedding Hayashi.
     pub fn register_plugin(
         &mut self,
@@ -112,9 +122,11 @@ impl Session {
     pub fn reset(&mut self) {
         let plugins = std::mem::take(&mut self.interp.plugins);
         let builtin_bindings = std::mem::take(&mut self.interp.builtin_bindings);
+        let extensions = std::mem::take(&mut self.interp.extensions);
         let mut interp = Interpreter::new();
         interp.plugins = plugins;
         interp.builtin_bindings = builtin_bindings;
+        interp.extensions = extensions;
         interp.set_auto_display(false);
         self.interp = interp;
     }

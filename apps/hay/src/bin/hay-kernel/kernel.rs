@@ -234,6 +234,10 @@ impl HayashiKernel {
 fn interpreter_worker(rx: std::sync::mpsc::Receiver<ExecuteJob>) {
     let mut interp = Interpreter::new();
     interp.load_plugins();
+    let extension = std::sync::Arc::new(hay_econ::EconExtension::new());
+    if let Err(error) = interp.register_extension(extension) {
+        eprintln!("warning: failed to register extension 'hay-econ': {error}");
+    }
     if let Err(error) =
         interp.register_plugin("greeners", Box::new(hay_greeners::GreenersPlugin::new()))
     {

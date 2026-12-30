@@ -7,6 +7,9 @@ fn session() -> Session {
         .register_plugin("greeners", Box::new(GreenersPlugin::new()))
         .expect("register greeners plugin");
     session
+        .register_extension(std::sync::Arc::new(hay_econ::EconExtension::new()))
+        .expect("register hay-econ extension");
+    session
 }
 
 #[test]

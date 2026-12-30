@@ -26,6 +26,7 @@ macro_rules! println {
 pub mod io;
 pub mod lang;
 
+pub use lang::host_extension::{HostContext, HostExtension};
 pub use lang::interpreter::Interpreter;
 pub use lang::run_source;
 

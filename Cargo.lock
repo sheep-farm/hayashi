@@ -1824,6 +1824,7 @@ dependencies = [
  "anyhow",
  "gag",
  "hay-data",
+ "hay-econ",
  "hay-frenchrs",
  "hay-greeners",
  "hayashi-lang",
@@ -1848,6 +1849,15 @@ dependencies = [
  "rand 0.8.7",
  "serde_json",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "hay-econ"
+version = "0.3.0-dev"
+dependencies = [
+ "hay-data",
+ "hayashi-lang",
+ "ndarray",
 ]
 
 [[package]]

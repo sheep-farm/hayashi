@@ -1995,6 +1995,7 @@ impl Interpreter {
             .collect();
         let mut plugin_sets = plugin_sets.into_iter();
         let builtin_bindings = self.builtin_bindings.clone();
+        let extensions = self.extensions.clone();
         let chunk_results: Vec<Value> = std::thread::scope(|s| {
             let mut handles = Vec::with_capacity(chunks.len());
             for (chunk_idx, chunk) in chunks.into_iter().enumerate() {
@@ -2005,6 +2006,7 @@ impl Interpreter {
                 let stdout_lock = stdout_lock.clone();
                 let plugins = plugin_sets.next().unwrap_or_default();
                 let bindings = builtin_bindings.clone();
+                let extensions = extensions.clone();
 
                 let handle = s.spawn(move || -> Vec<ThreadResult> {
                     let _guard = stdout_lock.lock().unwrap();
@@ -2014,6 +2016,7 @@ impl Interpreter {
                     let mut interp = Interpreter::new();
                     interp.plugins = plugins;
                     interp.builtin_bindings = bindings;
+                    interp.extensions = extensions;
                     // Suppress auto-display: the body's last expression is
                     // collected as a result, not printed. Only explicit
                     // print() calls should produce output.

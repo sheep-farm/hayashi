@@ -5,6 +5,7 @@ use crate::lang::error::{HayashiError, Result};
 use crate::lang::lexer::Lexer;
 use crate::lang::parser::{parse_formula_text, Parser};
 
+use crate::lang::host_extension::HostExtension;
 use crate::lang::interpreter::helpers::t_quantile;
 use hay_data::DataFrame;
 use hay_data::Formula as GFormula;
@@ -183,6 +184,8 @@ pub struct Interpreter {
     pub plugins: HashMap<String, Box<dyn super::plugin::HayashiPlugin>>,
     /// Builtin name -> (plugin namespace, plugin function).
     pub(crate) builtin_bindings: HashMap<String, (String, String)>,
+    /// Language-level command extensions registered by the host.
+    pub(crate) extensions: Vec<Arc<dyn HostExtension>>,
     capturing: bool,
     /// When false, the last expression of a cell is captured but not auto-printed.
     /// Used by the Jupyter kernel to avoid duplicate output.
@@ -227,6 +230,7 @@ impl Interpreter {
             plugin_paths: Vec::new(),
             plugins: HashMap::new(),
             builtin_bindings: HashMap::new(),
+            extensions: Vec::new(),
             capturing: false,
             auto_display: true,
             last_expr_value: None,
@@ -741,7 +745,7 @@ impl Interpreter {
         format!("Stack trace:\n{}", frames.join("\n"))
     }
 
-    fn rt_err(&self, msg: impl Into<String>) -> HayashiError {
+    pub(crate) fn rt_err(&self, msg: impl Into<String>) -> HayashiError {
         let m = msg.into();
         if self.current_line > 0 {
             HayashiError::Runtime(format!("line {}: {}", self.current_line, m))

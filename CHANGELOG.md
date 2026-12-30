@@ -376,6 +376,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **Generic host extension point and `hay-econ` crate:** the neutral core now
+  exposes `HostExtension`/`HostContext` so hosts can register language-level
+  commands without the core depending on econometrics adapters. The new
+  `crates/hay-econ` crate implements `EconExtension` and owns formula
+  adaptation, Stock-Yogo display and orchestration for `weak_iv`,
+  `estat_overid` (`sargan`/`overid`) and `estat_endog` (`dwh`/`endog_test`),
+  calling the existing `micro_diag` plugin helpers. Official `hay` binaries
+  register `EconExtension`; third-party hosts can register their own
+  extension alongside plugins while keeping core builds plugin-free.
 - **Binary diagnostic probabilities moved to Greeners plugin:** the `predict`
   peer operation gained `binary` (logit/probit link evaluation from neutral
   design matrix and parameters), so classification, ROC/AUC and
