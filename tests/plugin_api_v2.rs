@@ -316,7 +316,7 @@ assert(m["via_plugin"] == "yes", "plugin builtin survives session reset")
     assert!(conflict.is_err(), "duplicate builtin binding must fail");
 
     assert!(session.interp.unregister_plugin("binder"));
-    let fallback = session.run(
+    let after_unregister = session.run(
         r#"
 let df = dataframe({
   "y": [3.1, 4.9, 7.1, 8.9, 2.9, 5.1, 6.9, 9.1, 3.05, 4.95, 7.05, 8.95],
@@ -324,12 +324,14 @@ let df = dataframe({
   "t": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
 })
 let m = fmb(y ~ x, df, time=t)
-assert(m["fit"]["n_periods"] == 3, "legacy fallback after unregister")
 "#,
     );
     assert!(
-        fallback.error.is_none(),
-        "fallback runtime error: {:?}",
-        fallback.error
+        after_unregister
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("no plugin registered")),
+        "expected explicit plugin-required error, got: {:?}",
+        after_unregister.error
     );
 }

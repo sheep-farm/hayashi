@@ -19,14 +19,11 @@ use greeners::specification_tests::SpecificationTests;
 #[cfg(feature = "greeners-diagnostics")]
 use greeners::BinaryDiagnostics;
 use greeners::CovarianceType;
-#[cfg(feature = "greeners-panel")]
-use greeners::FixedEffects;
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-glm")]
 #[cfg(feature = "greeners-panel")]
 #[cfg(feature = "greeners-ols")]
 use greeners::IV;
-use greeners::OLS;
 use hay_data::DataFrame;
 use hay_data::Formula as GFormula;
 use ndarray::{Array1, Array2, Axis};

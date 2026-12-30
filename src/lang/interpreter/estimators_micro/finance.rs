@@ -1,6 +1,5 @@
 use super::super::helpers::*;
 use super::super::*;
-use crate::lang::dap::model_expansion;
 
 impl Interpreter {
     #[cfg(feature = "greeners-diagnostics")]
@@ -68,47 +67,9 @@ impl Interpreter {
         if let Some(value) = self.call_builtin_plugin("fmb", plugin_args, HashMap::new())? {
             return Ok(value);
         }
-
-        let g_formula = crate::lang::greeners_bridge::to_greeners_formula(&g_formula);
-        let gdf =
-            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
-        let result = greeners::fama_macbeth::FamaMacBeth::fit(&g_formula, &gdf, &time_col, nw_lags)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-
-        let summary = format!(
-            "FamaMacBeth(k={}, n_periods={}, n_obs_total={}), NWlags={}",
-            result.params.len(),
-            result.n_periods,
-            result.n_obs_total,
-            result.nw_lags
-        );
-        let fields = vec![
-            (
-                "coefficients".into(),
-                model_expansion::coef_dataframe(
-                    &result.variable_names,
-                    &result.params,
-                    &result.std_errors,
-                    &result.t_values,
-                    &result.p_values,
-                    None,
-                    None,
-                ),
-            ),
-            (
-                "fit".into(),
-                model_expansion::fit_dict(&[
-                    ("n_periods", Value::Int(result.n_periods as i64)),
-                    ("n_obs_total", Value::Int(result.n_obs_total as i64)),
-                    ("nw_lags", Value::Int(result.nw_lags as i64)),
-                ]),
-            ),
-        ];
-        Ok(model_expansion::model_result(
-            result.to_string(),
-            summary,
-            "FamaMacBethResult",
-            fields,
+        Err(HayashiError::Runtime(
+            "fmb: no plugin registered for builtin 'fmb' (register GreenersPlugin as 'greeners')"
+                .into(),
         ))
     }
 

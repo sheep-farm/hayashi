@@ -873,3 +873,22 @@ assert(abs(glance(dg)["gcv_score"][0] - glance(g)["gcv_score"][0]) < 1e-8, "dire
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);
 }
+
+#[test]
+fn greeners_lpdid_plugin_and_global_builtin() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+load "examples/data/lpdid_test.csv" as df
+let m = lpdid(y ~ unit + time + first_treat, df, max_pre=2, max_post=3, base_period=-1, clean_control="not_yet_treated")
+assert(glance(m)["n_obs"][0] > 0, "lpdid n_obs")
+assert(nrow(m.event_coefficients) > 0, "lpdid event rows")
+assert(nrow(m.scalar_coefficients) > 0, "lpdid scalar rows")
+assert(m.fit["estimand"] == "VW", "lpdid estimand metadata")
+let dm = greeners::lpdid(df, "y", "unit", "time", first_treat="first_treat", max_pre=2, max_post=3, base_period=-1, clean_control="not_yet_treated")
+assert(abs(glance(dm)["n_obs"][0] - glance(m)["n_obs"][0]) < 1e-8, "direct lpdid n matches global")
+assert(abs(dm.event_coefficients["coef"][0] - m.event_coefficients["coef"][0]) < 1e-8, "direct lpdid coef matches global")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

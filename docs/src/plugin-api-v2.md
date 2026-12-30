@@ -311,6 +311,11 @@ rolling and recursive least squares. Coefficient histories and R² history or
 CUSUM series travel in extras; rolling tidy keeps the long `(date, term)`
 layout, and prediction exposes rolling residuals and recursive residuals/CUSUM.
 
+`greeners::lpdid` (`lpdid`) exposes local-projections difference-in-differences.
+The event-study and scalar coefficient tables travel in extras
+(`event_coefficients`, `scalar_coefficients`) together with the metadata `fit`
+dict, while the horizon estimates also populate the generic coefficient table.
+
 ## Opaque objects
 
 For domains whose structures are not naturally scalars, tables or models
@@ -359,16 +364,16 @@ The host routes the global `fmb(...)` builtin to the registered plugin
 function while still owning language-level formula materialization. The host
 passes a neutral table plus column names; the plugin performs estimation.
 Conflicting bindings from two different namespaces are rejected at
-registration, and unregistering the plugin restores the legacy fallback.
+registration, and unregistering the plugin removes the binding (builtins that
+require a plugin then return an explicit error).
 ## Core data boundary
 
 Core runtime tables and formulas use the neutral `hay-data` crate
 (`hay_data::DataFrame`, `hay_data::Column`, `hay_data::Formula`) instead of
 Greeners types. Plugin adapters convert between `hay_data` tables and
-`PluginTable` directly. Remaining legacy estimators that still call Greeners
-in-process go through the temporary `src/lang/greeners_bridge.rs` adapter;
-`scripts/check_core_neutrality.sh` rejects new direct Greeners data/formula
-references in core code.
+`PluginTable` directly inside the plugin layer; there is no core
+`greeners_bridge` adapter anymore, and `scripts/check_core_neutrality.sh`
+rejects direct Greeners data/formula references in core code.
 
 `GreenersPlugin` binds `fmb`, `ols`, `iv`, `logit`, `probit`, `wls`, `qreg`,
 `fe`, `re`, `gee`, `xtlogit`, `xtprobit`, `xtpoisson`, `xtgee`, `glm`, `gam`,
@@ -377,7 +382,7 @@ references in core code.
 `feiv`, `ab`, `sysgmm`, `pthresh`, `clogit`, `cpoisson`, `cmnlogit`, `gmm`, `autoreg`, `ardl`, `ets`, `decompose`,
 `stl`, `mstl`, `ucm`, `markov`, `msauto`, `varma`, `locallevel`, `kmeans`, `dbscan`, `gmm_clust`,
 `kde`, `isotonic`, `bart`, `gp`, `hclust`, `spectral`, `lowess`, `mice`,
-`rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `rolling` and
+`rd`, `fuzzy_rd`, `psm`, `synth`, `did`, `km`, `cox`, `lpdid`, `rolling` and
 `recursive` in this way, so registering it makes the corresponding
 namespace calls and top-level builtins use the in-process plugin. Top-level
 OLS, IV, binary, WLS, quantile, panel, GEE, GLM, GAM and count builtins return

@@ -142,10 +142,7 @@ impl Interpreter {
         let (y_vec, x_mat) = df
             .to_design_matrix(&g_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
-        let g_formula = crate::lang::greeners_bridge::to_greeners_formula(&g_formula);
-        let gdf =
-            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
-        let ols_pooled = OLS::from_formula(&g_formula, &gdf, CovarianceType::NonRobust)
+        let ols_pooled = greeners::OLS::fit(&y_vec, &x_mat, greeners::CovarianceType::NonRobust)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         let resids = &y_vec - &x_mat.dot(&ols_pooled.params);
         let id_vals = get_col_f64(&df, &id_col)?;

@@ -802,10 +802,7 @@ impl Interpreter {
             .to_design_matrix(&g_formula)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         // OLS pooled to obtain residuals
-        let g_formula = crate::lang::greeners_bridge::to_greeners_formula(&g_formula);
-        let gdf =
-            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
-        let ols_pooled = OLS::from_formula(&g_formula, &gdf, CovarianceType::NonRobust)
+        let ols_pooled = greeners::OLS::fit(&y_vec, &x_mat, greeners::CovarianceType::NonRobust)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         let resids = &y_vec - &x_mat.dot(&ols_pooled.params);
         // Convert id to usize
@@ -1453,41 +1450,64 @@ Value::ArimaResult(r) => {
         // H₀: all individual effects are zero (pooled OLS adequate)
         // H₁: individual effects exist (use FE)
         let (formula_ast, df, _df_name, id_col) = self.extract_panel_args(args, opt_map)?;
-        let (df, g_formula_base, _display) = self.prepare_formula(&formula_ast, &df)?;
+        let (df, g_formula_base, display_names) = self.prepare_formula(&formula_ast, &df)?;
 
-        // FE (within) — sem intercept
-        let mut g_formula_fe = g_formula_base.clone();
-        g_formula_fe.intercept = false;
-
-        let entity_ids_fe: Vec<i64> = if let Ok(ids) = df.get_int(&id_col) {
-            ids.to_vec()
-        } else if let Ok(floats) = df.get(&id_col) {
-            floats.iter().map(|&v| v as i64).collect()
-        } else {
-            return Err(HayashiError::Runtime(format!(
-                "ftest_fe: column '{id_col}' not found"
-            )));
+        // FE (within) — sem intercept, via the in-process plugin
+        let mut fe_options = HashMap::new();
+        fe_options.insert("id".into(), Value::Str(id_col.clone()));
+        fe_options.insert(
+            "terms".into(),
+            Value::List(Arc::new(
+                display_names.iter().cloned().map(Value::Str).collect(),
+            )),
+        );
+        let fe_args = vec![
+            Value::DataFrame(df.clone()),
+            Value::Str(g_formula_base.dependent.clone()),
+            Value::List(Arc::new(
+                g_formula_base
+                    .independents
+                    .iter()
+                    .cloned()
+                    .map(Value::Str)
+                    .collect(),
+            )),
+        ];
+        let fe_value = self
+            .call_builtin_plugin("fe", fe_args, fe_options)?
+            .ok_or_else(|| {
+                HayashiError::Runtime(
+                    "ftest_fe: no plugin registered for builtin 'fe' (register GreenersPlugin as 'greeners')"
+                        .into(),
+                )
+            })?;
+        let fe_view = fe_value.to_model_view().ok_or_else(|| {
+            HayashiError::Runtime("ftest_fe: plugin FE result is not a model".into())
+        })?;
+        let fit_number = |key: &str| -> Result<f64> {
+            match fe_view.fit.get(key) {
+                Some(Value::Float(v)) => Ok(*v),
+                Some(Value::Int(v)) => Ok(*v as f64),
+                _ => Err(HayashiError::Runtime(format!(
+                    "ftest_fe: plugin FE result is missing '{key}'"
+                ))),
+            }
         };
-
-        let g_formula_fe = crate::lang::greeners_bridge::to_greeners_formula(&g_formula_fe);
-        let gdf =
-            crate::lang::greeners_bridge::to_greeners_df(&df).map_err(HayashiError::Runtime)?;
-        let fe = FixedEffects::from_formula(&g_formula_fe, &gdf, &entity_ids_fe)
-            .map_err(|e| HayashiError::Runtime(e.to_string()))?;
+        let sigma_fe = fit_number("sigma")?;
+        let df_resid_fe = fit_number("df_resid")?;
+        let n = fit_number("n_obs")? as usize;
+        let n_entities = fit_number("n_entities")? as usize;
+        let k = fe_view.params.len();
 
         // Pooled OLS (com intercept)
-        let g_formula_ols = g_formula_base;
         let (y_pool, x_pool) = df
-            .to_design_matrix(&g_formula_ols)
+            .to_design_matrix(&g_formula_base)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
         let ols = greeners::OLS::fit(&y_pool, &x_pool, greeners::CovarianceType::NonRobust)
             .map_err(|e| HayashiError::Runtime(e.to_string()))?;
 
         let ssr_pooled = ols.sigma.powi(2) * ols.df_resid as f64;
-        let ssr_fe = fe.sigma.powi(2) * fe.df_resid as f64;
-        let n = fe.n_obs;
-        let n_entities = fe.n_entities;
-        let k = fe.params.len();
+        let ssr_fe = sigma_fe.powi(2) * df_resid_fe;
 
         let (f_stat, p) =
             greeners::PanelDiagnostics::f_test_fixed_effects(ssr_pooled, ssr_fe, n, n_entities, k)

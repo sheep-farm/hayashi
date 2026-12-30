@@ -324,6 +324,10 @@ impl Plugin for GreenersPlugin {
                 function: "cox",
             },
             PluginBuiltin {
+                name: "lpdid",
+                function: "lpdid",
+            },
+            PluginBuiltin {
                 name: "rolling",
                 function: "rolling",
             },
@@ -414,6 +418,7 @@ impl Plugin for GreenersPlugin {
             "did" => handle_did(args, options),
             "km" => handle_km(args, options),
             "cox" => handle_cox(args, options),
+            "lpdid" => handle_lpdid(args, options),
             "rolling" => handle_rolling(args, options),
             "recursive" => handle_recursive(args, options),
             other => Err(PluginError::new(format!("unknown function '{other}'"))),
@@ -5249,6 +5254,272 @@ fn handle_cox(
     Ok(PluginValue::Model(model))
 }
 
+fn handle_lpdid(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, PluginError> {
+    reject_unknown_options(
+        options,
+        &[
+            "first_treat",
+            "treatment",
+            "covariates",
+            "estimand",
+            "base_period",
+            "clean_control",
+            "nonabsorbing",
+            "effect_stabilization",
+            "anticipation",
+            "include_lagged_outcome_change",
+            "n_lagged_outcome_changes",
+            "lag_covariates",
+            "fixed_composition",
+            "control_pool",
+            "switch_in",
+            "max_pre",
+            "max_post",
+            "alpha",
+            "inference",
+            "n_bootstrap",
+            "seed",
+        ],
+    )?;
+    let table = match arg(args, 0, "data")? {
+        PluginValue::Table(table) => table,
+        _ => {
+            return Err(PluginError::new(
+                "lpdid: first argument must be a DataFrame/table",
+            ))
+        }
+    };
+    let outcome = arg(args, 1, "outcome")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("lpdid: outcome must be a string"))?;
+    let unit = arg(args, 2, "unit")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("lpdid: unit column must be a string"))?;
+    let time = arg(args, 3, "time")?
+        .as_str()
+        .ok_or_else(|| PluginError::new("lpdid: time column must be a string"))?;
+    let first_treat = option_string(options, "first_treat")?;
+    let treatment = option_string(options, "treatment")?;
+    let covariates = string_list(options.get("covariates"))?.unwrap_or_default();
+    let mut estimator = greeners::lp_did::LpDid::new();
+    if let Some(estimand) = option_string(options, "estimand")? {
+        estimator = estimator.with_target_estimand(&estimand);
+    }
+    if let Some(base) = options.get("base_period") {
+        estimator = match base {
+            PluginValue::Int(value) => estimator.with_base_period_int(*value),
+            PluginValue::Float(value) if value.fract() == 0.0 && *value < 0.0 => {
+                estimator.with_base_period_int(*value as i64)
+            }
+            PluginValue::Float(value) if value.fract() != 0.0 || *value >= 0.0 => {
+                return Err(PluginError::new(
+                    "lpdid: base_period float must be a negative integer",
+                ))
+            }
+            PluginValue::List(items) => {
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        PluginValue::Int(value) if *value < 0 => values.push(*value),
+                        PluginValue::Float(value) if value.fract() == 0.0 && *value < 0.0 => {
+                            values.push(*value as i64)
+                        }
+                        _ => {
+                            return Err(PluginError::new(
+                                "lpdid: base_period list must contain negative integers",
+                            ))
+                        }
+                    }
+                }
+                estimator.with_base_period_list(&values)
+            }
+            PluginValue::Text(text) if text == "all_pre" => estimator.with_base_period_all_pre(),
+            _ => return Err(PluginError::new(
+                "lpdid: base_period must be a negative int, a list of negative ints, or 'all_pre'",
+            )),
+        };
+    }
+    if let Some(clean_control) = option_string(options, "clean_control")? {
+        estimator = estimator.with_clean_control(&clean_control);
+    }
+    if options.contains_key("nonabsorbing") {
+        estimator = estimator.with_nonabsorbing(parse_bool_option(options, "nonabsorbing", false)?);
+    }
+    if let Some(value) = options.get("effect_stabilization") {
+        estimator = estimator
+            .with_effect_stabilization(Some(parse_nonneg_usize(value, "effect_stabilization")?));
+    }
+    if let Some(value) = options.get("anticipation") {
+        estimator = estimator.with_anticipation(parse_nonneg_usize(value, "anticipation")?);
+    }
+    if options.contains_key("include_lagged_outcome_change") {
+        estimator = estimator.with_include_lagged_outcome_change(parse_bool_option(
+            options,
+            "include_lagged_outcome_change",
+            false,
+        )?);
+    }
+    if let Some(value) = options.get("n_lagged_outcome_changes") {
+        estimator = estimator
+            .with_n_lagged_outcome_changes(parse_nonneg_usize(value, "n_lagged_outcome_changes")?);
+    }
+    if options.contains_key("lag_covariates") {
+        estimator =
+            estimator.with_lag_covariates(parse_bool_option(options, "lag_covariates", false)?);
+    }
+    if options.contains_key("fixed_composition") {
+        estimator = estimator.with_fixed_composition(parse_bool_option(
+            options,
+            "fixed_composition",
+            false,
+        )?);
+    }
+    if let Some(control_pool) = option_string(options, "control_pool")? {
+        estimator = estimator.with_control_pool(&control_pool);
+    }
+    if let Some(switch_in) = option_string(options, "switch_in")? {
+        estimator = estimator.with_switch_in(&switch_in);
+    }
+    if let Some(value) = options.get("max_pre") {
+        estimator = estimator.with_max_pre(Some(parse_nonneg_usize(value, "max_pre")?));
+    }
+    if let Some(value) = options.get("max_post") {
+        estimator = estimator.with_max_post(Some(parse_nonneg_usize(value, "max_post")?));
+    }
+    if let Some(value) = options.get("alpha") {
+        let alpha = value
+            .as_f64()
+            .ok_or_else(|| PluginError::new("lpdid: alpha must be numeric"))?;
+        estimator = estimator.with_alpha(alpha);
+    }
+    if let Some(inference) = option_string(options, "inference")? {
+        estimator = estimator.with_inference(&inference);
+    }
+    if let Some(value) = options.get("n_bootstrap") {
+        estimator = estimator.with_n_bootstrap(parse_nonneg_usize(value, "n_bootstrap")?);
+    }
+    if let Some(value) = options.get("seed") {
+        let seed = match value {
+            PluginValue::Int(value) if *value >= 0 => *value as u64,
+            PluginValue::Float(value) if *value >= 0.0 => *value as u64,
+            _ => {
+                return Err(PluginError::new(
+                    "lpdid: seed must be a non-negative integer",
+                ))
+            }
+        };
+        estimator = estimator.with_seed(seed);
+    }
+    let gdf = plugin_table_to_greeners_df(table)?;
+    let result = estimator
+        .fit(
+            &gdf,
+            outcome,
+            unit,
+            time,
+            first_treat.as_deref(),
+            treatment.as_deref(),
+            if covariates.is_empty() {
+                None
+            } else {
+                Some(&covariates)
+            },
+        )
+        .map_err(|error| PluginError::new(format!("lpdid: {error}")))?;
+    let horizons_str: Vec<String> = result.horizons.iter().map(|h| format!("h={h}")).collect();
+    let event_coef = coef_table_with_ci(
+        &horizons_str,
+        result.estimates.as_slice().unwrap_or(&[]),
+        result.standard_errors.as_slice().unwrap_or(&[]),
+        result.t_values.as_slice().unwrap_or(&[]),
+        result.p_values.as_slice().unwrap_or(&[]),
+        result.conf_lower.as_slice().unwrap_or(&[]),
+        result.conf_upper.as_slice().unwrap_or(&[]),
+    )?;
+    let scalar_coef = coef_table_with_ci(
+        &result.scalar_terms,
+        result.scalar_estimates.as_slice().unwrap_or(&[]),
+        result.scalar_standard_errors.as_slice().unwrap_or(&[]),
+        result.scalar_t_values.as_slice().unwrap_or(&[]),
+        result.scalar_p_values.as_slice().unwrap_or(&[]),
+        result.scalar_conf_lower.as_slice().unwrap_or(&[]),
+        result.scalar_conf_upper.as_slice().unwrap_or(&[]),
+    )?;
+    let n_pre = result.horizons.iter().filter(|&&h| h < 0).count() as i64;
+    let n_post = result.horizons.iter().filter(|&&h| h >= 0).count() as i64;
+    let summary = format!(
+        "LpDid(base={}, pre={}, post={}, n={})",
+        result.base_period, n_pre, n_post, result.n_obs
+    );
+    let display = result.to_string();
+    let mut model = PluginModel::new("LpDidResult", summary)
+        .with_coefficients(
+            horizons_str,
+            result.estimates.to_vec(),
+            result.standard_errors.to_vec(),
+            result.t_values.to_vec(),
+            result.p_values.to_vec(),
+        )
+        .with_display(display);
+    model.conf_lower = Some(result.conf_lower.to_vec());
+    model.conf_upper = Some(result.conf_upper.to_vec());
+    model.fit.insert("n_obs".into(), result.n_obs as f64);
+    model
+        .fit
+        .insert("n_treated_units".into(), result.n_treated_units as f64);
+    model
+        .fit
+        .insert("n_control_units".into(), result.n_control_units as f64);
+    model
+        .fit
+        .insert("n_cohorts".into(), result.n_cohorts as f64);
+    model
+        .fit
+        .insert("n_periods".into(), result.n_periods as f64);
+    model.fit.insert("max_pre".into(), result.max_pre as f64);
+    model.fit.insert("max_post".into(), result.max_post as f64);
+    model
+        .fit
+        .insert("n_horizons".into(), result.horizons.len() as f64);
+    model.fit.insert("n_pre".into(), n_pre as f64);
+    model.fit.insert("n_post".into(), n_post as f64);
+    model
+        .extras
+        .insert("event_coefficients".into(), PluginValue::Table(event_coef));
+    model.extras.insert(
+        "scalar_coefficients".into(),
+        PluginValue::Table(scalar_coef),
+    );
+    model.extras.insert(
+        "fit".into(),
+        PluginValue::dict(vec![
+            ("base_period", PluginValue::Text(result.base_period)),
+            ("max_pre", PluginValue::Int(result.max_pre as i64)),
+            ("max_post", PluginValue::Int(result.max_post as i64)),
+            ("n_obs", PluginValue::Int(result.n_obs as i64)),
+            (
+                "n_treated_units",
+                PluginValue::Int(result.n_treated_units as i64),
+            ),
+            (
+                "n_control_units",
+                PluginValue::Int(result.n_control_units as i64),
+            ),
+            ("n_cohorts", PluginValue::Int(result.n_cohorts as i64)),
+            ("n_periods", PluginValue::Int(result.n_periods as i64)),
+            ("n_horizons", PluginValue::Int(result.horizons.len() as i64)),
+            ("n_pre", PluginValue::Int(n_pre)),
+            ("n_post", PluginValue::Int(n_post)),
+            ("clean_control", PluginValue::Text(result.clean_control)),
+            ("estimand", PluginValue::Text(result.estimand)),
+        ]),
+    );
+    Ok(PluginValue::Model(model))
+}
+
 fn handle_rolling(
     args: &[PluginValue],
     options: &BTreeMap<String, PluginValue>,
@@ -7022,6 +7293,37 @@ fn coef_table(
         ("std_err".to_string(), float_col(std_errors.to_vec())),
         ("t".to_string(), float_col(t_values.to_vec())),
         ("p_value".to_string(), float_col(p_values.to_vec())),
+    ])
+}
+
+fn coef_table_with_ci(
+    names: &[String],
+    params: &[f64],
+    std_errors: &[f64],
+    t_values: &[f64],
+    p_values: &[f64],
+    conf_lower: &[f64],
+    conf_upper: &[f64],
+) -> Result<PluginTable, PluginError> {
+    let name_col: ArrayRef = Arc::new(StringArray::from(
+        (0..params.len())
+            .map(|index| {
+                names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("x{index}"))
+            })
+            .collect::<Vec<_>>(),
+    ));
+    let float_col = |values: &[f64]| -> ArrayRef { Arc::new(Float64Array::from(values.to_vec())) };
+    PluginTable::try_new(vec![
+        ("variable".to_string(), name_col),
+        ("coef".to_string(), float_col(params)),
+        ("std_err".to_string(), float_col(std_errors)),
+        ("t".to_string(), float_col(t_values)),
+        ("p_value".to_string(), float_col(p_values)),
+        ("conf_low".to_string(), float_col(conf_lower)),
+        ("conf_high".to_string(), float_col(conf_upper)),
     ])
 }
 

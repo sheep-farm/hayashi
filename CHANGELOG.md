@@ -232,6 +232,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `Value::GamResult`; smooth basis construction, family/link handling and fit
   statistics live in the plugin, GCV/EDF fit stats stay available through the
   generic model path, and convergence status travels in extras.
+- **Neutral core, no bridge:** `lpdid` now runs through `GreenersPlugin`, and
+  the remaining pooled-OLS/FE diagnostics and Fama-MacBeth paths consume
+  neutral tables/plugin models. Deleted `src/lang/greeners_bridge.rs`; core has
+  no direct Greeners DataFrame/Formula conversion anymore.
 
 ### Changed
 
