@@ -376,6 +376,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `hay` distribution is unchanged, and `crates/hay-plugin-api` contract
   versions remain compatible.
 
+- **`predict` statement moved to `hay-econ`:** the core gained a generic
+  `HostExtension::try_exec_stmt` hook and no longer contains model-specific
+  prediction dispatch (`predict_model_values` or any `predict_*_generic`
+  helper). `crates/hay-econ/src/predict.rs` owns DataFrame design assembly,
+  kind parsing and delegation to the `predict` plugin peer operation, while
+  the neutral core keeps only the statement syntax and the generic `Model`
+  trait fallback.
 - **Remaining post-estimation orchestration moved to `hay-econ`:** `vecm`,
   `var`, `irf`, `fevd`, `arima`/`sarima`, `autoreg`, `ardl`, `kalman` and
   `forecast` now live in `crates/hay-econ/src/timeseries.rs`; the core

@@ -8,9 +8,10 @@ mod diagnostics;
 mod iv;
 mod margins;
 mod post_estimation;
+mod predict;
 mod timeseries;
 
-use hayashi_lang::lang::ast::{Expr, Opt};
+use hayashi_lang::lang::ast::{Expr, Opt, Stmt};
 use hayashi_lang::lang::error::Result;
 use hayashi_lang::lang::host_extension::{HostContext, HostExtension};
 use hayashi_lang::lang::interpreter::value::Value;
@@ -113,5 +114,18 @@ impl HostExtension for EconExtension {
             _ => None,
         };
         Ok(value)
+    }
+    fn try_exec_stmt(&self, host: &mut HostContext<'_>, stmt: &Stmt) -> Result<Option<()>> {
+        if let Stmt::Predict {
+            df,
+            varname,
+            model,
+            kind,
+        } = stmt
+        {
+            predict::exec_predict(host, df, varname, model, kind)?;
+            return Ok(Some(()));
+        }
+        Ok(None)
     }
 }

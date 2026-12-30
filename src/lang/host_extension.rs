@@ -6,7 +6,7 @@
 //! `hay-econ` and register themselves through this trait without the core
 //! depending on plugins or on that crate.
 
-use crate::lang::ast::{Expr, Formula, Opt};
+use crate::lang::ast::{Expr, Formula, Opt, Stmt};
 use crate::lang::error::{HayashiError, Result};
 use crate::lang::interpreter::value::{DiagResult, Value};
 use crate::lang::interpreter::Interpreter;
@@ -40,6 +40,13 @@ pub trait HostExtension: Send + Sync {
         opts: &[Opt],
         opt_map: &HashMap<String, Value>,
     ) -> Result<Option<Value>>;
+
+    /// Handles a language statement not owned by the neutral core.
+    ///
+    /// Returning `Ok(None)` lets the core execute the statement normally.
+    fn try_exec_stmt(&self, _host: &mut HostContext<'_>, _stmt: &Stmt) -> Result<Option<()>> {
+        Ok(None)
+    }
 }
 
 /// Narrow, stable surface exposed to [`HostExtension`] implementations.
@@ -295,6 +302,17 @@ impl Interpreter {
             }
         }
         Ok(None)
+    }
+
+    pub(super) fn call_stmt_extensions(&mut self, stmt: &Stmt) -> Result<bool> {
+        let extensions = self.extensions.clone();
+        for extension in extensions {
+            let mut host = HostContext::new(self);
+            if extension.try_exec_stmt(&mut host, stmt)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

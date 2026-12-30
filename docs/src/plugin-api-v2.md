@@ -114,7 +114,9 @@ interp.register_extension(std::sync::Arc::new(MyExtension))?;
 materialization, neutral value/helper constructors, `call_helper` (with peer
 contract validation), and output capture. Extensions are checked after the
 core capability groups and before user-defined functions; `Session` hosts can
-use `Session::register_extension`.
+use `Session::register_extension`. `HostExtension::try_exec_stmt` lets an
+extension own language statements such as `predict` without changing the
+neutral parser or executor.
 
 `crates/hay-econ` is the first-party extension. It owns language-level formula
 adaptation, Stock-Yogo display and orchestration for `weak_iv`,
@@ -122,13 +124,13 @@ adaptation, Stock-Yogo display and orchestration for `weak_iv`,
 (`endog_test`, `dwh`), binary diagnostics (`estat_classification`, `lroc`,
 `estat_gof`, `linktest`), OLS `influence`, `lincom`/`nlcom`, and the
 `margins`/`marginsplot`, plus `vecm`, `var`, `irf`, `fevd`, `arima`/`sarima`,
-`autoreg`, `ardl`, `kalman` and `forecast` language orchestration, while the
-numeric work stays in the `micro_diag`, `margins_peer`, `predict`,
-`ols_inference` and plugin-builtin operations. Official
+`autoreg`, `ardl`, `kalman`, `forecast` and the `predict` statement language
+orchestration, while the numeric work stays in the `micro_diag`,
+`margins_peer`, `predict`, `ols_inference` and plugin-builtin operations. Official
 `hay` binaries register `EconExtension`; a third-party host can use
 `hayashi-lang` with only its own plugin and extension crates.
 
-## First-party reference: Frenchrs## First-party reference: Frenchrs
+## First-party reference: Frenchrs
 
 `crates/hay-frenchrs` is the first in-process first-party plugin. It depends
 only on `hay-plugin-api` and `frenchrs` (0.2.0) and exposes:
