@@ -5,7 +5,7 @@
 //! network access, filesystem access or model download, and is small enough to
 //! compile into the official static/WASM hosts.
 //!
-//! Namespace: `ai`. Current primitives:
+//! Namespace: `ml`. Current primitives:
 //! - `embed`, `embed_table`, `tokenize`, `cosine` — deterministic hashed text
 //!   embeddings for local search and feature engineering;
 //! - `mlp_train`, `mlp_predict` — a tiny deterministic pure-Rust MLP for
@@ -19,19 +19,19 @@ mod embed;
 mod mlp;
 mod smartcore_knn;
 
-/// Local AI in-process plugin.
+/// Local ML in-process plugin.
 #[derive(Default)]
-pub struct AiPlugin;
+pub struct MlPlugin;
 
-impl AiPlugin {
+impl MlPlugin {
     pub fn new() -> Self {
         Self
     }
 }
 
-impl Plugin for AiPlugin {
+impl Plugin for MlPlugin {
     fn name(&self) -> &str {
-        "ai"
+        "ml"
     }
 
     fn version(&self) -> &str {

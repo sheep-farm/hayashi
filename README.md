@@ -725,7 +725,7 @@ Available plugins:
 | [haytex](https://github.com/sheep-farm/haytex) | LaTeX snippet generator (regression tables, equations, summary stats, correlation matrices) |
 
 The official `hay` binary also bundles first-party in-process plugins:
-`greeners`, `frenchrs`, and `ai` (local offline embeddings and a tiny MLP;
+`greeners`, `frenchrs`, and `ml` (local offline embeddings, a tiny MLP and smartcore KNN;
 see `docs/src/plugin-api-v2.md`).
 
 ## Build & test

@@ -1,9 +1,9 @@
 [package]
-name = "hay-ai"
+name = "hay-ml"
 version = "0.3.0-dev"
 edition = "2021"
 license = "MIT"
-description = "Local, offline AI primitives plugin for Hayashi"
+description = "Local, offline machine-learning plugin for Hayashi"
 
 [dependencies]
 hay-plugin-api = { path = "../hay-plugin-api" }

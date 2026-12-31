@@ -190,8 +190,8 @@ mod tests {
 
     #[test]
     fn embeddings_are_deterministic_and_normalised() {
-        let first = embed_text("local AI in Hayashi", 16, 2);
-        let second = embed_text("local AI in Hayashi", 16, 2);
+        let first = embed_text("local ML in Hayashi", 16, 2);
+        let second = embed_text("local ML in Hayashi", 16, 2);
         assert_eq!(first, second);
         assert_eq!(first.len(), 16);
         let norm = first.iter().map(|v| v * v).sum::<f64>().sqrt();

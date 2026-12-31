@@ -12,7 +12,7 @@ use crate::{
     reject_unknown_options, string_list,
 };
 
-const FORMAT: &str = "hay-ai-mlp-v1";
+const FORMAT: &str = "hay-ml-mlp-v1";
 const MAX_HIDDEN: usize = 512;
 const MAX_EPOCHS: usize = 100_000;
 
@@ -194,7 +194,7 @@ fn adam_step(
 
 fn build_model(model: &Mlp, fit_metrics: Vec<(&str, f64)>) -> PluginModel {
     let summary = format!(
-        "AI-MLP({}, hidden={}, n={})",
+        "ML-MLP({}, hidden={}, n={})",
         model.task.as_str(),
         model.hidden,
         fit_metrics
@@ -204,7 +204,7 @@ fn build_model(model: &Mlp, fit_metrics: Vec<(&str, f64)>) -> PluginModel {
             .unwrap_or(0)
     );
     let mut display = format!(
-        "\n{:=^72}\n  Local AI-MLP  |  task: {}  |  hidden: {}\n",
+        "\n{:=^72}\n  Local ML-MLP  |  task: {}  |  hidden: {}\n",
         " AI ",
         model.task.as_str(),
         model.hidden
@@ -213,7 +213,7 @@ fn build_model(model: &Mlp, fit_metrics: Vec<(&str, f64)>) -> PluginModel {
         display.push_str(&format!("  {:<16} {:.6}\n", key, value));
     }
     display.push_str(&format!("{:=^72}", ""));
-    let mut result = PluginModel::new("AiMlpResult", summary).with_display(display);
+    let mut result = PluginModel::new("MlMlpResult", summary).with_display(display);
     for (key, value) in fit_metrics {
         result.fit.insert(key.to_string(), value);
     }
@@ -591,7 +591,7 @@ fn extra_f64(model: &PluginModel, key: &str) -> Result<f64, String> {
 fn extract_model(value: &PluginValue) -> Result<Mlp, String> {
     let model = match value {
         PluginValue::Model(model) => model,
-        _ => return Err("mlp_predict: first argument must be an ai::mlp_train model".into()),
+        _ => return Err("mlp_predict: first argument must be an ml::mlp_train model".into()),
     };
     if extra_text(model, "format")? != FORMAT {
         return Err("mlp_predict: unsupported model format".into());

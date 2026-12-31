@@ -397,8 +397,8 @@ fn register_first_party_plugins(interp: &mut Interpreter) {
                 as Box<dyn hayashi_lang::plugin_api::Plugin>,
         ),
         (
-            "ai",
-            Box::new(hay_ai::AiPlugin::new()) as Box<dyn hayashi_lang::plugin_api::Plugin>,
+            "ml",
+            Box::new(hay_ml::MlPlugin::new()) as Box<dyn hayashi_lang::plugin_api::Plugin>,
         ),
     ];
     for (namespace, plugin) in plugins {

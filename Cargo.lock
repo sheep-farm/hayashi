@@ -1824,25 +1824,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "hay-ai"
-version = "0.3.0-dev"
-dependencies = [
- "arrow",
- "hay-plugin-api",
- "smartcore",
-]
-
-[[package]]
 name = "hay-cli"
 version = "0.3.0-dev"
 dependencies = [
  "anyhow",
  "gag",
- "hay-ai",
  "hay-data",
  "hay-econ",
  "hay-frenchrs",
  "hay-greeners",
+ "hay-ml",
  "hayashi-lang",
  "jupyter-protocol",
  "jupyter-zmq-client",
@@ -1900,6 +1891,15 @@ dependencies = [
  "indexmap",
  "ndarray",
  "statrs",
+]
+
+[[package]]
+name = "hay-ml"
+version = "0.3.0-dev"
+dependencies = [
+ "arrow",
+ "hay-plugin-api",
+ "smartcore",
 ]
 
 [[package]]

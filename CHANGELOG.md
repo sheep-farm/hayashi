@@ -7,15 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
-- **Local AI plugin (`hay-ai`):** new first-party in-process plugin registered
-  as `ai` in `hay`, `hay-run`, `hay-server` and `hay-kernel`. It provides
+- **Local ML plugin (`hay-ml`):** new first-party in-process plugin registered
+  as `ml` in `hay`, `hay-run`, `hay-server` and `hay-kernel`. It provides
   offline, deterministic pure-Rust primitives without network, filesystem or
-  model weights: text embeddings (`ai::embed`, `ai::embed_table`,
-  `ai::tokenize`, `ai::cosine`) and a tiny MLP trainer/predictor
-  (`ai::mlp_train`, `ai::mlp_predict`) for regression or binary
+  model weights: text embeddings (`ml::embed`, `ml::embed_table`,
+  `ml::tokenize`, `ml::cosine`) and a tiny MLP trainer/predictor
+  (`ml::mlp_train`, `ml::mlp_predict`) for regression or binary
   classification. The model weights round-trip through `PluginModel` extras
-  and `glance()` reports fit metrics. `ai::knn_train`, `ai::knn_predict` and
-  `ai::knn_info` add k-nearest-neighbours models backed by the crates.io
+  and `glance()` reports fit metrics. `ml::knn_train`, `ml::knn_predict` and
+  `ml::knn_info` add k-nearest-neighbours models backed by the crates.io
   `smartcore` crate through an opaque `PluginObject` handle, proving a
   first-party built-in plugin can wrap a third-party Rust AI library without
   leaking its types into the core or `hay-plugin-api`.

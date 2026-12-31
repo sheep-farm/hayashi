@@ -235,7 +235,7 @@ pub(crate) fn handle_knn_train(
         model,
     };
     Ok(PluginValue::Object(PluginObject::new(
-        "ai.smartcore.knn",
+        "ml.smartcore.knn",
         handle,
     )))
 }
@@ -243,10 +243,10 @@ pub(crate) fn handle_knn_train(
 fn extract_handle(value: &PluginValue) -> Result<&KnnHandle, String> {
     let object = value
         .as_object()
-        .ok_or_else(|| "knn: expected an ai::knn_train model object".to_string())?;
+        .ok_or_else(|| "knn: expected an ml::knn_train model object".to_string())?;
     object
         .downcast_ref::<KnnHandle>()
-        .ok_or_else(|| "knn: expected an ai::knn_train model object".to_string())
+        .ok_or_else(|| "knn: expected an ml::knn_train model object".to_string())
 }
 
 pub(crate) fn handle_knn_predict(

@@ -248,8 +248,8 @@ fn interpreter_worker(rx: std::sync::mpsc::Receiver<ExecuteJob>) {
     {
         eprintln!("warning: failed to register plugin 'frenchrs': {error}");
     }
-    if let Err(error) = interp.register_plugin("ai", Box::new(hay_ai::AiPlugin::new())) {
-        eprintln!("warning: failed to register plugin 'ai': {error}");
+    if let Err(error) = interp.register_plugin("ml", Box::new(hay_ml::MlPlugin::new())) {
+        eprintln!("warning: failed to register plugin 'ml': {error}");
     }
 
     while let Ok(job) = rx.recv() {
