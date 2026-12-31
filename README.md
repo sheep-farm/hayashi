@@ -732,7 +732,7 @@ see `docs/src/plugin-api-v2.md`).
 
 ```bash
 cargo build --release      # optimized binary -> target/release/hay
-cargo test                 # 896 tests, <1s
+cargo test                 # 897 tests, <1s
 ```
 
 63 example scripts in `examples/`, all passing.

@@ -120,3 +120,45 @@ let m = ai::mlp_train(df, "y", ["x"], task="classification")
         "unexpected error: {error}"
     );
 }
+
+#[test]
+fn ai_smartcore_knn_backend_converses_with_language() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+import("ai")
+
+let train = dataframe({
+  "x1": [-2.0, -1.5, -1.0, -0.5, 0.5, 1.0, 1.5, 2.0],
+  "x2": [0.5, -0.5, 0.0, 1.0, -1.0, 0.5, -0.5, 0.0],
+  "y": [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+})
+let clf = ai::knn_train(train, "y", ["x1", "x2"], k=3, task="classification")
+let info = ai::knn_info(clf)
+assert(info["backend"] == "smartcore", "backend is smartcore")
+assert(info["task"] == "classification", "info task")
+assert(info["k"] == 3, "info k")
+assert(info["n_train"] == 8, "info n_train")
+assert(info["n_features"] == 2, "info n_features")
+
+let pred = ai::knn_predict(clf, train)
+assert(nrow(pred) == 8, "classification prediction rows")
+assert(pred.prediction[0] == 0.0, "first class")
+assert(pred.prediction[7] == 1.0, "last class")
+assert(pred.probability[0] < 0.5, "first probability")
+assert(pred.probability[7] > 0.5, "last probability")
+
+let reg_df = dataframe({
+  "x": [0.0, 1.0, 2.0, 3.0],
+  "y": [1.0, 3.0, 5.0, 7.0]
+})
+let reg = ai::knn_train(reg_df, "y", ["x"], k=2, task="regression", weight="distance", algorithm="linear")
+assert(ai::knn_info(reg)["backend"] == "smartcore", "regression backend")
+let reg_pred = ai::knn_predict(reg, reg_df)
+assert(nrow(reg_pred) == 4, "regression prediction rows")
+assert(abs(reg_pred.prediction[0] - 1.0) < 1e-9, "first regression prediction")
+assert(abs(reg_pred.prediction[3] - 7.0) < 1e-9, "last regression prediction")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

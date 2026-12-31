@@ -14,7 +14,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `ai::tokenize`, `ai::cosine`) and a tiny MLP trainer/predictor
   (`ai::mlp_train`, `ai::mlp_predict`) for regression or binary
   classification. The model weights round-trip through `PluginModel` extras
-  and `glance()` reports fit metrics.
+  and `glance()` reports fit metrics. `ai::knn_train`, `ai::knn_predict` and
+  `ai::knn_info` add k-nearest-neighbours models backed by the crates.io
+  `smartcore` crate through an opaque `PluginObject` handle, proving a
+  first-party built-in plugin can wrap a third-party Rust AI library without
+  leaking its types into the core or `hay-plugin-api`.
 - **Host API capture lock:** concurrent `Session::run` calls in one process no
   longer lose captured stdout/stderr output; the process-wide descriptor
   redirect is serialized, and the `data_generate` smoke test is active again.

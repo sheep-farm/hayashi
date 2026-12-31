@@ -8,3 +8,4 @@ description = "Local, offline AI primitives plugin for Hayashi"
 [dependencies]
 hay-plugin-api = { path = "../hay-plugin-api" }
 arrow = { version = "60", default-features = false, features = ["ffi"] }
+smartcore = "0.10.2"

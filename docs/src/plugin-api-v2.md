@@ -189,6 +189,10 @@ let similarity = ai::cosine(v, ai::embed("local AI", dims=64, ngrams=2))
 let emb = ai::embed_table(df, "text", dims=32, prefix="emb")
 let m = ai::mlp_train(df, "y", ["x1", "x2"], hidden=8, epochs=300, seed=42)
 let pred = ai::mlp_predict(m, df)
+
+let knn = ai::knn_train(df, "y", ["x1", "x2"], k=3, task="classification")
+let kpred = ai::knn_predict(knn, df)
+let kinfo = ai::knn_info(knn)
 ```
 
 - `embed`, `embed_table`, `tokenize`, `cosine` — deterministic feature-hashing
@@ -196,7 +200,12 @@ let pred = ai::mlp_predict(m, df)
 - `mlp_train`, `mlp_predict` — one hidden layer, deterministic seed,
   full-batch Adam, regression or binary classification (`task="auto"` detects
   binary 0/1 targets). Weights travel in `PluginModel` extras so the model
-  round-trips through the host and `glance()` reports fit metrics.
+  round-trips through the host and `glance()` reports fit metrics;
+- `knn_train`, `knn_predict`, `knn_info` — k-nearest-neighbours classification
+  and regression backed by the crates.io `smartcore` crate (0.10.2,
+  Apache-2.0). Training returns an opaque `PluginObject` handle that holds the
+  third-party model; prediction calls into smartcore through a thin neutral
+  adapter, so no smartcore type leaks into the core or plugin API.
 
 The plugin is local and offline by design: it is a domain primitive suitable
 for static binaries and WASM, not a loader for external model files.

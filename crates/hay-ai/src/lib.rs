@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 
 mod embed;
 mod mlp;
+mod smartcore_knn;
 
 /// Local AI in-process plugin.
 #[derive(Default)]
@@ -62,6 +63,9 @@ impl Plugin for AiPlugin {
             "cosine" => embed::handle_cosine(args, options),
             "mlp_train" => mlp::handle_mlp_train(args, options),
             "mlp_predict" => mlp::handle_mlp_predict(args, options),
+            "knn_train" => smartcore_knn::handle_knn_train(args, options),
+            "knn_predict" => smartcore_knn::handle_knn_predict(args, options),
+            "knn_info" => smartcore_knn::handle_knn_info(args, options),
             other => Err(format!("unknown function '{other}'")),
         };
         result.map_err(PluginError::new)
