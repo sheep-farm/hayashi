@@ -19,6 +19,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `smartcore` crate through an opaque `PluginObject` handle, proving a
   first-party built-in plugin can wrap a third-party Rust AI library without
   leaking its types into the core or `hay-plugin-api`.
+- **Operations research plugin (`hay-optim`):** new first-party in-process
+  plugin registered as `optim` in `hay`, `hay-run`, `hay-server` and
+  `hay-kernel`, with pure-Rust dependencies only (`microlp`, `clarabel`,
+  `petgraph`). It provides `optim::lp` and `optim::milp` (bounds, constraint
+  operators, duals, reduced costs, slacks, time/MIP/node limits),
+  `optim::qp` (convex conic QP via Clarabel), `optim::transport`,
+  `optim::knapsack`, `optim::assignment` (Hungarian), `optim::max_flow`
+  (Dinic), `optim::shortest_path`, `optim::cpm` (PERT/CPM critical path) and
+  `optim::info`. It performs no network access, filesystem access or external
+  solver invocation.
 - **Host API capture lock:** concurrent `Session::run` calls in one process no
   longer lose captured stdout/stderr output; the process-wide descriptor
   redirect is serialized, and the `data_generate` smoke test is active again.

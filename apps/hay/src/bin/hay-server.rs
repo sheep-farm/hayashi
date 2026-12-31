@@ -245,6 +245,9 @@ fn register_first_party_plugins(session: &mut Session) {
     if let Err(error) = session.register_plugin("ml", Box::new(hay_ml::MlPlugin::new())) {
         eprintln!("warning: failed to register plugin 'ml': {error}");
     }
+    if let Err(error) = session.register_plugin("optim", Box::new(hay_optim::OptimPlugin::new())) {
+        eprintln!("warning: failed to register plugin 'optim': {error}");
+    }
 }
 
 fn with_session(

@@ -26,7 +26,7 @@ if grep -qE '^\[patch\.crates-io\]' "$ROOT/Cargo.toml"; then
     exit 1
 fi
 if command -v cargo >/dev/null 2>&1; then
-    if (cd "$ROOT" && cargo tree -p hayashi-lang --edges normal --prefix none 2>/dev/null) | grep -qE '^(greeners|frenchrs|hay-greeners|hay-frenchrs|hay-ml) '; then
+    if (cd "$ROOT" && cargo tree -p hayashi-lang --edges normal --prefix none 2>/dev/null) | grep -qE '^(greeners|frenchrs|hay-greeners|hay-frenchrs|hay-ml|hay-optim) '; then
         echo "error: core library dependency tree includes first-party plugin/domain crates" >&2
         exit 1
     fi

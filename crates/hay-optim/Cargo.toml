@@ -1,0 +1,13 @@
+[package]
+name = "hay-optim"
+version = "0.3.0-dev"
+edition = "2021"
+license = "MIT"
+description = "Operations research and mathematical optimization plugin for Hayashi"
+
+[dependencies]
+hay-plugin-api = { path = "../hay-plugin-api" }
+arrow = { version = "60", default-features = false, features = ["ffi"] }
+microlp = "0.9.0"
+clarabel = { version = "0.11.1", default-features = false, features = ["serde"] }
+petgraph = { version = "0.8.3", default-features = false, features = ["std"] }

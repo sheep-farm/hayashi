@@ -725,17 +725,18 @@ Available plugins:
 | [haytex](https://github.com/sheep-farm/haytex) | LaTeX snippet generator (regression tables, equations, summary stats, correlation matrices) |
 
 The official `hay` binary also bundles first-party in-process plugins:
-`greeners`, `frenchrs`, and `ml` (local offline embeddings, a tiny MLP and smartcore KNN;
-see `docs/src/plugin-api-v2.md`).
+`greeners`, `frenchrs`, `ml` (local offline embeddings, a tiny MLP and smartcore KNN)
+and `optim` (pure-Rust operations research: LP/MILP, conic QP, networks,
+assignment, CPM and knapsack; see `docs/src/plugin-api-v2.md`).
 
 ## Build & test
 
 ```bash
 cargo build --release      # optimized binary -> target/release/hay
-cargo test                 # 897 tests, <1s
+cargo test                 # 901 tests, <1s
 ```
 
-64 example scripts in `examples/`, all passing.
+65 example scripts in `examples/`, all passing.
 
 ## Error messages
 

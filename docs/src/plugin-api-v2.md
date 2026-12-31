@@ -210,6 +210,69 @@ let kinfo = ml::knn_info(knn)
 The plugin is local and offline by design: it is a domain primitive suitable
 for static binaries and WASM, not a loader for external model files.
 
+## Operations research reference: hay-optim
+
+`crates/hay-optim` is an independent in-process first-party plugin registered as
+`optim` by the bundled hosts. Its numerical dependencies are pure Rust only:
+`microlp` (LP/MILP), `clarabel` (convex conic/QP) and `petgraph` (graphs). It
+performs no network access, filesystem access or external solver invocation.
+
+```hayashi
+import("optim")
+let sol = optim::lp([3.0, 2.0], [[1.0, 1.0], [1.0, 3.0]], [4.0, 6.0], maximize=true)
+let qp = optim::qp([[2.0, 0.0], [0.0, 2.0]], [-2.0, -4.0], [[1.0, 1.0]], [2.0])
+let plan = optim::transport([10.0, 10.0], [10.0, 10.0], [[1.0, 4.0], [2.0, 3.0]])
+let bag = optim::knapsack([60.0, 100.0, 120.0], [10.0, 20.0, 30.0], 50.0)
+let asg = optim::assignment([[4.0, 1.0, 3.0], [2.0, 0.0, 5.0]])
+let flow = optim::max_flow(edges, "s", "t")
+let path = optim::shortest_path(roads, "A", "D")
+let schedule = optim::cpm(activities)
+```
+
+- `lp(c, A, b, ...)` — linear program over objective vector `c`, constraint
+  matrix `A` (list of rows or numeric DataFrame) and right-hand side `b`.
+  Options: `maximize`/`sense`, `ops` (`"<=,>=,="`, default all `<=`),
+  `lb`/`ub` (default `0`/`+inf`), `names`, `time_limit`, `mip_gap`,
+  `node_limit`;
+- `milp(...)` — same as `lp` plus `kinds`
+  (`continuous`/`integer`/`binary`, default all continuous); binaries are
+  fixed to `[0,1]`;
+- `qp(P, q, A, b, ...)` — convex minimization `1/2 x'Px + q'x` subject to
+  linear constraints and bounds (Clarabel); supports `ops`, `lb`, `ub`,
+  `names`, `time_limit` and `max_iter`. `P` must be symmetric and only
+  minimization is accepted;
+- `transport(supply, demand, costs, ...)` — balanced or surplus-supply
+  transportation problem; supports `sources`, `destinations`,
+  `maximize`/`sense` and solver limits. Returns `shipments` table, `flow`
+  matrix, names and objective;
+- `knapsack(values, weights, capacity, ...)` — 0/1 knapsack returning
+  `selected` indices, `selected_names` (when `names` is supplied),
+  `total_weight` and `objective`;
+- `assignment(costs, ...)` — rectangular minimum/maximum-cost assignment via
+  the Hungarian algorithm (`rows <= columns`); supports `row_names`,
+  `col_names` and `maximize`/`sense`. Returns `assignment`,
+  `unassigned_columns` and `pairs`;
+- `max_flow(edges, source, sink, ...)` — Dinic maximum flow on a directed
+  graph given as a table with `from`, `to` and `capacity` columns
+  (configurable option names). Returns `max_flow` and per-edge `flows`;
+- `shortest_path(edges, source, target, ...)` — non-negative shortest path on
+  a directed (or `directed=false`) weighted table; returns `found`, `distance`
+  and `path`;
+- `cpm(activities, ...)` — PERT/CPM critical-path analysis. Expects `id`,
+  `duration` and `predecessors` (comma/semicolon separated ids) columns by
+  default; returns `makespan`, `activities` (`earliest_start`,
+  `earliest_finish`, `latest_start`, `latest_finish`, `slack`, `critical`)
+  and `critical_path`;
+- `info()` — plugin version, pure-Rust backends and function list.
+
+Every solver returns a neutral dict with `status` (`optimal`, `feasible`,
+`infeasible`, `unbounded` or `interrupted`), `termination`, `has_solution`,
+`objective` / `x` (or `Nil`/empty when there is no solution) and backend
+metadata. Linear programs also report `duals`, `reduced_costs` and `slacks`;
+the domain functions add their own tables and fields. Infeasible and
+unbounded models are returned as solver statuses rather than runtime errors;
+malformed inputs raise plugin errors.
+
 ## First-party reference: Greeners
 
 `crates/hay-greeners` is the in-process Greeners plugin slice. Its first model
@@ -569,9 +632,10 @@ external C ABI/WASM plugins cannot exchange them.
 ## Bundled host plugins
 
 The bundled hosts (`hay`, `hay-run`, `hay-server`, `hay-kernel`) register
-`GreenersPlugin` under `greeners`, `FrenchrsPlugin` under `frenchrs`, and
-`MlPlugin` under `ml` at startup. Embedding hosts using `Session::new()` /
-`Interpreter::new()` choose whether to call `register_plugin` themselves.
+`GreenersPlugin` under `greeners`, `FrenchrsPlugin` under `frenchrs`,
+`MlPlugin` under `ml` and `OptimPlugin` under `optim` at startup. Embedding
+hosts using `Session::new()` / `Interpreter::new()` choose whether to call
+`register_plugin` themselves.
 
 ## Global builtin bindings
 
@@ -699,10 +763,11 @@ library API.
 
 `hayashi-lang` is the core library: lexer/parser/runtime, neutral data types,
 DAP/server/session APIs and the plugin registry. It has no dependency on
-Greeners, Frenchrs, `hay-greeners`, `hay-frenchrs` or `hay-ml`. The official
-Hayashi product binaries live in `apps/hay` (`hay-cli`) and assemble the single
-binary by depending on `hayashi-lang` plus `hay-greeners`, `hay-frenchrs` and
-`hay-ml`, registering them at startup.
+Greeners, Frenchrs, `hay-greeners`, `hay-frenchrs`, `hay-ml` or `hay-optim`.
+The official Hayashi product binaries live in `apps/hay` (`hay-cli`) and
+assemble the single binary by depending on `hayashi-lang` plus
+`hay-greeners`, `hay-frenchrs`, `hay-ml` and `hay-optim`, registering them at
+startup.
 
 A third-party host can use the core directly with its own built-in plugin:
 

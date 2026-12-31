@@ -1,0 +1,139 @@
+//! Operations-research plugin for Hayashi.
+//!
+//! The crate is an independent in-process plugin registered as `optim` by the
+//! bundled hosts. It depends only on `hay-plugin-api`, Arrow and pure-Rust
+//! crates (`microlp`, `clarabel`, `petgraph`); it performs no network access,
+//! filesystem access or external solver invocation.
+//!
+//! Namespace: `optim`. Current functions:
+//! - `lp`, `milp` — linear and mixed-integer programming (microlp);
+//! - `qp` — convex quadratic programming (clarabel);
+//! - `transport` — transportation problem;
+//! - `knapsack` — 0/1 knapsack;
+//! - `assignment` — rectangular Hungarian assignment;
+//! - `max_flow`, `shortest_path` — network optimization;
+//! - `cpm` — PERT/CPM critical-path analysis;
+//! - `info` — plugin/backends metadata.
+
+use hay_plugin_api::{Plugin, PluginError, PluginValue};
+use std::collections::BTreeMap;
+
+mod assignment;
+mod cpm;
+mod graphs;
+mod lp;
+mod qp;
+mod util;
+
+/// Operations-research in-process plugin.
+#[derive(Default)]
+pub struct OptimPlugin;
+
+impl OptimPlugin {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Plugin for OptimPlugin {
+    fn name(&self) -> &str {
+        "optim"
+    }
+
+    fn version(&self) -> &str {
+        env!("CARGO_PKG_VERSION")
+    }
+
+    fn description(&self) -> Option<&str> {
+        Some("Operations research: LP/MILP, conic QP, networks, assignment, CPM and knapsack")
+    }
+
+    fn clone_box(&self) -> Option<Box<dyn Plugin>> {
+        Some(Box::new(Self))
+    }
+
+    fn call(&mut self, func: &str, args: &[PluginValue]) -> Result<PluginValue, PluginError> {
+        self.call_with_options(func, args, &BTreeMap::new())
+    }
+
+    fn call_with_options(
+        &mut self,
+        func: &str,
+        args: &[PluginValue],
+        options: &BTreeMap<String, PluginValue>,
+    ) -> Result<PluginValue, PluginError> {
+        let result = match func {
+            "info" => handle_info(options),
+            "lp" => lp::handle_lp(args, options),
+            "milp" => lp::handle_milp(args, options),
+            "qp" => qp::handle_qp(args, options),
+            "transport" => lp::handle_transport(args, options),
+            "knapsack" => lp::handle_knapsack(args, options),
+            "assignment" => assignment::handle_assignment(args, options),
+            "max_flow" => graphs::handle_max_flow(args, options),
+            "shortest_path" => graphs::handle_shortest_path(args, options),
+            "cpm" => cpm::handle_cpm(args, options),
+            other => Err(format!("unknown function '{other}'")),
+        };
+        result.map_err(PluginError::new)
+    }
+}
+
+fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, String> {
+    util::reject_unknown_options(options, &[])?;
+    Ok(PluginValue::dict(vec![
+        ("plugin", PluginValue::Text("hay-optim".into())),
+        ("namespace", PluginValue::Text("optim".into())),
+        (
+            "version",
+            PluginValue::Text(env!("CARGO_PKG_VERSION").into()),
+        ),
+        (
+            "description",
+            PluginValue::Text(
+                "Operations research: LP/MILP, conic QP, networks, assignment, CPM and knapsack"
+                    .into(),
+            ),
+        ),
+        ("pure_rust", PluginValue::Bool(true)),
+        (
+            "backends",
+            PluginValue::string_array(vec![
+                "microlp".into(),
+                "clarabel".into(),
+                "petgraph".into(),
+                "hungarian".into(),
+                "builtin-cpm".into(),
+            ]),
+        ),
+        (
+            "functions",
+            PluginValue::string_array(vec![
+                "lp".into(),
+                "milp".into(),
+                "qp".into(),
+                "transport".into(),
+                "knapsack".into(),
+                "assignment".into(),
+                "max_flow".into(),
+                "shortest_path".into(),
+                "cpm".into(),
+                "info".into(),
+            ]),
+        ),
+    ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn info_reports_pure_rust_backends() {
+        let mut plugin = OptimPlugin::new();
+        let info = plugin.call("info", &[]).expect("info should succeed");
+        let dict = info.as_dict().expect("info is a dict");
+        assert_eq!(dict["namespace"].as_str(), Some("optim"));
+        assert!(matches!(dict["pure_rust"], PluginValue::Bool(true)));
+    }
+}

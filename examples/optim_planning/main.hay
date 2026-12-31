@@ -1,0 +1,83 @@
+// Operations research example for Hayashi 0.3.0
+//
+// Domain plugin used:
+//   optim -> pure-Rust LP/MILP, conic QP, networks, assignment and CPM
+//
+// Run from the repository root:
+//   hay examples/optim_planning/main.hay
+// or:
+//   ./examples/optim_planning/run.sh
+
+import("optim")
+
+print("== Operations research: logistics, selection, scheduling ==")
+
+// 1. Transportation problem: two warehouses supply three stores.
+let supply = [40.0, 30.0]
+let demand = [25.0, 20.0, 25.0]
+let costs = [
+  [2.0, 4.0, 5.0],
+  [3.0, 1.0, 7.0]
+]
+let plan = optim::transport(
+  supply,
+  demand,
+  costs,
+  sources=["North", "South"],
+  destinations=["Store A", "Store B", "Store C"]
+)
+print("transport status / cost:")
+print(plan["status"])
+print(plan["objective"])
+print("shipments:")
+list(plan["shipments"], n=6)
+
+// 2. 0/1 knapsack: select projects within a budget.
+let projects = optim::knapsack(
+  [60.0, 100.0, 120.0, 80.0],
+  [10.0, 20.0, 30.0, 15.0],
+  50.0,
+  names=["Alpha", "Beta", "Gamma", "Delta"]
+)
+print("project value / weight:")
+print(projects["objective"])
+print(projects["total_weight"])
+print("selected projects:")
+print(projects["selected_names"])
+
+// 3. Assignment: match two analysts to three tasks at minimum cost.
+let assignment = optim::assignment(
+  [[4.0, 1.0, 3.0], [2.0, 0.0, 5.0]],
+  row_names=["Ana", "Bruno"],
+  col_names=["Desk 1", "Desk 2", "Desk 3"]
+)
+print("assignment cost:")
+print(assignment["objective"])
+list(assignment["pairs"], n=4)
+
+// 4. PERT/CPM project schedule.
+let activities = dataframe({
+  "id": ["A", "B", "C", "D", "E"],
+  "duration": [3.0, 4.0, 2.0, 1.0, 5.0],
+  "predecessors": ["", "A", "A", "B,C", "D"]
+})
+let project = optim::cpm(activities)
+print("project makespan:")
+print(project["makespan"])
+print("critical path:")
+print(project["critical_path"])
+list(project["activities"], n=5)
+
+// 5. Convex quadratic program: minimize x^2 + y^2 - 2x - 4y
+//    subject to x + y <= 2, x >= 0, y >= 0.
+let quadratic = optim::qp(
+  [[2.0, 0.0], [0.0, 2.0]],
+  [-2.0, -4.0],
+  [[1.0, 1.0]],
+  [2.0]
+)
+print("quadratic optimum (x, objective):")
+print(quadratic["x"])
+print(quadratic["objective"])
+print("optim plugin info:")
+print(optim::info()["backends"])
