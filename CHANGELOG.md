@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- **Local AI plugin (`hay-ai`):** new first-party in-process plugin registered
+  as `ai` in `hay`, `hay-run`, `hay-server` and `hay-kernel`. It provides
+  offline, deterministic pure-Rust primitives without network, filesystem or
+  model weights: text embeddings (`ai::embed`, `ai::embed_table`,
+  `ai::tokenize`, `ai::cosine`) and a tiny MLP trainer/predictor
+  (`ai::mlp_train`, `ai::mlp_predict`) for regression or binary
+  classification. The model weights round-trip through `PluginModel` extras
+  and `glance()` reports fit metrics.
 - **Host API capture lock:** concurrent `Session::run` calls in one process no
   longer lose captured stdout/stderr output; the process-wide descriptor
   redirect is serialized, and the `data_generate` smoke test is active again.

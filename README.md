@@ -724,11 +724,15 @@ Available plugins:
 | [hayplot](https://github.com/sheep-farm/hayplot) | Plotting (scatter, line, bar, histogram, box, area) via Arrow FFI |
 | [haytex](https://github.com/sheep-farm/haytex) | LaTeX snippet generator (regression tables, equations, summary stats, correlation matrices) |
 
+The official `hay` binary also bundles first-party in-process plugins:
+`greeners`, `frenchrs`, and `ai` (local offline embeddings and a tiny MLP;
+see `docs/src/plugin-api-v2.md`).
+
 ## Build & test
 
 ```bash
 cargo build --release      # optimized binary -> target/release/hay
-cargo test                 # 893 tests, <1s
+cargo test                 # 896 tests, <1s
 ```
 
 63 example scripts in `examples/`, all passing.

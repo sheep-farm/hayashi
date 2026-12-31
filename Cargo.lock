@@ -1818,11 +1818,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hay-ai"
+version = "0.3.0-dev"
+dependencies = [
+ "arrow",
+ "hay-plugin-api",
+]
+
+[[package]]
 name = "hay-cli"
 version = "0.3.0-dev"
 dependencies = [
  "anyhow",
  "gag",
+ "hay-ai",
  "hay-data",
  "hay-econ",
  "hay-frenchrs",

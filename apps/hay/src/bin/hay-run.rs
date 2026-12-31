@@ -37,6 +37,9 @@ fn register_first_party_plugins(interp: &mut hayashi_lang::Interpreter) {
     {
         eprintln!("warning: failed to register plugin 'frenchrs': {error}");
     }
+    if let Err(error) = interp.register_plugin("ai", Box::new(hay_ai::AiPlugin::new())) {
+        eprintln!("warning: failed to register plugin 'ai': {error}");
+    }
 }
 
 fn run_file(path: &str) {

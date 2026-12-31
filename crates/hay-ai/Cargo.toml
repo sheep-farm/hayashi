@@ -1,0 +1,10 @@
+[package]
+name = "hay-ai"
+version = "0.3.0-dev"
+edition = "2021"
+license = "MIT"
+description = "Local, offline AI primitives plugin for Hayashi"
+
+[dependencies]
+hay-plugin-api = { path = "../hay-plugin-api" }
+arrow = { version = "60", default-features = false, features = ["ffi"] }

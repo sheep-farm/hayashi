@@ -3,7 +3,7 @@ name = "hay-cli"
 version = "0.3.0-dev"
 authors = ["Flávio de Vasconcellos Corrêa <flavio.vcorrea@ufpel.edu.br>", "Charles Shaw"]
 edition = "2021"
-description = "Hayashi single-binary distribution with first-party Greeners and Frenchrs plugins"
+description = "Hayashi single-binary distribution with first-party Greeners, Frenchrs and local AI plugins"
 license = "MIT"
 repository = "https://github.com/sheep-farm/hayashi"
 homepage = "https://github.com/sheep-farm/hayashi"
@@ -32,6 +32,7 @@ required-features = ["native"]
 hayashi-lang = { version = "0.3.0-dev", path = "../..", default-features = false }
 hay-greeners = { path = "../../crates/hay-greeners" }
 hay-frenchrs = { path = "../../crates/hay-frenchrs" }
+hay-ai = { path = "../../crates/hay-ai" }
 hay-econ = { path = "../../crates/hay-econ" }
 hay-data = { path = "../../crates/hay-data" }
 serde_json = "1"

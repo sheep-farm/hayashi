@@ -175,6 +175,32 @@ let mut interp = Interpreter::new();
 interp.register_plugin("frenchrs", Box::new(FrenchrsPlugin::new()))?;
 ```
 
+## Local AI reference: hay-ai
+
+`crates/hay-ai` is an independent, offline first-party plugin registered as
+`ai` by the bundled hosts. It depends only on `hay-plugin-api` and Arrow, and
+performs no network access, filesystem access or model download. Current
+primitives are deterministic hashed text embeddings and a tiny pure-Rust MLP:
+
+```hayashi
+import("ai")
+let v = ai::embed("Local AI in Hayashi", dims=64, ngrams=2)
+let similarity = ai::cosine(v, ai::embed("local AI", dims=64, ngrams=2))
+let emb = ai::embed_table(df, "text", dims=32, prefix="emb")
+let m = ai::mlp_train(df, "y", ["x1", "x2"], hidden=8, epochs=300, seed=42)
+let pred = ai::mlp_predict(m, df)
+```
+
+- `embed`, `embed_table`, `tokenize`, `cosine` — deterministic feature-hashing
+  embeddings with optional token bigrams and L2 normalisation;
+- `mlp_train`, `mlp_predict` — one hidden layer, deterministic seed,
+  full-batch Adam, regression or binary classification (`task="auto"` detects
+  binary 0/1 targets). Weights travel in `PluginModel` extras so the model
+  round-trips through the host and `glance()` reports fit metrics.
+
+The plugin is local and offline by design: it is a domain primitive suitable
+for static binaries and WASM, not a loader for external model files.
+
 ## First-party reference: Greeners
 
 `crates/hay-greeners` is the in-process Greeners plugin slice. Its first model
@@ -534,9 +560,9 @@ external C ABI/WASM plugins cannot exchange them.
 ## Bundled host plugins
 
 The bundled hosts (`hay`, `hay-run`, `hay-server`, `hay-kernel`) register
-`GreenersPlugin` under `greeners` and `FrenchrsPlugin` under `frenchrs` at
-startup. Embedding hosts using `Session::new()` / `Interpreter::new()` choose
-whether to call `register_plugin` themselves.
+`GreenersPlugin` under `greeners`, `FrenchrsPlugin` under `frenchrs`, and
+`AiPlugin` under `ai` at startup. Embedding hosts using `Session::new()` /
+`Interpreter::new()` choose whether to call `register_plugin` themselves.
 
 ## Global builtin bindings
 
@@ -664,10 +690,10 @@ library API.
 
 `hayashi-lang` is the core library: lexer/parser/runtime, neutral data types,
 DAP/server/session APIs and the plugin registry. It has no dependency on
-Greeners, Frenchrs, `hay-greeners` or `hay-frenchrs`. The official Hayashi
-product binaries live in `apps/hay` (`hay-cli`) and assemble the single binary
-by depending on `hayashi-lang` plus `hay-greeners` and `hay-frenchrs`,
-registering them at startup.
+Greeners, Frenchrs, `hay-greeners`, `hay-frenchrs` or `hay-ai`. The official
+Hayashi product binaries live in `apps/hay` (`hay-cli`) and assemble the single
+binary by depending on `hayashi-lang` plus `hay-greeners`, `hay-frenchrs` and
+`hay-ai`, registering them at startup.
 
 A third-party host can use the core directly with its own built-in plugin:
 
