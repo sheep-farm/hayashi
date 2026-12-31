@@ -1,0 +1,121 @@
+age,income,debt_ratio,notes,default
+56.17,61443.84,0.809,stable low risk loyal client,0.0
+52.68,33058.61,0.295,stable long-term client loyal low risk,0.0
+32.46,94999.69,0.455,new customer profile,1.0
+44.2,131905.78,0.096,stable long-term client loyal low risk,0.0
+39.18,50108.38,0.219,existing account review,0.0
+30.31,31732.43,0.551,late payments high debt stress,1.0
+34.48,27303.1,0.798,steady income long relationship,0.0
+23.11,86237.9,0.713,recent address change,1.0
+60.54,28018.82,0.554,missed payments high debt stress,1.0
+28.26,95092.57,0.12,steady income long relationship,0.0
+57.57,126118.47,0.419,missed payments high debt stress,1.0
+40.75,106490.48,0.437,stable low risk loyal client,0.0
+54.62,42528.73,0.232,stable long-term client loyal low risk,0.0
+58.95,52369.71,0.754,recent address change,1.0
+56.07,66950.63,0.245,stable long-term client loyal low risk,0.0
+55.21,61131.65,0.17,late payments high debt stress,1.0
+49.24,65232.49,0.181,recent address change,0.0
+50.65,86049.99,0.524,existing account review,0.0
+23.45,99489.47,0.1,recent address change,0.0
+54.35,45355.26,0.181,new customer profile,0.0
+29.01,32938.84,0.113,stable low risk loyal client,0.0
+41.1,97517.95,0.209,steady income long relationship,0.0
+25.8,72661.23,0.456,steady income long relationship,0.0
+42.53,137481.3,0.453,long relationship steady income,0.0
+45.41,59923.23,0.109,stable low risk loyal client,0.0
+23.6,37965.77,0.339,stable low risk loyal client,0.0
+40.63,155617.71,0.388,long relationship steady income,0.0
+30.29,97244.13,0.321,long relationship steady income,0.0
+29.52,73901.29,0.424,recent address change,1.0
+32.53,98805.18,0.172,recent address change,0.0
+56.1,48988.24,0.734,requested credit review,1.0
+33.55,105929.93,0.086,recent address change,0.0
+36.48,125872.2,0.619,new customer profile,1.0
+60.2,136551.06,0.062,stable long-term client loyal low risk,0.0
+44.55,35620.51,0.411,unstable income late payments,1.0
+34.7,34256.6,0.409,recent address change,1.0
+53.1,93248.35,0.278,long relationship steady income,0.0
+62.41,89658.75,0.808,unstable income late payments,1.0
+62.89,103441.33,0.719,missed payments high debt stress,1.0
+24.67,60401.6,0.417,existing account review,1.0
+21.37,139461.01,0.29,new customer profile,0.0
+22.13,32221.32,0.355,unstable income late payments,1.0
+21.72,33517.02,0.122,long relationship steady income,0.0
+52.69,106598.48,0.575,new risky profile overdraft history,1.0
+46.43,55815.21,0.818,late payments high debt stress,1.0
+24.73,49739.34,0.558,steady income long relationship,0.0
+27.63,97988.26,0.251,long relationship steady income,0.0
+58.51,152470.07,0.85,unstable income late payments,1.0
+22.94,66596.34,0.256,missed payments high debt stress,1.0
+47.02,77515.28,0.191,recent address change,0.0
+61.95,143743.13,0.511,stable low risk loyal client,0.0
+58.76,122968.13,0.633,steady income long relationship,0.0
+50.7,26349.2,0.218,unstable income late payments,1.0
+43.08,93117.03,0.606,recent address change,0.0
+50.87,125112.66,0.38,stable low risk loyal client,0.0
+45.06,145349.12,0.175,late payments high debt stress,1.0
+51.24,79277.74,0.184,long relationship steady income,0.0
+42.9,159906.16,0.818,existing account review,0.0
+33.13,32030.59,0.43,new customer profile,1.0
+44.49,58823.37,0.599,stable long-term client loyal low risk,0.0
+62.15,122997.55,0.335,requested credit review,0.0
+52.04,81781.76,0.054,requested credit review,1.0
+30.3,115184.7,0.596,stable long-term client loyal low risk,0.0
+41.41,115982.15,0.509,long relationship steady income,0.0
+37.71,37708.39,0.487,new risky profile overdraft history,1.0
+45.15,50121.59,0.183,long relationship steady income,0.0
+58.84,146538.87,0.412,stable low risk loyal client,0.0
+61.11,33544.15,0.216,stable long-term client loyal low risk,0.0
+23.36,56495.94,0.49,stable long-term client loyal low risk,0.0
+34.63,111168.21,0.31,new customer profile,0.0
+59.92,33305.55,0.139,steady income long relationship,0.0
+42.58,102260.47,0.117,new customer profile,0.0
+50.28,114875.49,0.769,unstable income late payments,1.0
+21.91,36522.03,0.189,requested credit review,0.0
+64.15,125099.16,0.539,requested credit review,0.0
+63.85,102863.54,0.747,missed payments high debt stress,1.0
+52.33,95246.56,0.174,requested credit review,0.0
+54.56,81249.49,0.596,long relationship steady income,0.0
+43.13,88076.59,0.201,stable long-term client loyal low risk,0.0
+22.79,102923.03,0.295,stable low risk loyal client,0.0
+43.51,144623.23,0.473,existing account review,0.0
+48.29,139194.13,0.309,steady income long relationship,0.0
+63.19,87563.03,0.441,new risky profile overdraft history,1.0
+27.9,72919.26,0.615,requested credit review,0.0
+29.13,87855.96,0.761,steady income long relationship,0.0
+26.15,120392.4,0.805,late payments high debt stress,1.0
+33.82,155220.37,0.35,requested credit review,0.0
+53.92,143483.64,0.059,long relationship steady income,0.0
+21.53,149913.59,0.361,long relationship steady income,0.0
+51.73,149670.76,0.085,existing account review,0.0
+34.17,124596.06,0.678,late payments high debt stress,1.0
+45.64,98253.96,0.242,stable long-term client loyal low risk,0.0
+42.01,126039.79,0.346,stable long-term client loyal low risk,0.0
+56.91,75868.68,0.752,stable low risk loyal client,0.0
+56.53,118931.52,0.254,stable low risk loyal client,0.0
+39.78,101509.14,0.502,steady income long relationship,0.0
+60.05,89406.5,0.454,steady income long relationship,0.0
+38.79,97740.95,0.625,steady income long relationship,0.0
+36.44,119163.89,0.465,stable long-term client loyal low risk,0.0
+42.18,144869.14,0.435,long relationship steady income,0.0
+60.97,89743.52,0.635,existing account review,1.0
+23.39,69378.88,0.205,recent address change,0.0
+50.75,78326.37,0.149,long relationship steady income,0.0
+39.96,45983.47,0.373,steady income long relationship,0.0
+28.17,135038.32,0.124,stable low risk loyal client,0.0
+54.31,26759.95,0.456,steady income long relationship,0.0
+44.99,81251.54,0.343,recent address change,1.0
+58.9,42723.29,0.784,requested credit review,1.0
+40.84,83090.96,0.62,long relationship steady income,0.0
+31.3,29129.96,0.291,requested credit review,0.0
+49.4,48544.25,0.777,new risky profile overdraft history,1.0
+21.08,59408.15,0.106,recent address change,0.0
+57.76,40805.07,0.175,stable long-term client loyal low risk,0.0
+25.63,32084.18,0.616,recent address change,1.0
+34.64,101745.56,0.134,new customer profile,0.0
+42.47,42053.47,0.152,missed payments high debt stress,1.0
+49.91,39667.07,0.676,existing account review,0.0
+46.93,60488.53,0.834,late payments high debt stress,1.0
+44.17,149926.49,0.248,recent address change,0.0
+38.2,140753.39,0.51,stable long-term client loyal low risk,0.0

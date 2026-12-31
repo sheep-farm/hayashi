@@ -735,7 +735,7 @@ cargo build --release      # optimized binary -> target/release/hay
 cargo test                 # 897 tests, <1s
 ```
 
-63 example scripts in `examples/`, all passing.
+64 example scripts in `examples/`, all passing.
 
 ## Error messages
 

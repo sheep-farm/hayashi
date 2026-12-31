@@ -1,0 +1,41 @@
+age,income,debt_ratio,notes,default
+62.35,56435.45,0.659,missed payments high debt stress,1.0
+58.05,88678.78,0.737,new customer profile,1.0
+51.38,25476.29,0.413,new customer profile,0.0
+30.25,86248.59,0.792,recent address change,1.0
+59.37,81770.11,0.826,missed payments high debt stress,1.0
+27.97,121033.6,0.7,new risky profile overdraft history,1.0
+43.02,40693.05,0.461,new customer profile,0.0
+62.23,38220.88,0.714,missed payments high debt stress,1.0
+44.66,81513.58,0.132,existing account review,0.0
+63.3,80055.25,0.505,requested credit review,0.0
+22.46,85743.02,0.375,stable long-term client loyal low risk,0.0
+47.44,27955.88,0.815,late payments high debt stress,1.0
+64.48,82626.89,0.538,new customer profile,1.0
+51.26,31496.33,0.214,new customer profile,0.0
+39.14,157515.98,0.232,requested credit review,0.0
+29.98,120728.89,0.365,existing account review,0.0
+25.29,83307.17,0.61,requested credit review,1.0
+35.5,41693.44,0.562,missed payments high debt stress,1.0
+30.11,101972.16,0.845,long relationship steady income,0.0
+27.89,110863.05,0.091,recent address change,0.0
+43.25,117365.43,0.722,missed payments high debt stress,1.0
+33.59,111451.87,0.583,steady income long relationship,0.0
+44.81,60734.41,0.176,long relationship steady income,0.0
+61.05,58102.49,0.759,missed payments high debt stress,1.0
+29.64,145941.71,0.704,recent address change,0.0
+46.48,91298.36,0.593,late payments high debt stress,1.0
+57.16,129314.13,0.585,missed payments high debt stress,1.0
+63.87,49872.85,0.423,stable low risk loyal client,0.0
+37.23,62151.5,0.847,missed payments high debt stress,1.0
+53.02,33300.82,0.334,recent address change,1.0
+48.46,113015.07,0.091,long relationship steady income,0.0
+61.53,33564.53,0.128,stable long-term client loyal low risk,0.0
+39.89,56453.37,0.295,stable long-term client loyal low risk,0.0
+51.22,41578.75,0.727,unstable income late payments,1.0
+25.29,25070.58,0.284,late payments high debt stress,1.0
+22.0,140337.83,0.108,long relationship steady income,0.0
+51.09,50879.66,0.795,requested credit review,0.0
+49.24,157315.06,0.742,unstable income late payments,1.0
+24.32,141030.02,0.051,steady income long relationship,0.0
+49.11,133318.97,0.202,requested credit review,0.0

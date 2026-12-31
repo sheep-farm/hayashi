@@ -1,0 +1,128 @@
+// Local ML project example for Hayashi 0.3.0
+//
+// Domain plugins used:
+//   ml       -> local embeddings, pure-Rust MLP and smartcore-backed KNN
+//   greeners -> econometric baseline (logit) through the bundled plugin
+//
+// Run from the repository root:
+//   hay examples/ml_local/main.hay
+// or:
+//   ./examples/ml_local/run.sh
+
+load "examples/ml_local/data/train.csv" as train
+load "examples/ml_local/data/test.csv" as test
+
+print("== Local ML project: credit-risk classification ==")
+print("train rows / test rows:")
+print(nrow(train))
+print(nrow(test))
+
+// 1. Text embeddings generated locally (no model file, no network).
+let train_emb = ml::embed_table(train, "notes", dims=4, ngrams=1, prefix="txt")
+let test_emb = ml::embed_table(test, "notes", dims=4, ngrams=1, prefix="txt")
+
+let train_aug = dataframe({
+  "age": train.age,
+  "income": train.income,
+  "debt_ratio": train.debt_ratio,
+  "txt_0": train_emb.txt_0,
+  "txt_1": train_emb.txt_1,
+  "txt_2": train_emb.txt_2,
+  "txt_3": train_emb.txt_3,
+  "default": train.default
+})
+let test_aug = dataframe({
+  "age": test.age,
+  "income": test.income,
+  "debt_ratio": test.debt_ratio,
+  "txt_0": test_emb.txt_0,
+  "txt_1": test_emb.txt_1,
+  "txt_2": test_emb.txt_2,
+  "txt_3": test_emb.txt_3,
+  "default": test.default
+})
+
+let numeric_features = ["age", "income", "debt_ratio"]
+let text_features = ["txt_0", "txt_1", "txt_2", "txt_3"]
+let all_features = ["age", "income", "debt_ratio", "txt_0", "txt_1", "txt_2", "txt_3"]
+
+// 2. KNN classifier from smartcore on the local text embeddings
+//    (Euclidean KNN uses raw feature scales, so keep comparable units).
+let knn = ml::knn_train(
+  train_aug,
+  "default",
+  text_features,
+  k=5,
+  task="classification",
+  weight="uniform"
+)
+print("KNN backend:")
+print(ml::knn_info(knn)["backend"])
+let knn_pred = ml::knn_predict(knn, test_aug)
+let knn_eval = dataframe({
+  "y": test.default,
+  "pred": knn_pred.prediction,
+  "prob": knn_pred.probability
+})
+generate knn_eval correct = (pred == y)
+scalar knn_accuracy = mean(knn_eval, correct)
+print("KNN test accuracy:")
+print(knn_accuracy)
+
+// 3. Local pure-Rust MLP on the same features (deterministic seed).
+let mlp = ml::mlp_train(
+  train_aug,
+  "default",
+  all_features,
+  hidden=8,
+  epochs=500,
+  lr=0.05,
+  seed=42,
+  task="classification"
+)
+// MLP standardises features internally, so all numeric + text features fit.
+
+let mlp_pred = ml::mlp_predict(mlp, test_aug)
+let mlp_eval = dataframe({
+  "y": test.default,
+  "pred": mlp_pred.prediction,
+  "prob": mlp_pred.probability
+})
+generate mlp_eval correct = (pred == y)
+scalar mlp_accuracy = mean(mlp_eval, correct)
+print("MLP test accuracy:")
+print(mlp_accuracy)
+
+// 4. Greeners econometric baseline on the training sample.
+let baseline = logit(default ~ age + income + debt_ratio, train)
+print(baseline)
+predict train baseline_pr = baseline, "pr"
+generate train baseline_pred = 1.0 * (baseline_pr >= 0.5)
+let baseline_eval = dataframe({
+  "y": train.default,
+  "pred": train.baseline_pred
+})
+generate baseline_eval correct = (pred == y)
+scalar baseline_accuracy = mean(baseline_eval, correct)
+print("Greeners logit train accuracy:")
+print(baseline_accuracy)
+
+// 5. Local text similarity via hashed embeddings.
+let stable = ml::embed("stable long-term client", dims=64, ngrams=2)
+let loyal = ml::embed("stable loyal client", dims=64, ngrams=2)
+let risky = ml::embed("new risky profile", dims=64, ngrams=2)
+print("embedding cosine stable/loyal:")
+print(ml::cosine(stable, loyal))
+print("embedding cosine stable/risky:")
+print(ml::cosine(stable, risky))
+
+// 6. Show a few individual predictions.
+let sample = dataframe({
+  "actual": test.default,
+  "knn_pred": knn_pred.prediction,
+  "knn_prob": knn_pred.probability,
+  "mlp_pred": mlp_pred.prediction,
+  "mlp_prob": mlp_pred.probability
+})
+print("first 8 test predictions:")
+list(sample, n=8)
