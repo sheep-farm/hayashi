@@ -35,6 +35,18 @@ pub fn run_dap<R: Read + Send + 'static, W: Write + Send + 'static>(
     output: W,
     program: &Path,
 ) {
+    run_dap_with_setup(input, output, program, |_| {});
+}
+
+/// Runs a Hayashi script under a DAP server after applying `setup` to the
+/// interpreter. Host binaries use this to register their first-party plugins
+/// (Greeners, Frenchrs, ML) without making the core depend on them.
+pub fn run_dap_with_setup<R, W, F>(input: R, output: W, program: &Path, setup: F)
+where
+    R: Read + Send + 'static,
+    W: Write + Send + 'static,
+    F: FnOnce(&mut Interpreter),
+{
     let _ = std::fs::remove_file(std::env::temp_dir().join("hay-dap-adapter.log"));
     dap_log!("run_dap started for {}", program.display());
     let output = Arc::new(Mutex::new(output));
@@ -101,6 +113,7 @@ pub fn run_dap<R: Read + Send + 'static, W: Write + Send + 'static>(
     // Main thread: run the interpreter.
     let mut interp = Interpreter::new();
     interp.load_plugins();
+    setup(&mut interp);
     interp.set_current_source(program);
 
     // Give the interpreter its own event sender; keep a clone for the main thread.

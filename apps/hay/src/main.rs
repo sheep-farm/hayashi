@@ -495,10 +495,11 @@ fn run_dap(args_clean: &[&str]) {
         eprintln!("Usage: hay dap <script.hay>");
         std::process::exit(1);
     });
-    hayashi_lang::lang::dap::adapter::run_dap(
+    hayashi_lang::lang::dap::adapter::run_dap_with_setup(
         std::io::stdin(),
         std::io::stdout(),
         std::path::Path::new(program),
+        register_first_party_plugins,
     );
 }
 

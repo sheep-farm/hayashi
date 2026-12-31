@@ -279,6 +279,54 @@ fn dap_function_call_variables() {
 }
 
 #[test]
+fn dap_debug_session_registers_ml_plugin() {
+    let script = "let v = ml::embed(\"x\", dims=4)\nlet w = ml::cosine(v, v)\n";
+    let (mut session, _tmp) = DapSession::spawn(script);
+
+    session.send("initialize", "");
+    session.send(
+        "setBreakpoints",
+        &json!({
+            "source": {"path": _tmp.to_string_lossy()},
+            "breakpoints": [{"line": 2}]
+        })
+        .to_string(),
+    );
+    session.send(
+        "launch",
+        &json!({
+            "request": "launch",
+            "name": "test",
+            "program": _tmp.to_string_lossy()
+        })
+        .to_string(),
+    );
+    session.send("configurationDone", "");
+
+    let stopped = session.wait_for("\"event\":\"stopped\"", 100);
+    assert!(stopped.contains("\"reason\":\"breakpoint\""));
+
+    session.send("variables", "{\"variablesReference\":1}");
+    let vars = session.wait_for("\"command\":\"variables\"", 100);
+    assert!(
+        vars.contains("\"name\":\"v\""),
+        "ml::embed result should be visible in debug locals: {vars}"
+    );
+
+    session.send("evaluate", "{\"expression\":\"ml::cosine(ml::embed(\\\"a\\\", dims=4), ml::embed(\\\"b\\\", dims=4))\"}");
+    let eval = session.wait_for("\"command\":\"evaluate\"", 100);
+    assert!(
+        !eval.contains("not found"),
+        "ml namespace should resolve in debug evaluate: {eval}"
+    );
+
+    session.send("continue", "");
+    session.wait_for("\"event\":\"terminated\"", 100);
+    session.send("disconnect", "");
+    session.close();
+}
+
+#[test]
 fn dap_print_output_event() {
     let script = "let a = 10\nprint(\"hello\")\nlet b = a + 1\n";
     let (mut session, _tmp) = DapSession::spawn(script);
