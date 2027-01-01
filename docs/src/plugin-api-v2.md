@@ -178,9 +178,11 @@ interp.register_plugin("frenchrs", Box::new(FrenchrsPlugin::new()))?;
 ## Local ML reference: hay-ml
 
 `crates/hay-ml` is an independent, offline first-party plugin registered as
-`ml` by the bundled hosts. It depends only on `hay-plugin-api` and Arrow, and
-performs no network access, filesystem access or model download. Current
-primitives are deterministic hashed text embeddings and a tiny pure-Rust MLP:
+`ml` by the bundled hosts. It depends only on `hay-plugin-api`, Arrow and the
+pure-Rust `smartcore` crate, and performs no network access, filesystem access
+or model download. Current primitives are deterministic hashed text
+embeddings, scaling/metrics, a pure-Rust MLP, KNN, decision trees and random
+forests:
 
 ```hayashi
 import("ml")
@@ -189,26 +191,63 @@ let similarity = ml::cosine(v, ml::embed("local ML", dims=64, ngrams=2))
 let emb = ml::embed_table(df, "text", dims=32, prefix="emb")
 let m = ml::mlp_train(df, "y", ["x1", "x2"], hidden=8, epochs=300, seed=42)
 let pred = ml::mlp_predict(m, df)
+let minfo = ml::mlp_info(m)
 
-let knn = ml::knn_train(df, "y", ["x1", "x2"], k=3, task="classification")
+let knn = ml::knn_train(df, "y", ["x1", "x2"], k=3, task="classification", scale=true)
 let kpred = ml::knn_predict(knn, df)
 let kinfo = ml::knn_info(knn)
+let kscore = ml::knn_score(knn, df, "y")
+let spec = ml::knn_export(knn)
+let restored = ml::knn_import(spec)
+
+let scaler = ml::scaler_fit(df, ["x1", "x2"])
+let scaled = ml::scaler_apply(scaler, df, prefix="z_")
+let z = ml::standardize(df, ["x1", "x2"])
+let metrics = ml::metrics([0.0, 1.0], [0.0, 1.0], task="classification")
+
+let tree = ml::tree_train(df, "y", ["x1", "x2"], max_depth=4, seed=42)
+let tpred = ml::tree_predict(tree, df)
+let forest = ml::forest_train(df, "y", ["x1", "x2"], n_trees=100, seed=42)
+let fpred = ml::forest_predict(forest, df)
+let fscore = ml::metrics([0.0, 1.0], [0.0, 1.0])
 ```
 
 - `embed`, `embed_table`, `tokenize`, `cosine` — deterministic feature-hashing
-  embeddings with optional token bigrams and L2 normalisation;
-- `mlp_train`, `mlp_predict` — one hidden layer, deterministic seed,
-  full-batch Adam, regression or binary classification (`task="auto"` detects
-  binary 0/1 targets). Weights travel in `PluginModel` extras so the model
-  round-trips through the host and `glance()` reports fit metrics;
-- `knn_train`, `knn_predict`, `knn_info` — k-nearest-neighbours classification
-  and regression backed by the crates.io `smartcore` crate (0.10.2,
-  Apache-2.0). Training returns an opaque `PluginObject` handle that holds the
-  third-party model; prediction calls into smartcore through a thin neutral
-  adapter, so no smartcore type leaks into the core or plugin API.
+  embeddings with optional token bigrams and L2 normalisation; `cosine`
+  rejects non-finite vectors;
+- `standardize`/`scale`, `scaler_fit`, `scaler_apply` — population mean/std
+  standardisation; `scaler_fit` returns a neutral dict (`columns`, `means`,
+  `scales`) so training statistics can be applied to new data without leakage;
+- `metrics(y_true, y_pred, task="auto")` — classification (`accuracy`,
+  macro precision/recall/F1, `labels`, `confusion`, `per_class` table) and
+  regression (`mse`, `rmse`, `mae`, `r2`). `auto` treats integer-valued pairs
+  as classification; pass `task="regression"` for integer regression targets;
+- `mlp_train`, `mlp_predict`, `mlp_info` — one hidden layer, deterministic
+  seed, full-batch Adam, regression or binary classification (`task="auto"`
+  detects binary 0/1 targets). Weights travel in `PluginModel` extras so the
+  model round-trips through the host and `glance()` reports fit metrics;
+  `mlp_info` exposes task/features/fit metadata;
+- `knn_train`, `knn_predict`, `knn_info`, `knn_score`, `knn_export`,
+  `knn_import` — k-nearest-neighbours backed by `smartcore` 0.10.2
+  (Apache-2.0). `scale=true` standardises features using training means/scales;
+  automatic task detection treats integer-valued labels with 2–20 classes as
+  classification (override with `task="regression"` or `task="classification"`).
+  `knn_score` computes metrics against a y column; `knn_export` returns a
+  neutral dict (training matrix, labels, parameters, scaler) and `knn_import`
+  rebuilds the smartcore model in-process;
+- `tree_train`, `tree_predict`, `tree_info` — smartcore decision tree
+  classification/regression with `max_depth`, `min_samples_leaf`,
+  `min_samples_split`, `criterion` (`gini`/`entropy`/`classification_error`)
+  and `seed`;
+- `forest_train`, `forest_predict`, `forest_info` — smartcore random forest
+  classification/regression adding `n_trees` and `max_features`
+  (`sqrt`/`all`/count/fraction), with the same tree options and deterministic
+  `seed`.
 
 The plugin is local and offline by design: it is a domain primitive suitable
-for static binaries and WASM, not a loader for external model files.
+for static binaries and WASM, not a loader for external model files. KNN
+models have explicit neutral export/import; MLP weights round-trip through
+`PluginModel`; tree/forest handles are opaque in-process objects.
 
 ## Operations research reference: hay-optim
 
@@ -221,48 +260,83 @@ performs no network access, filesystem access or external solver invocation.
 import("optim")
 let sol = optim::lp([3.0, 2.0], [[1.0, 1.0], [1.0, 3.0]], [4.0, 6.0], maximize=true)
 let qp = optim::qp([[2.0, 0.0], [0.0, 2.0]], [-2.0, -4.0], [[1.0, 1.0]], [2.0])
+let iis = optim::iis([[1.0], [1.0]], [1.0, 2.0], ops="<=,>=")
 let plan = optim::transport([10.0, 10.0], [10.0, 10.0], [[1.0, 4.0], [2.0, 3.0]])
+let mcf = optim::min_cost_flow(edges, balances)
 let bag = optim::knapsack([60.0, 100.0, 120.0], [10.0, 20.0, 30.0], 50.0)
 let asg = optim::assignment([[4.0, 1.0, 3.0], [2.0, 0.0, 5.0]])
+let match = optim::matching(bip_edges)
 let flow = optim::max_flow(edges, "s", "t")
+let cut = optim::min_cut(edges, "s", "t")
 let path = optim::shortest_path(roads, "A", "D")
+let tour = optim::tsp(distances)
+let bins = optim::bin_packing([6.0, 5.0, 4.0], 10.0)
 let schedule = optim::cpm(activities)
+let shop = optim::flow_shop(processing_times)
 ```
 
 - `lp(c, A, b, ...)` — linear program over objective vector `c`, constraint
   matrix `A` (list of rows or numeric DataFrame) and right-hand side `b`.
   Options: `maximize`/`sense`, `ops` (`"<=,>=,="`, default all `<=`),
   `lb`/`ub` (default `0`/`+inf`), `names`, `time_limit`, `mip_gap`,
-  `node_limit`;
+  `node_limit`, `presolve`, `int_tol`, `feasibility_tol`, `prune_epsilon`.
+  Results include `duals`, `reduced_costs`, `slacks`, `binding_constraints`,
+  `at_lower` and `at_upper`;
 - `milp(...)` — same as `lp` plus `kinds`
-  (`continuous`/`integer`/`binary`, default all continuous); binaries are
-  fixed to `[0,1]`;
+  (`continuous`/`integer`/`binary`, default all continuous; binaries are
+  fixed to `[0,1]`) and `sos1`/`sos2` lists of variable-index sets (each
+  member needs finite `lb` and `ub`);
+- `iis(A, b, ...)` — deletion-filter irreducible infeasible subset of linear
+  constraints, using the same `ops`, `lb`, `ub` and solver options as `lp`.
+  Returns `status`, `infeasible`, `irreducible`, `constraints` (0-based kept
+  indices), `removed`, `n_constraints` and `n_kept`;
 - `qp(P, q, A, b, ...)` — convex minimization `1/2 x'Px + q'x` subject to
   linear constraints and bounds (Clarabel); supports `ops`, `lb`, `ub`,
   `names`, `time_limit` and `max_iter`. `P` must be symmetric and only
   minimization is accepted;
 - `transport(supply, demand, costs, ...)` — balanced or surplus-supply
-  transportation problem; supports `sources`, `destinations`,
-  `maximize`/`sense` and solver limits. Returns `shipments` table, `flow`
-  matrix, names and objective;
+  transportation problem; supports `sources`, `destinations`, optional
+  per-route `capacities` matrix, `maximize`/`sense` and solver limits.
+  Returns `shipments` table, `flow` matrix, names and objective;
+- `min_cost_flow(edges, balances, ...)` — minimum-cost flow on a directed
+  network. `edges` has `from`, `to`, `capacity`, `cost` columns; `balances`
+  has `node`, `balance` (positive supply, negative demand); total balance must
+  be zero. Returns `flows` table (`from`, `to`, `capacity`, `cost`, `flow`),
+  `node_names`, objective cost and solver metadata;
 - `knapsack(values, weights, capacity, ...)` — 0/1 knapsack returning
   `selected` indices, `selected_names` (when `names` is supplied),
   `total_weight` and `objective`;
+- `bin_packing(items, capacity, ...)` — deterministic first-fit-decreasing
+  heuristic returning `assignment` (bin index per item), `n_bins`,
+  `bin_loads`, `lower_bound` (ceil(total/capacity)) and `optimal=false`;
 - `assignment(costs, ...)` — rectangular minimum/maximum-cost assignment via
   the Hungarian algorithm (`rows <= columns`); supports `row_names`,
   `col_names` and `maximize`/`sense`. Returns `assignment`,
   `unassigned_columns` and `pairs`;
+- `matching(edges, ...)` — maximum-cardinality bipartite matching from a
+  table with `from`/`to` columns (configurable option names). Returns
+  `matching` table, `size`, matched sides and node counts;
 - `max_flow(edges, source, sink, ...)` — Dinic maximum flow on a directed
   graph given as a table with `from`, `to` and `capacity` columns
   (configurable option names). Returns `max_flow` and per-edge `flows`;
+  `min_cut(edges, source, sink, ...)` returns `min_cut`, `source_side`,
+  `sink_side` and `cut_edges`;
 - `shortest_path(edges, source, target, ...)` — non-negative shortest path on
   a directed (or `directed=false`) weighted table; returns `found`, `distance`
   and `path`;
+- `tsp(costs, ...)` — closed travelling-salesman tour on a square cost matrix;
+  `method="auto"|"exact"|"heuristic"` (`held-karp` exact up to 16 nodes,
+  nearest-neighbour + 2-opt on symmetric matrices otherwise), optional
+  `start`. Returns `tour`, `cost`, `optimal`, `method` and `n`;
 - `cpm(activities, ...)` — PERT/CPM critical-path analysis. Expects `id`,
   `duration` and `predecessors` (comma/semicolon separated ids) columns by
   default; returns `makespan`, `activities` (`earliest_start`,
   `earliest_finish`, `latest_start`, `latest_finish`, `slack`, `critical`)
   and `critical_path`;
+- `flow_shop(processing, ...)` — permutation flow-shop scheduling on a
+  jobs×machines matrix; Johnson's exact rule for two machines, deterministic
+  NEH heuristic for more machines (`method="auto"|"johnson"|"neh"`). Returns
+  `sequence`, `makespan`, `optimal`, `method`, `n_jobs` and `n_machines`;
 - `info()` — plugin version, pure-Rust backends and function list.
 
 Every solver returns a neutral dict with `status` (`optimal`, `feasible`,
@@ -271,7 +345,9 @@ Every solver returns a neutral dict with `status` (`optimal`, `feasible`,
 metadata. Linear programs also report `duals`, `reduced_costs` and `slacks`;
 the domain functions add their own tables and fields. Infeasible and
 unbounded models are returned as solver statuses rather than runtime errors;
-malformed inputs raise plugin errors.
+malformed inputs raise plugin errors. Remaining roadmap items include VRP,
+general-graph matching, job-shop/RCPSP, stochastic/robust optimization,
+multicriteria decision methods and SOCP/SDP cones.
 
 ## First-party reference: Greeners
 

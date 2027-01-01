@@ -29,6 +29,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   (Dinic), `optim::shortest_path`, `optim::cpm` (PERT/CPM critical path) and
   `optim::info`. It performs no network access, filesystem access or external
   solver invocation.
+- **Expanded local ML plugin (`hay-ml`):** adds standardisation helpers
+  (`ml::standardize`/`ml::scale`, `ml::scaler_fit`, `ml::scaler_apply`),
+  classification/regression metrics (`ml::metrics`), KNN feature scaling,
+  automatic multiclass label detection, `ml::knn_score`, neutral
+  `ml::knn_export`/`ml::knn_import` round-tripping, `ml::mlp_info`,
+  `ml::info`, and smartcore decision trees/random forests
+  (`ml::tree_train`/`tree_predict`/`tree_info`,
+  `ml::forest_train`/`forest_predict`/`forest_info`).
+- **Expanded operations research plugin (`hay-optim`):** adds
+  `optim::iis` (irreducible infeasible subset), `optim::min_cost_flow`,
+  `optim::min_cut`, bipartite `optim::matching`, `optim::tsp` (Held-Karp
+  exact / nearest-neighbour+2-opt), `optim::bin_packing` (first-fit
+  decreasing), `optim::flow_shop` (Johnson exact for two machines / NEH),
+  per-route `transport` capacities, LP/MILP SOS1/SOS2 and solver tolerance
+  controls, and LP result diagnostics (`binding_constraints`, active bounds).
 - **Host API capture lock:** concurrent `Session::run` calls in one process no
   longer lose captured stdout/stderr output; the process-wide descriptor
   redirect is serialized, and the `data_generate` smoke test is active again.

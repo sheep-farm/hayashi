@@ -688,6 +688,41 @@ pub(crate) fn handle_mlp_predict(
     Ok(PluginValue::Table(table))
 }
 
+pub(crate) fn handle_mlp_info(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, String> {
+    reject_unknown_options(options, &[])?;
+    let value = arg(args, 0, "model")?;
+    let plugin_model = match value {
+        PluginValue::Model(model) => model,
+        _ => return Err("mlp_info: argument must be an ml::mlp_train model".into()),
+    };
+    let model = extract_model(value)?;
+    let fit = PluginValue::Dict(
+        plugin_model
+            .fit
+            .iter()
+            .map(|(key, value)| (key.clone(), PluginValue::Float(*value)))
+            .collect(),
+    );
+    Ok(PluginValue::dict(vec![
+        ("backend", PluginValue::Text("builtin-mlp".into())),
+        ("format", PluginValue::Text(FORMAT.into())),
+        ("task", PluginValue::Text(model.task.as_str().into())),
+        (
+            "feature_names",
+            PluginValue::string_array(model.feature_names.clone()),
+        ),
+        (
+            "n_features",
+            PluginValue::Int(model.feature_names.len() as i64),
+        ),
+        ("hidden", PluginValue::Int(model.hidden as i64)),
+        ("fit", fit),
+    ]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

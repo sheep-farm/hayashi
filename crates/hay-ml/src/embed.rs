@@ -168,6 +168,9 @@ pub(crate) fn handle_cosine(
     if left.is_empty() {
         return Err("cosine: vectors cannot be empty".into());
     }
+    if left.iter().any(|value| !value.is_finite()) || right.iter().any(|value| !value.is_finite()) {
+        return Err("cosine: vectors must contain only finite values".into());
+    }
     let dot: f64 = left.iter().zip(&right).map(|(a, b)| a * b).sum();
     let norm_left = left.iter().map(|v| v * v).sum::<f64>().sqrt();
     let norm_right = right.iter().map(|v| v * v).sum::<f64>().sqrt();

@@ -512,6 +512,44 @@ pub(crate) fn parse_solve_options(
             out.node_limit = Some(limit as u64);
         }
     }
+    if let Some(value) = options.get("presolve") {
+        if !matches!(value, PluginValue::Nil) {
+            out.presolve = option_bool(options, "presolve", true)?;
+        }
+    }
+    if let Some(value) = options.get("int_tol") {
+        if !matches!(value, PluginValue::Nil) {
+            let tolerance = value
+                .as_f64()
+                .ok_or_else(|| "int_tol must be numeric".to_string())?;
+            if !tolerance.is_finite() || !(0.0..0.5).contains(&tolerance) {
+                return Err("int_tol must be finite and in [0, 0.5)".into());
+            }
+            out.int_tol = tolerance;
+        }
+    }
+    if let Some(value) = options.get("feasibility_tol") {
+        if !matches!(value, PluginValue::Nil) {
+            let tolerance = value
+                .as_f64()
+                .ok_or_else(|| "feasibility_tol must be numeric".to_string())?;
+            if !tolerance.is_finite() || tolerance < 1e-10 {
+                return Err("feasibility_tol must be finite and at least 1e-10".into());
+            }
+            out.tolerances.feasibility = tolerance;
+        }
+    }
+    if let Some(value) = options.get("prune_epsilon") {
+        if !matches!(value, PluginValue::Nil) {
+            let tolerance = value
+                .as_f64()
+                .ok_or_else(|| "prune_epsilon must be numeric".to_string())?;
+            if !tolerance.is_finite() || tolerance < 0.0 {
+                return Err("prune_epsilon must be a finite non-negative number".into());
+            }
+            out.tolerances.prune_epsilon = tolerance;
+        }
+    }
     Ok(out)
 }
 

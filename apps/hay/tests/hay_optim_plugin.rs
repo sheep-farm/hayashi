@@ -176,3 +176,126 @@ let cp = optim::cpm(acts)
     let error = bad_cycle.error.expect("expected cycle error");
     assert!(error.contains("cycle"), "unexpected error: {error}");
 }
+
+#[test]
+fn optim_extended_lp_diagnostics_and_networks() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+import("optim")
+let info = optim::info()
+assert(len(info["functions"]) >= 17, "optim functions count")
+
+let lp = optim::lp([3.0, 2.0], [[1.0, 1.0]], [4.0], maximize=true, presolve=false, feasibility_tol=1e-8)
+assert(lp["status"] == "optimal", "lp extra options status")
+assert(abs(lp["objective"] - 12.0) < 1e-7, "lp extra options objective")
+assert(lp["binding_constraints"][0] == 0, "lp binding constraint")
+assert(len(lp["at_lower"]) >= 1, "lp active lower bound")
+
+let sos = optim::milp([3.0, 2.0], [], [], maximize=true, lb=[0.0, 0.0], ub=[10.0, 10.0], sos1=[[0, 1]])
+assert(sos["status"] == "optimal", "sos1 status")
+assert(abs(sos["objective"] - 30.0) < 1e-6, "sos1 objective")
+assert(abs(sos["x"][0] - 10.0) < 1e-6, "sos1 x0")
+assert(abs(sos["x"][1]) < 1e-6, "sos1 x1")
+
+let iis = optim::iis([[1.0], [1.0], [1.0]], [1.0, 2.0, 5.0], ops="<=,>=,<=")
+assert(iis["status"] == "infeasible", "iis status")
+assert(iis["infeasible"], "iis infeasible flag")
+assert(iis["irreducible"], "iis irreducible flag")
+assert(len(iis["constraints"]) == 2, "iis kept constraints")
+let feasible_iis = optim::iis([[1.0], [1.0]], [1.0, 5.0], ops="<=,<=")
+assert(feasible_iis["status"] == "feasible", "iis feasible status")
+assert(feasible_iis["infeasible"] == false, "iis feasible flag")
+assert(len(feasible_iis["constraints"]) == 0, "iis feasible constraints")
+
+let tr = optim::transport([10.0, 10.0], [10.0, 10.0], [[1.0, 4.0], [2.0, 3.0]], capacities=[[5.0, 10.0], [10.0, 5.0]])
+assert(tr["status"] == "optimal", "transport capacity status")
+assert(abs(tr["objective"] - 50.0) < 1e-6, "transport capacity objective")
+
+let flow_edges = dataframe({
+  "from": ["S", "A", "S"],
+  "to": ["A", "T", "T"],
+  "capacity": [2.0, 2.0, 1.0],
+  "cost": [1.0, 2.0, 10.0]
+})
+let balances = dataframe({
+  "node": ["S", "A", "T"],
+  "balance": [2.0, 0.0, -2.0]
+})
+let mcf = optim::min_cost_flow(flow_edges, balances)
+assert(mcf["status"] == "optimal", "min_cost_flow status")
+assert(abs(mcf["objective"] - 6.0) < 1e-6, "min_cost_flow objective")
+assert(nrow(mcf["flows"]) == 3, "min_cost_flow flows table")
+
+let unbalanced = dataframe({
+  "node": ["S", "T"],
+  "balance": [1.0, -2.0]
+})
+let bad_mcf = optim::min_cost_flow(flow_edges, unbalanced)
+assert(bad_mcf["status"] == "infeasible", "unbalanced min_cost_flow status")
+
+let clrs = dataframe({
+  "from": ["s", "s", "a", "a", "b", "b", "c", "c", "d", "d"],
+  "to": ["a", "b", "b", "c", "a", "d", "b", "t", "c", "t"],
+  "capacity": [16.0, 13.0, 10.0, 12.0, 4.0, 14.0, 9.0, 20.0, 7.0, 4.0]
+})
+let cut = optim::min_cut(clrs, "s", "t")
+assert(abs(cut["min_cut"] - 23.0) < 1e-9, "min_cut value")
+assert(cut["source_side"][0] == "a" || cut["source_side"][0] == "b" || cut["source_side"][0] == "s" || cut["source_side"][0] == "c" || cut["source_side"][0] == "d", "min_cut source side")
+assert(nrow(cut["cut_edges"]) >= 1, "min_cut edges")
+
+let bip = dataframe({
+  "from": ["L1", "L1", "L2", "L3"],
+  "to": ["R1", "R2", "R1", "R1"]
+})
+let matching = optim::matching(bip)
+assert(matching["status"] == "optimal", "matching status")
+assert(matching["size"] == 2, "matching size")
+assert(nrow(matching["matching"]) == 2, "matching rows")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
+
+#[test]
+fn optim_extended_tsp_packing_and_scheduling() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+import("optim")
+
+let dist = [[0.0, 1.0, 2.0, 1.0], [1.0, 0.0, 1.0, 2.0], [2.0, 1.0, 0.0, 1.0], [1.0, 2.0, 1.0, 0.0]]
+let exact = optim::tsp(dist)
+assert(exact["status"] == "optimal", "tsp exact status")
+assert(exact["optimal"], "tsp exact flag")
+assert(abs(exact["cost"] - 4.0) < 1e-9, "tsp exact cost")
+assert(len(exact["tour"]) == 4, "tsp exact tour length")
+assert(exact["method"] == "held-karp", "tsp exact method")
+
+let heuristic = optim::tsp(dist, method="heuristic")
+assert(heuristic["status"] == "feasible", "tsp heuristic status")
+assert(heuristic["optimal"] == false, "tsp heuristic flag")
+assert(len(heuristic["tour"]) == 4, "tsp heuristic tour length")
+assert(heuristic["cost"] >= 4.0 - 1e-9, "tsp heuristic cost bound")
+
+let pack = optim::bin_packing([6.0, 5.0, 4.0, 3.0, 2.0, 1.0], 10.0)
+assert(pack["status"] == "feasible", "bin_packing status")
+assert(pack["n_bins"] == 3, "bin_packing bins")
+assert(pack["lower_bound"] == 3, "bin_packing lower bound")
+assert(len(pack["assignment"]) == 6, "bin_packing assignment length")
+
+let shop = optim::flow_shop([[1.0, 2.0], [2.0, 1.0], [2.0, 3.0]])
+assert(shop["optimal"], "flow_shop two-machine optimal")
+assert(shop["method"] == "johnson", "flow_shop method")
+assert(abs(shop["makespan"] - 7.0) < 1e-9, "flow_shop makespan")
+assert(len(shop["sequence"]) == 3, "flow_shop sequence")
+
+let shop3 = optim::flow_shop([[2.0, 3.0, 2.0], [4.0, 1.0, 3.0], [1.0, 2.0, 4.0]])
+assert(shop3["method"] == "neh", "flow_shop NEH method")
+assert(shop3["optimal"] == false, "flow_shop NEH heuristic flag")
+assert(len(shop3["sequence"]) == 3, "flow_shop NEH sequence")
+assert(shop3["makespan"] > 0.0, "flow_shop NEH makespan")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}

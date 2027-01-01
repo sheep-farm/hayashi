@@ -6,23 +6,32 @@
 //! filesystem access or external solver invocation.
 //!
 //! Namespace: `optim`. Current functions:
-//! - `lp`, `milp` — linear and mixed-integer programming (microlp);
+//! - `lp`, `milp` — linear and mixed-integer programming (microlp), with
+//!   bounds, constraint operators, SOS1/SOS2, solver tolerances and IIS
+//!   diagnostics (`iis`);
 //! - `qp` — convex quadratic programming (clarabel);
-//! - `transport` — transportation problem;
-//! - `knapsack` — 0/1 knapsack;
-//! - `assignment` — rectangular Hungarian assignment;
-//! - `max_flow`, `shortest_path` — network optimization;
-//! - `cpm` — PERT/CPM critical-path analysis;
+//! - `transport`, `min_cost_flow` — transportation and network flow;
+//! - `knapsack`, `bin_packing` — packing/selection;
+//! - `assignment`, `matching` — Hungarian assignment and bipartite matching;
+//! - `max_flow`, `min_cut`, `shortest_path` — network optimization;
+//! - `tsp` — travelling salesman (Held-Karp exact, nearest-neighbour+2-opt);
+//! - `cpm`, `flow_shop` — project and flow-shop scheduling;
 //! - `info` — plugin/backends metadata.
 
 use hay_plugin_api::{Plugin, PluginError, PluginValue};
 use std::collections::BTreeMap;
 
 mod assignment;
+mod binpacking;
 mod cpm;
+mod flowshop;
 mod graphs;
 mod lp;
+mod lp_diag;
+mod matching;
+mod mincost;
 mod qp;
+mod tsp;
 mod util;
 
 /// Operations-research in-process plugin.
@@ -45,7 +54,7 @@ impl Plugin for OptimPlugin {
     }
 
     fn description(&self) -> Option<&str> {
-        Some("Operations research: LP/MILP, conic QP, networks, assignment, CPM and knapsack")
+        Some("Operations research: LP/MILP, QP, networks, assignment, matching, packing, TSP and scheduling")
     }
 
     fn clone_box(&self) -> Option<Box<dyn Plugin>> {
@@ -67,12 +76,19 @@ impl Plugin for OptimPlugin {
             "lp" => lp::handle_lp(args, options),
             "milp" => lp::handle_milp(args, options),
             "qp" => qp::handle_qp(args, options),
+            "iis" => lp_diag::handle_iis(args, options),
             "transport" => lp::handle_transport(args, options),
             "knapsack" => lp::handle_knapsack(args, options),
+            "bin_packing" => binpacking::handle_bin_packing(args, options),
             "assignment" => assignment::handle_assignment(args, options),
+            "matching" => matching::handle_matching(args, options),
             "max_flow" => graphs::handle_max_flow(args, options),
+            "min_cut" => graphs::handle_min_cut(args, options),
+            "min_cost_flow" => mincost::handle_min_cost_flow(args, options),
             "shortest_path" => graphs::handle_shortest_path(args, options),
+            "tsp" => tsp::handle_tsp(args, options),
             "cpm" => cpm::handle_cpm(args, options),
+            "flow_shop" => flowshop::handle_flow_shop(args, options),
             other => Err(format!("unknown function '{other}'")),
         };
         result.map_err(PluginError::new)
@@ -91,7 +107,7 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
         (
             "description",
             PluginValue::Text(
-                "Operations research: LP/MILP, conic QP, networks, assignment, CPM and knapsack"
+                "Operations research: LP/MILP, QP, networks, assignment, matching, packing, TSP and scheduling"
                     .into(),
             ),
         ),
@@ -103,22 +119,33 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
                 "clarabel".into(),
                 "petgraph".into(),
                 "hungarian".into(),
+                "builtin-matching".into(),
+                "builtin-tsp".into(),
+                "builtin-bin-packing".into(),
                 "builtin-cpm".into(),
+                "builtin-flow-shop".into(),
             ]),
         ),
         (
             "functions",
             PluginValue::string_array(vec![
+                "info".into(),
                 "lp".into(),
                 "milp".into(),
                 "qp".into(),
+                "iis".into(),
                 "transport".into(),
+                "min_cost_flow".into(),
                 "knapsack".into(),
+                "bin_packing".into(),
                 "assignment".into(),
+                "matching".into(),
                 "max_flow".into(),
+                "min_cut".into(),
                 "shortest_path".into(),
+                "tsp".into(),
                 "cpm".into(),
-                "info".into(),
+                "flow_shop".into(),
             ]),
         ),
     ]))

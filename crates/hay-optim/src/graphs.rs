@@ -6,7 +6,7 @@ use arrow::array::{ArrayRef, Float64Array, StringArray};
 use hay_plugin_api::{PluginTable, PluginValue};
 use petgraph::algo::{astar, dinics};
 use petgraph::graph::{DiGraph, EdgeIndex, NodeIndex};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 pub(crate) fn handle_max_flow(
@@ -106,6 +106,150 @@ pub(crate) fn handle_max_flow(
         ("has_solution", PluginValue::Bool(true)),
         ("max_flow", PluginValue::Float(max_flow_value)),
         ("flows", PluginValue::Table(flows_table)),
+        ("backend", PluginValue::Text("petgraph".into())),
+        ("source", PluginValue::Text(source.to_string())),
+        ("sink", PluginValue::Text(sink.to_string())),
+        ("n_nodes", PluginValue::Int(indices.len() as i64)),
+        ("n_edges", PluginValue::Int(froms.len() as i64)),
+    ]))
+}
+
+pub(crate) fn handle_min_cut(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, String> {
+    reject_unknown_options(options, &["from", "to", "capacity"])?;
+    let table = arg(args, 0, "edges")?
+        .as_table()
+        .ok_or_else(|| "min_cut: first argument must be a DataFrame/table".to_string())?;
+    let source = as_text(arg(args, 1, "source")?, "source")?;
+    let sink = as_text(arg(args, 2, "sink")?, "sink")?;
+    if source == sink {
+        return Err("min_cut: source and sink must be different nodes".into());
+    }
+    let from_col = option_string(options, "from")?.unwrap_or_else(|| "from".into());
+    let to_col = option_string(options, "to")?.unwrap_or_else(|| "to".into());
+    let capacity_col = option_string(options, "capacity")?.unwrap_or_else(|| "capacity".into());
+    let froms = string_column(table, &from_col)?;
+    let tos = string_column(table, &to_col)?;
+    let capacities = numeric_column(table, &capacity_col)?;
+    if froms.len() != tos.len() || froms.len() != capacities.len() {
+        return Err("min_cut: edge columns must have equal length".into());
+    }
+    if let Some((index, value)) = capacities
+        .iter()
+        .enumerate()
+        .find(|(_, value)| !value.is_finite() || **value < 0.0)
+    {
+        return Err(format!(
+            "min_cut: capacity in row {} must be finite and non-negative, got {value}",
+            index + 1
+        ));
+    }
+    let mut all_nodes: BTreeSet<String> = BTreeSet::new();
+    all_nodes.insert(source.to_string());
+    all_nodes.insert(sink.to_string());
+    for name in &froms {
+        all_nodes.insert(name.clone());
+    }
+    for name in &tos {
+        all_nodes.insert(name.clone());
+    }
+    let mut graph: DiGraph<usize, f64> = DiGraph::new();
+    let mut indices: BTreeMap<String, NodeIndex> = BTreeMap::new();
+    let mut reverse: BTreeMap<NodeIndex, String> = BTreeMap::new();
+    for (index, name) in all_nodes.into_iter().enumerate() {
+        let node = graph.add_node(index);
+        indices.insert(name.clone(), node);
+        reverse.insert(node, name);
+    }
+    let mut edge_indices: Vec<Option<EdgeIndex>> = vec![None; froms.len()];
+    for row in 0..froms.len() {
+        let from = indices[&froms[row]];
+        let to = indices[&tos[row]];
+        if from == to || capacities[row] == 0.0 {
+            continue;
+        }
+        edge_indices[row] = Some(graph.add_edge(from, to, capacities[row]));
+    }
+    let source_node = indices[source];
+    let sink_node = indices[sink];
+    let (_, flows) = dinics(&graph, source_node, sink_node);
+    let mut residual: Vec<Vec<usize>> = vec![Vec::new(); indices.len()];
+    for row in 0..froms.len() {
+        let Some(edge) = edge_indices[row] else {
+            continue;
+        };
+        let flow = flows
+            .get(edge.index())
+            .copied()
+            .unwrap_or(0.0)
+            .clamp(0.0, capacities[row]);
+        let from = indices[&froms[row]].index();
+        let to = indices[&tos[row]].index();
+        if capacities[row] - flow > 1e-9 {
+            residual[from].push(to);
+        }
+        if flow > 1e-9 {
+            residual[to].push(from);
+        }
+    }
+    let mut reachable = vec![false; indices.len()];
+    let mut queue = VecDeque::new();
+    reachable[source_node.index()] = true;
+    queue.push_back(source_node.index());
+    while let Some(node) = queue.pop_front() {
+        for &next in &residual[node] {
+            if !reachable[next] {
+                reachable[next] = true;
+                queue.push_back(next);
+            }
+        }
+    }
+    let mut source_side = Vec::new();
+    let mut sink_side = Vec::new();
+    for (node, name) in &reverse {
+        if reachable[node.index()] {
+            source_side.push(name.clone());
+        } else {
+            sink_side.push(name.clone());
+        }
+    }
+    let mut cut_from = Vec::new();
+    let mut cut_to = Vec::new();
+    let mut cut_capacity = Vec::new();
+    let mut min_cut = 0.0;
+    for row in 0..froms.len() {
+        if edge_indices[row].is_none() {
+            continue;
+        }
+        let from = indices[&froms[row]].index();
+        let to = indices[&tos[row]].index();
+        if reachable[from] && !reachable[to] {
+            cut_from.push(froms[row].clone());
+            cut_to.push(tos[row].clone());
+            cut_capacity.push(capacities[row]);
+            min_cut += capacities[row];
+        }
+    }
+    let cut_table = PluginTable::try_new(vec![
+        (
+            "from".into(),
+            Arc::new(StringArray::from(cut_from)) as ArrayRef,
+        ),
+        ("to".into(), Arc::new(StringArray::from(cut_to)) as ArrayRef),
+        (
+            "capacity".into(),
+            Arc::new(Float64Array::from(cut_capacity)) as ArrayRef,
+        ),
+    ])
+    .map_err(|error| format!("min_cut: {error}"))?;
+    Ok(PluginValue::dict(vec![
+        ("status", PluginValue::Text("optimal".into())),
+        ("min_cut", PluginValue::Float(min_cut)),
+        ("source_side", PluginValue::string_array(source_side)),
+        ("sink_side", PluginValue::string_array(sink_side)),
+        ("cut_edges", PluginValue::Table(cut_table)),
         ("backend", PluginValue::Text("petgraph".into())),
         ("source", PluginValue::Text(source.to_string())),
         ("sink", PluginValue::Text(sink.to_string())),

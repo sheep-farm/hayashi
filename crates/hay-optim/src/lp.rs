@@ -12,17 +12,17 @@ use microlp::{
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-struct MicrolpOutcome {
-    status: String,
-    termination: String,
-    has_solution: bool,
-    objective: Option<f64>,
-    x: Vec<f64>,
-    duals: Vec<f64>,
-    reduced_costs: Vec<f64>,
-    iterations: u64,
-    nodes: u64,
-    gap: Option<f64>,
+pub(crate) struct MicrolpOutcome {
+    pub(crate) status: String,
+    pub(crate) termination: String,
+    pub(crate) has_solution: bool,
+    pub(crate) objective: Option<f64>,
+    pub(crate) x: Vec<f64>,
+    pub(crate) duals: Vec<f64>,
+    pub(crate) reduced_costs: Vec<f64>,
+    pub(crate) iterations: u64,
+    pub(crate) nodes: u64,
+    pub(crate) gap: Option<f64>,
 }
 
 fn termination_name(reason: TerminationReason) -> &'static str {
@@ -35,7 +35,7 @@ fn termination_name(reason: TerminationReason) -> &'static str {
     }
 }
 
-fn run_microlp(
+pub(crate) fn run_microlp(
     func: &str,
     problem: &Problem,
     options: &BTreeMap<String, PluginValue>,
@@ -192,6 +192,55 @@ fn parse_kinds(options: &BTreeMap<String, PluginValue>, n: usize) -> Result<Vec<
     }
 }
 
+fn parse_index_sets(
+    options: &BTreeMap<String, PluginValue>,
+    key: &str,
+    n: usize,
+) -> Result<Vec<Vec<usize>>, String> {
+    let Some(value) = options.get(key) else {
+        return Ok(Vec::new());
+    };
+    if matches!(value, PluginValue::Nil) {
+        return Ok(Vec::new());
+    }
+    let items = value
+        .as_list()
+        .ok_or_else(|| format!("{key}: expected a list of variable-index sets"))?;
+    let mut sets = Vec::with_capacity(items.len());
+    for (set_index, item) in items.iter().enumerate() {
+        let raw = numeric_vec(item, &format!("{key}[{set_index}]"))?;
+        if raw.len() < 2 {
+            return Err(format!(
+                "{key}: set {set_index} must contain at least two variables"
+            ));
+        }
+        let mut indices = Vec::with_capacity(raw.len());
+        for value in &raw {
+            if !value.is_finite() || (value - value.round()).abs() > 1e-12 {
+                return Err(format!(
+                    "{key}: variable index in set {set_index} must be an integer"
+                ));
+            }
+            let rounded = value.round();
+            if rounded < 0.0 || rounded >= n as f64 {
+                return Err(format!(
+                    "{key}: variable index {rounded} out of range 0..{}",
+                    n.saturating_sub(1)
+                ));
+            }
+            let index = rounded as usize;
+            if indices.contains(&index) {
+                return Err(format!(
+                    "{key}: duplicate variable index {index} in set {set_index}"
+                ));
+            }
+            indices.push(index);
+        }
+        sets.push(indices);
+    }
+    Ok(sets)
+}
+
 fn handle_linear(
     func: &str,
     args: &[PluginValue],
@@ -240,6 +289,16 @@ fn handle_linear(
     } else {
         vec![VarKind::Continuous; n]
     };
+    let sos1 = if is_milp {
+        parse_index_sets(options, "sos1", n)?
+    } else {
+        Vec::new()
+    };
+    let sos2 = if is_milp {
+        parse_index_sets(options, "sos2", n)?
+    } else {
+        Vec::new()
+    };
 
     let mut problem = Problem::new(direction);
     let mut vars = Vec::with_capacity(n);
@@ -260,14 +319,53 @@ fn handle_linear(
         }
         problem.add_constraint(expr, ops[row_index].to_microlp(), b[row_index]);
     }
+    for (kind, sets) in [("sos1", &sos1), ("sos2", &sos2)] {
+        for (set_index, set) in sets.iter().enumerate() {
+            let mut expr = LinearExpr::empty();
+            for (position, &variable_index) in set.iter().enumerate() {
+                if !lb[variable_index].is_finite() || !ub[variable_index].is_finite() {
+                    return Err(format!(
+                        "{func}: {kind} set {set_index} requires finite lb and ub on variable {variable_index}"
+                    ));
+                }
+                expr.add(vars[variable_index], (position + 1) as f64);
+            }
+            if kind == "sos1" {
+                problem.add_sos1_constraint(expr);
+            } else {
+                problem.add_sos2_constraint(expr);
+            }
+        }
+    }
 
-    let has_integer = kinds.iter().any(|kind| *kind != VarKind::Continuous);
+    let has_integer = kinds.iter().any(|kind| *kind != VarKind::Continuous)
+        || !sos1.is_empty()
+        || !sos2.is_empty();
     let outcome = run_microlp(func, &problem, options, n, has_integer)?;
     let slacks = if outcome.has_solution {
         compute_slacks(&a, &b, &outcome.x)
     } else {
         Vec::new()
     };
+    let mut binding = Vec::new();
+    let mut at_lower = Vec::new();
+    let mut at_upper = Vec::new();
+    if outcome.has_solution {
+        for (index, slack) in slacks.iter().enumerate() {
+            if slack.abs() <= 1e-7 {
+                binding.push(index as i64);
+            }
+        }
+        for index in 0..n {
+            let value = outcome.x.get(index).copied().unwrap_or(f64::NAN);
+            if lb[index].is_finite() && (value - lb[index]).abs() <= 1e-7 {
+                at_lower.push(index as i64);
+            }
+            if ub[index].is_finite() && (value - ub[index]).abs() <= 1e-7 {
+                at_upper.push(index as i64);
+            }
+        }
+    }
     let fields = ResultFields {
         status: outcome.status,
         termination: outcome.termination,
@@ -285,7 +383,11 @@ fn handle_linear(
         gap: outcome.gap,
         backend: "microlp",
     };
-    Ok(PluginValue::dict(result_pairs(&fields)))
+    let mut out = result_pairs(&fields);
+    out.push(("binding_constraints", PluginValue::int_array(binding)));
+    out.push(("at_lower", PluginValue::int_array(at_lower)));
+    out.push(("at_upper", PluginValue::int_array(at_upper)));
+    Ok(PluginValue::dict(out))
 }
 
 pub(crate) fn handle_lp(
@@ -303,6 +405,10 @@ pub(crate) fn handle_lp(
             "time_limit",
             "mip_gap",
             "node_limit",
+            "presolve",
+            "int_tol",
+            "feasibility_tol",
+            "prune_epsilon",
             "names",
         ],
     )?;
@@ -322,9 +428,15 @@ pub(crate) fn handle_milp(
             "lb",
             "ub",
             "kinds",
+            "sos1",
+            "sos2",
             "time_limit",
             "mip_gap",
             "node_limit",
+            "presolve",
+            "int_tol",
+            "feasibility_tol",
+            "prune_epsilon",
             "names",
         ],
     )?;
@@ -393,9 +505,14 @@ pub(crate) fn handle_transport(
             "sense",
             "sources",
             "destinations",
+            "capacities",
             "time_limit",
             "node_limit",
             "mip_gap",
+            "presolve",
+            "int_tol",
+            "feasibility_tol",
+            "prune_epsilon",
         ],
     )?;
     let supply = numeric_vec(arg(args, 0, "supply")?, "supply")?;
@@ -436,6 +553,44 @@ pub(crate) fn handle_transport(
         }
     }
     require_finite_matrix(&costs, "costs")?;
+    let route_capacities = match options.get("capacities") {
+        None | Some(PluginValue::Nil) => None,
+        Some(value) => {
+            let matrix = numeric_matrix(value, "capacities")?;
+            if matrix.len() != supply.len() {
+                return Err(format!(
+                    "transport: capacities has {} rows, expected {} sources",
+                    matrix.len(),
+                    supply.len()
+                ));
+            }
+            for (row_index, row) in matrix.iter().enumerate() {
+                if row.len() != demand.len() {
+                    return Err(format!(
+                        "transport: capacities row {row_index} has {} columns, expected {} destinations",
+                        row.len(),
+                        demand.len()
+                    ));
+                }
+            }
+            require_finite_matrix(&matrix, "capacities")?;
+            if let Some((row, col, value)) = matrix
+                .iter()
+                .enumerate()
+                .flat_map(|(row_index, row)| {
+                    row.iter()
+                        .enumerate()
+                        .map(move |(col_index, value)| (row_index, col_index, *value))
+                })
+                .find(|(_, _, value)| *value < 0.0)
+            {
+                return Err(format!(
+                    "transport: capacities[{row},{col}] must be non-negative, got {value}"
+                ));
+            }
+            Some(matrix)
+        }
+    };
 
     let maximize = parse_maximize(options, false)?;
     let direction = if maximize {
@@ -452,9 +607,13 @@ pub(crate) fn handle_transport(
 
     let mut problem = Problem::new(direction);
     let mut vars = Vec::with_capacity(m * n);
-    for row_costs in &costs {
-        for unit_cost in row_costs {
-            vars.push(problem.add_var(*unit_cost, (0.0, f64::INFINITY)));
+    for (row_index, row_costs) in costs.iter().enumerate() {
+        for (col_index, unit_cost) in row_costs.iter().enumerate() {
+            let upper = route_capacities
+                .as_ref()
+                .map(|matrix| matrix[row_index][col_index])
+                .unwrap_or(f64::INFINITY);
+            vars.push(problem.add_var(*unit_cost, (0.0, upper)));
         }
     }
     for row in 0..m {
@@ -537,6 +696,10 @@ pub(crate) fn handle_knapsack(
             "time_limit",
             "mip_gap",
             "node_limit",
+            "presolve",
+            "int_tol",
+            "feasibility_tol",
+            "prune_epsilon",
         ],
     )?;
     let values = numeric_vec(arg(args, 0, "values")?, "values")?;
