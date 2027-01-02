@@ -729,7 +729,8 @@ The official `hay` binary also bundles first-party in-process plugins:
 smartcore KNN, trees and forests), `optim` (pure-Rust operations research:
 LP/MILP, QP/SOCP, networks, assignment/matching, packing, TSP/VRP,
 scheduling, TOPSIS and CVaR) and `graph` (centrality, PageRank, components,
-Leiden communities, spanning forests, transitivity and topological sort; see
+Leiden communities, spanning forests, paths/distances, cycles, cuts,
+biconnected/cliques, isomorphism, coloring and topological sort; see
 `docs/src/plugin-api-v2.md`). Contributions
 and new plugins follow the boundaries in
 [`docs/src/plugin-boundaries.md`](docs/src/plugin-boundaries.md).
@@ -738,7 +739,7 @@ and new plugins follow the boundaries in
 
 ```bash
 cargo build --release      # optimized binary -> target/release/hay
-cargo test                 # 910 tests, <1s
+cargo test                 # 911 tests, <1s
 ```
 
 65 example scripts in `examples/`, all passing.

@@ -45,9 +45,9 @@ baseline is:
 - `optim` — operations research: LP/MILP, QP/SOCP, transport and network
   flows, assignment/matching, packing/cutting, TSP/VRP, CPM/flow-shop/
   job-shop/RCPSP, TOPSIS and CVaR;
-- `graph` — graph analytics: centrality, PageRank, connected/strong
-  components, Leiden communities, minimum spanning forests, transitivity and
-  topological sorting.
+- `graph` — graph analytics: centrality, PageRank, components, Leiden
+  communities, spanning forests, paths/distances, cycles, cuts, biconnected
+  components, cliques, isomorphism, coloring and topological sorting.
 
 A healthy working ceiling is roughly 25–30 public functions per plugin. The
 existing `ml` and `optim` plugins are already near that ceiling. Further

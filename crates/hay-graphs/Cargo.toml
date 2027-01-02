@@ -11,3 +11,4 @@ arrow = { version = "60", default-features = false, features = ["ffi"] }
 petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
 rustworkx-core = "0.18.1"
 leiden-rs = { version = "0.8.1", default-features = false, features = ["petgraph"] }
+hashbrown = "0.17"

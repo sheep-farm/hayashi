@@ -59,7 +59,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   (connected/weak/strong), `graph::communities` (Leiden modularity/CPM/
   RBConfiguration/RBER), `graph::spanning_tree`, `graph::transitivity`,
   `graph::topological_sort` and `graph::info`, with no network or filesystem
-  access.
+  access. Extended with `graph::shortest_paths`, `graph::distances`,
+  `graph::k_shortest_path`, `graph::cycles`, `graph::bridges`,
+  `graph::articulation_points`, `graph::min_cut`, `graph::core_number`,
+  `graph::biconnected`, `graph::maximal_cliques`, `graph::isomorphic`,
+  `graph::coloring` and `graph::bipartite`.
 - **Host API capture lock:** concurrent `Session::run` calls in one process no
   longer lose captured stdout/stderr output; the process-wide descriptor
   redirect is serialized, and the `data_generate` smoke test is active again.

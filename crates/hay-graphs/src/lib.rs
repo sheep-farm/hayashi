@@ -13,6 +13,11 @@
 //! - `spanning_tree` — minimum spanning forest;
 //! - `transitivity` — global transitivity (undirected or directed);
 //! - `topological_sort` — DAG topological ordering;
+//! - `shortest_paths`, `distances`, `k_shortest_path` — path/distance queries;
+//! - `cycles`, `bridges`, `articulation_points`, `min_cut`, `core_number`,
+//!   `biconnected` — connectivity and cut analysis;
+//! - `maximal_cliques`, `isomorphic`, `coloring`, `bipartite` — clique,
+//!   isomorphism and coloring analysis;
 //! - `info` — plugin/backends metadata.
 
 use hay_plugin_api::{Plugin, PluginError, PluginValue};
@@ -20,6 +25,9 @@ use std::collections::BTreeMap;
 
 mod analysis;
 mod centrality;
+mod cliques;
+mod paths;
+mod topology;
 mod util;
 
 /// Graph analytics in-process plugin.
@@ -68,6 +76,19 @@ impl Plugin for GraphPlugin {
             "spanning_tree" => analysis::handle_spanning_tree(args, options),
             "transitivity" => analysis::handle_transitivity(args, options),
             "topological_sort" => analysis::handle_topological_sort(args, options),
+            "shortest_paths" => paths::handle_shortest_paths(args, options),
+            "distances" => paths::handle_distances(args, options),
+            "k_shortest_path" => paths::handle_k_shortest_path(args, options),
+            "cycles" => topology::handle_cycles(args, options),
+            "bridges" => topology::handle_bridges(args, options),
+            "articulation_points" => topology::handle_articulation_points(args, options),
+            "min_cut" => topology::handle_min_cut(args, options),
+            "core_number" => topology::handle_core_number(args, options),
+            "biconnected" => topology::handle_biconnected(args, options),
+            "maximal_cliques" => cliques::handle_maximal_cliques(args, options),
+            "isomorphic" => cliques::handle_isomorphic(args, options),
+            "coloring" => cliques::handle_coloring(args, options),
+            "bipartite" => cliques::handle_bipartite(args, options),
             other => Err(format!("unknown function '{other}'")),
         };
         result.map_err(PluginError::new)
@@ -108,6 +129,19 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
                 "spanning_tree".into(),
                 "transitivity".into(),
                 "topological_sort".into(),
+                "shortest_paths".into(),
+                "distances".into(),
+                "k_shortest_path".into(),
+                "cycles".into(),
+                "bridges".into(),
+                "articulation_points".into(),
+                "min_cut".into(),
+                "core_number".into(),
+                "biconnected".into(),
+                "maximal_cliques".into(),
+                "isomorphic".into(),
+                "coloring".into(),
+                "bipartite".into(),
             ]),
         ),
     ]))
@@ -123,6 +157,6 @@ mod tests {
         let info = plugin.call("info", &[]).expect("info should succeed");
         let dict = info.as_dict().expect("info is a dict");
         assert_eq!(dict["namespace"].as_str(), Some("graph"));
-        assert_eq!(dict["functions"].as_array().unwrap().len(), 8);
+        assert_eq!(dict["functions"].as_array().unwrap().len(), 21);
     }
 }

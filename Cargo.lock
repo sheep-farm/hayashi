@@ -2046,6 +2046,7 @@ name = "hay-graphs"
 version = "0.3.0-dev"
 dependencies = [
  "arrow",
+ "hashbrown 0.17.1",
  "hay-plugin-api",
  "leiden-rs",
  "petgraph",

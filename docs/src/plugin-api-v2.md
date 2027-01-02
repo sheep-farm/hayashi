@@ -400,6 +400,19 @@ let comms = graph::communities(edges, seed=42, resolution=1.0)
 let mst = graph::spanning_tree(edges)
 let trans = graph::transitivity(edges)
 let order = graph::topological_sort(dag_edges)
+let sp = graph::shortest_paths(edges, "A")
+let dist = graph::distances(edges)
+let ksp = graph::k_shortest_path(edges, "A", "D", k=2)
+let cyc = graph::cycles(edges, directed=true)
+let bridges = graph::bridges(edges)
+let arts = graph::articulation_points(edges)
+let cut = graph::min_cut(weighted_edges)
+let cores = graph::core_number(edges)
+let bc = graph::biconnected(edges)
+let cliques = graph::maximal_cliques(edges)
+let iso = graph::isomorphic(edges_a, edges_b)
+let colors = graph::coloring(edges)
+let bip = graph::bipartite(edges)
 ```
 
 - `centrality(edges, measure="degree", directed=false, ...)` — `degree`,
@@ -425,12 +438,40 @@ let order = graph::topological_sort(dag_edges)
   without self-loops or parallel edges); returns `transitivity`;
 - `topological_sort(edges)` — DAG topological order (`order`), raising an
   error if the graph contains a cycle;
+- `shortest_paths(edges, source, ...)` — single-source distances using
+  `dijkstra` or `bellman_ford` (`algorithm="auto"|"dijkstra"|"bellman_ford"`);
+  optional `weight` column (auto-used if present), `directed=true` default;
+  returns `table`, `distances`, `reachable`, `algorithm` and graph metadata;
+- `distances(edges, ...)` — unweighted all-pairs distance matrix via
+  `rustworkx-core`, with `null_value` for unreachable nodes and `diameter`;
+- `k_shortest_path(edges, source, target, k=1, ...)` — k-th shortest walk
+  cost via `petgraph` `k_shortest_path` (non-negative weights);
+- `cycles(edges, directed=false, method="auto"|"basis"|"johnson")` —
+  fundamental cycle basis (undirected) or Johnson simple cycles (directed);
+- `bridges(edges)` / `articulation_points(edges)` — bridges and cut vertices
+  of an undirected simple graph (`rustworkx-core`);
+- `min_cut(edges)` — global undirected minimum cut via Stoer-Wagner
+  (`rustworkx-core`); weights must be non-negative integers (default 1);
+- `core_number(edges, directed=false)` — k-core number per node;
+- `biconnected(edges)` — biconnected edge components with component labels
+  and articulation points;
+- `maximal_cliques(edges)` — maximal cliques via `petgraph` Bron-Kerbosch;
+- `isomorphic(edges_a, edges_b, directed=false)` — syntactic graph
+  isomorphism via `petgraph` VF2;
+- `coloring(edges, method="dsatur"|"greedy", directed=false)` — node coloring
+  via `petgraph` DSATUR or `rustworkx-core` greedy coloring;
+- `bipartite(edges, directed=false)` — bipartiteness and 2-coloring via
+  `rustworkx-core`;
 - `info()` — plugin version, pure-Rust backends and function list.
 
 All graph functions return neutral dicts/tables with `status`, graph sizes and
-`backend` metadata. `centrality`, `transitivity` and connected/weak components
-use `rustworkx-core`; `pagerank`, strong components, spanning trees and
-topological sorting use `petgraph`; `communities` uses `leiden-rs`.
+`backend` metadata. `centrality`, `transitivity`, connected/weak components,
+shortest paths, distances, cycles, bridges, articulation points, global cuts,
+core numbers, biconnected components, bipartite coloring and greedy coloring
+use `rustworkx-core`; `pagerank`, strong components, spanning trees,
+topological sorting, k-shortest paths, cliques, isomorphism, DSATUR coloring
+and undirected strong/pruning utilities use `petgraph`; `communities` uses
+`leiden-rs`.
 
 ## First-party reference: Greeners
 
