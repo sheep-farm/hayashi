@@ -47,7 +47,10 @@ baseline is:
   job-shop/RCPSP, TOPSIS and CVaR;
 - `graph` — graph analytics: centrality, PageRank, components, Leiden
   communities, spanning forests, paths/distances, cycles, cuts, biconnected
-  components, cliques, isomorphism, coloring and topological sorting.
+  components, cliques, isomorphism, coloring and topological sorting;
+- `geo` — geospatial analytics: WKT/GeoJSON/WKB geometry interchange,
+  measures, spatial predicates, buffers/hulls/overlays, rstar point queries
+  and H3 hexagonal indexing.
 
 A healthy working ceiling is roughly 25–30 public functions per plugin. The
 existing `ml` and `optim` plugins are already near that ceiling. Further
@@ -139,12 +142,13 @@ Before expanding breadth, the most valuable work is depth:
 
 ## Current status
 
-The first-party `ml`, `optim` and `graph` plugins are intentionally frozen at
-their current surface for now. Further work should focus on quality,
+The first-party `ml`, `optim`, `graph` and `geo` plugins are intentionally
+frozen at their current surface for now. Further work should focus on quality,
 documentation, benchmarks and optional backends; new domains should arrive as
 independent plugins. See also:
 
 - [Plugin API v2](./plugin-api-v2.md);
 - [Trust Model](./trust-model.md);
-- `crates/hay-plugin-api`, `crates/hay-ml`, `crates/hay-optim`;
+- `crates/hay-plugin-api`, `crates/hay-ml`, `crates/hay-optim`,
+  `crates/hay-graphs`, `crates/hay-geo`;
 - `scripts/check_core_neutrality.sh`.

@@ -2045,6 +2045,7 @@ let m = greeners::fmb(df, "y", ["x"], "t", 0)
 let w = frenchrs::markowitz_min_variance([[1.0, 0.0], [0.0, 4.0]])
 assert(abs(coef(m, "x") - 2.0) < 0.1, "greeners plugin namespace")
 assert(abs(w["weights"][0] - 0.8) < 1e-8, "frenchrs plugin namespace")
+assert(geo::info()["namespace"] == "geo", "geo plugin namespace")
 print("first-party plugins ok")
 "#,
         "first-party plugins ok",

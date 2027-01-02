@@ -1,0 +1,17 @@
+[package]
+name = "hay-geo"
+version = "0.3.0-dev"
+edition = "2021"
+license = "MIT"
+description = "Geospatial analytics plugin for Hayashi"
+
+[dependencies]
+hay-plugin-api = { path = "../hay-plugin-api" }
+arrow = { version = "60", default-features = false, features = ["ffi"] }
+geo = { version = "0.34.0", default-features = false }
+geo-traits = "0.3.0"
+rstar = "0.14.0"
+geojson = "1.0.0"
+wkt = "0.15.0"
+wkb = "0.9.3"
+h3o = { version = "0.12.0", features = ["geo"] }

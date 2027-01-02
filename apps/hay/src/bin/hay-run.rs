@@ -46,6 +46,9 @@ fn register_first_party_plugins(interp: &mut hayashi_lang::Interpreter) {
     if let Err(error) = interp.register_plugin("graph", Box::new(hay_graphs::GraphPlugin::new())) {
         eprintln!("warning: failed to register plugin 'graph': {error}");
     }
+    if let Err(error) = interp.register_plugin("geo", Box::new(hay_geo::GeoPlugin::new())) {
+        eprintln!("warning: failed to register plugin 'geo': {error}");
+    }
 }
 
 fn run_file(path: &str) {

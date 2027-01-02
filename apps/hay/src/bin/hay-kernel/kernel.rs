@@ -257,6 +257,9 @@ fn interpreter_worker(rx: std::sync::mpsc::Receiver<ExecuteJob>) {
     if let Err(error) = interp.register_plugin("graph", Box::new(hay_graphs::GraphPlugin::new())) {
         eprintln!("warning: failed to register plugin 'graph': {error}");
     }
+    if let Err(error) = interp.register_plugin("geo", Box::new(hay_geo::GeoPlugin::new())) {
+        eprintln!("warning: failed to register plugin 'geo': {error}");
+    }
 
     while let Ok(job) = rx.recv() {
         let result = execute_code(&mut interp, &job.code);

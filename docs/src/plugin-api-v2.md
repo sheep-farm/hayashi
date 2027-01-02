@@ -473,6 +473,115 @@ topological sorting, k-shortest paths, cliques, isomorphism, DSATUR coloring
 and undirected strong/pruning utilities use `petgraph`; `communities` uses
 `leiden-rs`.
 
+
+## Geospatial analytics reference: hay-geo
+
+`crates/hay-geo` is an independent in-process first-party plugin registered
+as `geo` by the bundled hosts. Its dependencies are pure Rust (`geo`,
+`geo-traits`, `rstar`, `geojson`, `wkt`, `wkb` and `h3o`) and it performs no
+network or filesystem access. Geometry arguments are strings in WKT, GeoJSON
+or WKB hex; `format="auto"` detects the encoding (use `format="wkt"`,
+`"geojson"` or `"wkb"` to force one). Point-table inputs use `x`/`y` (or
+`lon`/`lat`) columns with an optional `id` column, configurable via `x_col=`,
+`y_col=` and `id_col=`.
+
+```hayashi
+import("geo")
+let parsed = geo::parse("POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))")
+let as_wkb = geo::convert(parsed["wkt"], to="wkb_hex")
+let area = geo::area(parsed["wkt"])
+let length = geo::length(parsed["wkt"], method="haversine")
+let distance = geo::distance("POINT(-52.3 -31.7)", "POINT(-51.3 -31.7)", method="geodesic")
+let center = geo::centroid("POINT(1 2)")
+let box = geo::bbox(parsed["wkt"])
+let intersects = geo::predicate(parsed["wkt"], "POINT(2 2)", relation="contains")
+let closest = geo::closest_point("LINESTRING(0 0, 10 0)", 5.0, 3.0)
+let mid = geo::interpolate("LINESTRING(0 0, 10 0)", 0.5)
+let bearing = geo::bearing("POINT(0 0)", "POINT(1 0)")
+let destination = geo::destination("POINT(0 0)", 90.0, 111.0, unit="km")
+let buffered = geo::buffer("POINT(0 0)", distance=1.0)
+let hull = geo::convex_hull(parsed["wkt"])
+let simplified = geo::simplify("LINESTRING(0 0, 5 0.1, 10 0)", tolerance=1.0)
+let clipped = geo::overlay(left_polygon, right_polygon, op="intersection")
+
+let nearest = geo::nearest(points, 0.0, 0.0, k=2)
+let nearby = geo::radius_search(points, 0.0, 0.0, 2.0)
+let window = geo::bbox_query(points, 0.0, 0.0, 3.0, 4.0)
+
+let cell = geo::h3_index(-31.765, -52.337, resolution=9)
+let details = geo::h3_cell(cell["cell"])
+let neighbors = geo::h3_neighbors(cell["cell"], k=1)
+let ring = geo::h3_ring(cell["cell"], k=1)
+let path = geo::h3_path(cell["cell"], ring["cells"][0])
+let parent = geo::h3_parent(cell["cell"], 8)
+let children = geo::h3_children(parent["cell"], 9)
+let tiled = geo::h3_polygon(polygon_wkt, resolution=7)
+```
+
+- `parse(geometry, format="auto")` — parse WKT/GeoJSON/WKB hex and return
+  `geometry_type`, `dimension`, `is_empty`, `is_valid`, `n_coords`, `wkt`,
+  `geojson`, `wkb_hex`, `bbox` and `centroid`;
+- `convert(geometry, to="wkt"|"geojson"|"wkb_hex")` — geometry interchange;
+  returns `text` plus `format` and `geometry_type`;
+- `area(geometry, method="planar"|"geodesic")` — planar unsigned area
+  (`square_units`) or Karney geodesic area on the ellipsoid (`m2`, plus
+  `area_km2`);
+- `length(geometry, method="planar"|"haversine"|"geodesic")` — line/ring
+  length in coordinate units or meters;
+- `distance(a, b, method="euclidean"|"haversine"|"geodesic")` — planar
+  geometry distance, or spherical/ellipsoidal distance between POINT
+  geometries;
+- `centroid(geometry)` / `bbox(geometry)` — centroid coordinates (`x`, `y`,
+  `point`) and bounding box (`min_x`, `min_y`, `max_x`, `max_y`, `width`,
+  `height`, `bbox`);
+- `predicate(a, b, relation="intersects")` — DE-9IM predicate with
+  `intersects`, `disjoint`, `contains`, `within`, `covers`, `coveredby`,
+  `equal`, `contains_properly`, `touches`, `crosses` or `overlaps`;
+- `closest_point(geometry, x, y)` — closest point on the geometry to the
+  query point (`x`, `y`, `point`, `distance`, `relation`);
+- `interpolate(geometry, fraction=0.5, method="planar")` — point at a ratio
+  along a `LINESTRING`/`LINE` using planar, haversine or geodesic metrics;
+- `bearing(a, b, method="haversine"|"geodesic")` — initial bearing in degrees
+  between two POINT geometries;
+- `destination(origin, bearing, distance, method="haversine"|"geodesic", unit="m"|"km")`
+  — destination POINT from a bearing and distance;
+- `buffer(geometry, distance=1.0)` — planar buffer returning a `MultiPolygon`;
+- `convex_hull(geometry)` — convex hull polygon;
+- `simplify(geometry, tolerance=1.0)` — Ramer–Douglas–Peucker simplification
+  (`tolerance` in geometry units); returns the simplified geometry and
+  before/after coordinate counts;
+- `overlay(a, b, op="union"|"intersection"|"difference"|"xor")` — polygon
+  boolean operations (`overlay` also accepts `operation=`);
+- `nearest(points, x, y, k=1)` — k nearest points from a point table via an
+  rstar R-tree, returning `table` (`id`, `x`, `y`, `distance`), `ids`,
+  `distances` and `n_results`;
+- `radius_search(points, x, y, radius)` — points within an Euclidean radius
+  in coordinate units, sorted by distance;
+- `bbox_query(points, min_x, min_y, max_x, max_y)` — points inside an
+  axis-aligned rectangle;
+- `h3_index(lat, lng, resolution=9)` — H3 cell containing a latitude/longitude
+  (degrees), with center, area, pentagon flag and boundary geometry fields;
+- `h3_cell(cell)` — H3 cell metadata (`cell`, `resolution`, center `lat`/`lng`,
+  `area_km2`, `area_m2`, `is_pentagon` and WKT/GeoJSON/WKB boundary);
+- `h3_neighbors(cell, k=1)` — grid disk with distances (`cells`, `distances`,
+  `n_cells`);
+- `h3_ring(cell, k=1)` — hollow ring at grid distance `k`;
+- `h3_path(start, end)` — grid path cells and grid distance between two cells
+  at the same resolution;
+- `h3_parent(cell, resolution=0)` — parent cell at a coarser resolution;
+- `h3_children(cell, resolution=parent+1)` — child cells at a finer
+  resolution (limited to 100,000 cells per call);
+- `h3_polygon(geometry, resolution=7, mode="centroid"|"boundary"|"intersects"|"covers")`
+  — H3 coverage of a polygon/multipolygon in lon/lat degrees;
+- `info()` — plugin version, pure-Rust backends and function list.
+
+All geometry/measure functions return neutral dicts with `status`,
+`geometry_type`, geometry/result metadata where relevant and `backend` (`geo`, `rstar`
+or `h3o`). Planar operations assume projected coordinates when metric
+distances/areas matter; use `method="haversine"`/`"geodesic"` or
+`method="geodesic"` for lon/lat data. Planar `distance` supports full geometry
+pairs, while non-planar `distance` methods require POINT geometries.
+
 ## First-party reference: Greeners
 
 `crates/hay-greeners` is the in-process Greeners plugin slice. Its first model
@@ -833,8 +942,8 @@ external C ABI/WASM plugins cannot exchange them.
 
 The bundled hosts (`hay`, `hay-run`, `hay-server`, `hay-kernel`) register
 `GreenersPlugin` under `greeners`, `FrenchrsPlugin` under `frenchrs`,
-`MlPlugin` under `ml`, `OptimPlugin` under `optim` and `GraphPlugin` under
-`graph` at startup. Embedding hosts using `Session::new()` /
+`MlPlugin` under `ml`, `OptimPlugin` under `optim`, `GraphPlugin` under
+`graph` and `GeoPlugin` under `geo` at startup. Embedding hosts using `Session::new()` /
 `Interpreter::new()` choose whether to call `register_plugin` themselves.
 
 ## Global builtin bindings
@@ -963,11 +1072,11 @@ library API.
 
 `hayashi-lang` is the core library: lexer/parser/runtime, neutral data types,
 DAP/server/session APIs and the plugin registry. It has no dependency on
-Greeners, Frenchrs, `hay-greeners`, `hay-frenchrs`, `hay-ml`, `hay-optim` or
-`hay-graphs`. The official Hayashi product binaries live in `apps/hay`
-(`hay-cli`) and assemble the single binary by depending on `hayashi-lang`
-plus `hay-greeners`, `hay-frenchrs`, `hay-ml`, `hay-optim` and `hay-graphs`,
-registering them at startup.
+Greeners, Frenchrs, `hay-greeners`, `hay-frenchrs`, `hay-ml`, `hay-optim`,
+`hay-graphs` or `hay-geo`. The official Hayashi product binaries live in
+`apps/hay` (`hay-cli`) and assemble the single binary by depending on
+`hayashi-lang` plus `hay-greeners`, `hay-frenchrs`, `hay-ml`, `hay-optim`,
+`hay-graphs` and `hay-geo`, registering them at startup.
 
 A third-party host can use the core directly with its own built-in plugin:
 

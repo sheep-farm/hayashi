@@ -64,6 +64,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `graph::articulation_points`, `graph::min_cut`, `graph::core_number`,
   `graph::biconnected`, `graph::maximal_cliques`, `graph::isomorphic`,
   `graph::coloring` and `graph::bipartite`.
+- **Geospatial analytics plugin (`hay-geo`):** new independent first-party
+  plugin registered as `geo` in `hay`, `hay-run`, `hay-server` and
+  `hay-kernel`. Pure-Rust dependencies (`geo`, `geo-traits`, `rstar`,
+  `geojson`, `wkt`, `wkb`, `h3o`). It provides WKT/GeoJSON/WKB parsing and
+  conversion (`geo::parse`, `geo::convert`), measures and predicates
+  (`geo::area`, `geo::length`, `geo::distance`, `geo::centroid`, `geo::bbox`,
+  `geo::predicate`, `geo::closest_point`, `geo::interpolate`, `geo::bearing`,
+  `geo::destination`), geometry operations (`geo::buffer`, `geo::convex_hull`,
+  `geo::simplify`, `geo::overlay`), rstar point-table queries (`geo::nearest`,
+  `geo::radius_search`, `geo::bbox_query`) and H3 indexing (`geo::h3_index`,
+  `geo::h3_cell`, `geo::h3_neighbors`, `geo::h3_ring`, `geo::h3_path`,
+  `geo::h3_parent`, `geo::h3_children`, `geo::h3_polygon`, plus `geo::info`),
+  with no network or filesystem access.
 - **Host API capture lock:** concurrent `Session::run` calls in one process no
   longer lose captured stdout/stderr output; the process-wide descriptor
   redirect is serialized, and the `data_generate` smoke test is active again.
