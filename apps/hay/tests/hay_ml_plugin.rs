@@ -256,6 +256,11 @@ let tpred = ml::tree_predict(tree, clf_df)
 assert(nrow(tpred) == 6, "tree prediction rows")
 assert(abs(tpred.prediction[0]) < 1e-9, "tree first class")
 assert(tpred.probability[0] < 0.5, "tree first probability")
+let tree_spec = ml::tree_export(tree)
+let tree_restored = ml::tree_import(tree_spec)
+let tpred2 = ml::tree_predict(tree_restored, clf_df)
+assert(abs(tpred.prediction[0] - tpred2.prediction[0]) < 1e-9, "tree export/import prediction")
+assert(abs(tpred.probability[0] - tpred2.probability[0]) < 1e-9, "tree export/import probability")
 
 let forest = ml::forest_train(clf_df, "y", ["x1", "x2"], n_trees=15, max_depth=3, seed=42)
 let finfo = ml::forest_info(forest)
@@ -264,6 +269,11 @@ assert(finfo["n_trees"] == 15, "forest n_trees")
 let fpred = ml::forest_predict(forest, clf_df)
 assert(nrow(fpred) == 6, "forest prediction rows")
 assert(fpred.probability[0] < 0.5, "forest first probability")
+let forest_spec = ml::forest_export(forest)
+let forest_restored = ml::forest_import(forest_spec)
+let fpred2 = ml::forest_predict(forest_restored, clf_df)
+assert(abs(fpred.prediction[0] - fpred2.prediction[0]) < 1e-9, "forest export/import prediction")
+assert(abs(fpred.probability[0] - fpred2.probability[0]) < 1e-9, "forest export/import probability")
 
 let reg_df = dataframe({
   "x": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
@@ -273,11 +283,17 @@ let reg_tree = ml::tree_train(reg_df, "y", ["x"], task="regression", max_depth=4
 assert(ml::tree_info(reg_tree)["task"] == "regression", "regression tree task")
 let reg_pred = ml::tree_predict(reg_tree, reg_df)
 assert(nrow(reg_pred) == 6, "regression tree rows")
+let reg_tree_restored = ml::tree_import(ml::tree_export(reg_tree))
+let reg_pred2 = ml::tree_predict(reg_tree_restored, reg_df)
+assert(abs(reg_pred2.prediction[0] - reg_pred.prediction[0]) < 1e-9, "regression tree export/import")
 
 let reg_forest = ml::forest_train(reg_df, "y", ["x"], task="regression", n_trees=10, max_depth=4, seed=42)
 assert(ml::forest_info(reg_forest)["task"] == "regression", "regression forest task")
 let rf_pred = ml::forest_predict(reg_forest, reg_df)
 assert(nrow(rf_pred) == 6, "regression forest rows")
+let reg_forest_restored = ml::forest_import(ml::forest_export(reg_forest))
+let rf_pred2 = ml::forest_predict(reg_forest_restored, reg_df)
+assert(abs(rf_pred2.prediction[0] - rf_pred.prediction[0]) < 1e-9, "regression forest export/import")
 "#,
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);

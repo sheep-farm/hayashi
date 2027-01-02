@@ -235,19 +235,19 @@ let fscore = ml::metrics([0.0, 1.0], [0.0, 1.0])
   `knn_score` computes metrics against a y column; `knn_export` returns a
   neutral dict (training matrix, labels, parameters, scaler) and `knn_import`
   rebuilds the smartcore model in-process;
-- `tree_train`, `tree_predict`, `tree_info` — smartcore decision tree
-  classification/regression with `max_depth`, `min_samples_leaf`,
-  `min_samples_split`, `criterion` (`gini`/`entropy`/`classification_error`)
-  and `seed`;
-- `forest_train`, `forest_predict`, `forest_info` — smartcore random forest
-  classification/regression adding `n_trees` and `max_features`
-  (`sqrt`/`all`/count/fraction), with the same tree options and deterministic
-  `seed`.
+- `tree_train`, `tree_predict`, `tree_info`, `tree_export`, `tree_import` —
+  smartcore decision tree classification/regression with `max_depth`,
+  `min_samples_leaf`, `min_samples_split`, `criterion`
+  (`gini`/`entropy`/`classification_error`) and `seed`;
+- `forest_train`, `forest_predict`, `forest_info`, `forest_export`,
+  `forest_import` — smartcore random forest classification/regression adding
+  `n_trees` and `max_features` (`sqrt`/`all`/count/fraction), with the same
+  tree options and deterministic `seed`.
 
 The plugin is local and offline by design: it is a domain primitive suitable
-for static binaries and WASM, not a loader for external model files. KNN
-models have explicit neutral export/import; MLP weights round-trip through
-`PluginModel`; tree/forest handles are opaque in-process objects.
+for static binaries and WASM, not a loader for external model files. KNN,
+tree and forest models have explicit neutral export/import; MLP weights
+round-trip through `PluginModel`.
 
 ## Operations research reference: hay-optim
 
@@ -313,9 +313,15 @@ let shop = optim::flow_shop(processing_times)
   the Hungarian algorithm (`rows <= columns`); supports `row_names`,
   `col_names` and `maximize`/`sense`. Returns `assignment`,
   `unassigned_columns` and `pairs`;
-- `matching(edges, ...)` — maximum-cardinality bipartite matching from a
-  table with `from`/`to` columns (configurable option names). Returns
-  `matching` table, `size`, matched sides and node counts;
+- `matching(edges, ...)` — maximum-cardinality matching from a table with
+  `from`/`to` columns (configurable option names), bipartite by default;
+  `general=true` uses petgraph maximum matching on a general graph and returns
+  `nodes` plus matched pairs. Returns `matching` table, `size` and side counts;
+- `topsis(matrix, ...)` — TOPSIS multi-criteria ranking of alternatives
+  (rows) over criteria (columns); options `weights` (default equal),
+  `benefit` (`+,+,-` or booleans, default all benefit) and `names`. Returns
+  closeness `scores`, `ranking`, `ranks`, `best`, normalized weights and a
+  result table;
 - `max_flow(edges, source, sink, ...)` — Dinic maximum flow on a directed
   graph given as a table with `from`, `to` and `capacity` columns
   (configurable option names). Returns `max_flow` and per-edge `flows`;
@@ -328,6 +334,18 @@ let shop = optim::flow_shop(processing_times)
   `method="auto"|"exact"|"heuristic"` (`held-karp` exact up to 16 nodes,
   nearest-neighbour + 2-opt on symmetric matrices otherwise), optional
   `start`. Returns `tour`, `cost`, `optimal`, `method` and `n`;
+- `vrp(distances, demands, capacity)` — capacitated vehicle routing with a
+  symmetric node-0 depot distance matrix and Clarke-Wright savings; returns
+  `routes`, `route_table`, `route_loads`, `n_vehicles`, `total_distance` and
+  heuristic metadata;
+- `socp(P, q, A, b, cones, ...)` — convex second-order cone program
+  `min 1/2 x'Px + q'x` s.t. `A x + s = b`, `s` in cones given as
+  `"zero:n"`, `"nonnegative:n"` / `"soc:n"` tokens (`cones=` named option is
+  also accepted); supports `time_limit`, `max_iter`, `names`;
+- `cvar(returns, ...)` — minimum-CVaR long-only portfolio LP over a
+  scenarios×assets return matrix (Rockafellar-Uryasev formulation); options
+  `alpha` (default `0.95`), `target_return` and `names`. Returns `weights`,
+  `cvar`, `var`, `expected_return`, `alpha` and solver metadata;
 - `cpm(activities, ...)` — PERT/CPM critical-path analysis. Expects `id`,
   `duration` and `predecessors` (comma/semicolon separated ids) columns by
   default; returns `makespan`, `activities` (`earliest_start`,
@@ -337,6 +355,18 @@ let shop = optim::flow_shop(processing_times)
   jobs×machines matrix; Johnson's exact rule for two machines, deterministic
   NEH heuristic for more machines (`method="auto"|"johnson"|"neh"`). Returns
   `sequence`, `makespan`, `optimal`, `method`, `n_jobs` and `n_machines`;
+- `job_shop(processing [, order])` — job-shop scheduling with an optional
+  per-job machine-order matrix (natural order by default), earliest-start list
+  scheduling; returns `schedule` (`job`, `operation`, `machine`, `start`,
+  `finish`), `makespan` and heuristic metadata;
+- `rcpsp(activities, capacities, ...)` — resource-constrained project
+  scheduling using serial schedule generation; activity table has `id`,
+  `duration`, `predecessors` and resource-demand columns (`resources=[...]`
+  selects columns, otherwise all other numeric columns). Returns `schedule`,
+  `makespan`, `resources` and `capacities`;
+- `cutting_stock(lengths, demands, stock_length)` — 1D cutting-stock heuristic
+  (first-fit decreasing over piece types); returns `cuts` table, `n_bars`,
+  `lower_bound`, `used_length`, `waste` and heuristic metadata;
 - `info()` — plugin version, pure-Rust backends and function list.
 
 Every solver returns a neutral dict with `status` (`optimal`, `feasible`,
@@ -345,9 +375,11 @@ Every solver returns a neutral dict with `status` (`optimal`, `feasible`,
 metadata. Linear programs also report `duals`, `reduced_costs` and `slacks`;
 the domain functions add their own tables and fields. Infeasible and
 unbounded models are returned as solver statuses rather than runtime errors;
-malformed inputs raise plugin errors. Remaining roadmap items include VRP,
-general-graph matching, job-shop/RCPSP, stochastic/robust optimization,
-multicriteria decision methods and SOCP/SDP cones.
+malformed inputs raise plugin errors. Remaining roadmap items include SDP
+(Clarabel's SDP feature requires native BLAS/LAPACK and is intentionally not
+enabled in the pure-Rust build), exact LP sensitivity ranges beyond
+duals/reduced-costs/active-set diagnostics, a named model builder/warm starts,
+and richer discrete-event/queueing simulation.
 
 ## First-party reference: Greeners
 

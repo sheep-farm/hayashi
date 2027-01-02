@@ -295,6 +295,118 @@ assert(shop3["method"] == "neh", "flow_shop NEH method")
 assert(shop3["optimal"] == false, "flow_shop NEH heuristic flag")
 assert(len(shop3["sequence"]) == 3, "flow_shop NEH sequence")
 assert(shop3["makespan"] > 0.0, "flow_shop NEH makespan")
+
+let cuts = optim::cutting_stock([2.0, 3.0], [2.0, 1.0], 5.0)
+assert(cuts["status"] == "feasible", "cutting_stock status")
+assert(cuts["n_bars"] == 2, "cutting_stock bars")
+assert(cuts["lower_bound"] == 2, "cutting_stock lower bound")
+assert(abs(cuts["used_length"] - 7.0) < 1e-9, "cutting_stock used length")
+assert(abs(cuts["waste"] - 3.0) < 1e-9, "cutting_stock waste")
+assert(nrow(cuts["cuts"]) == 3, "cutting_stock cuts table")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
+
+#[test]
+fn optim_extended_multicriteria_routing_jobshop_and_cvar() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+import("optim")
+
+let t = optim::topsis([[1.0, 10.0], [2.0, 1.0]], benefit="+,+", names=["A", "B"])
+assert(t["status"] == "optimal", "topsis status")
+assert(t["ranking"][0] == 0, "topsis ranking")
+assert(t["best"] == 0, "topsis best")
+assert(t["ranks"][0] == 1, "topsis rank 1")
+assert(t["ranks"][1] == 2, "topsis rank 2")
+assert(t["scores"][0] > t["scores"][1], "topsis score order")
+assert(nrow(t["table"]) == 2, "topsis table")
+
+let vrp_dist = [[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]]
+let vrp = optim::vrp(vrp_dist, [0.0, 1.0, 1.0], 2.0)
+assert(vrp["status"] == "feasible", "vrp status")
+assert(vrp["n_vehicles"] == 1, "vrp one vehicle")
+assert(abs(vrp["total_distance"] - 3.0) < 1e-9, "vrp distance")
+assert(nrow(vrp["route_table"]) == 2, "vrp route table")
+let vrp2 = optim::vrp(vrp_dist, [0.0, 1.0, 1.0], 1.0)
+assert(vrp2["n_vehicles"] == 2, "vrp two vehicles")
+assert(abs(vrp2["total_distance"] - 4.0) < 1e-9, "vrp two-vehicle distance")
+
+let js = optim::job_shop([[1.0, 2.0], [2.0, 1.0]])
+assert(js["optimal"] == false, "job_shop heuristic flag")
+assert(abs(js["makespan"] - 4.0) < 1e-9, "job_shop makespan")
+assert(nrow(js["schedule"]) == 4, "job_shop schedule rows")
+let js1 = optim::job_shop([[2.0], [3.0]])
+assert(abs(js1["makespan"] - 5.0) < 1e-9, "job_shop single machine")
+let js_order = optim::job_shop([[1.0, 2.0], [2.0, 1.0]], [[1.0, 0.0], [0.0, 1.0]])
+assert(nrow(js_order["schedule"]) == 4, "job_shop custom order rows")
+
+let cv = optim::cvar([[0.1], [-0.1]], alpha=0.5, names=["Asset"])
+assert(cv["status"] == "optimal", "cvar status")
+assert(abs(cv["weights"][0] - 1.0) < 1e-9, "cvar weight")
+assert(abs(cv["cvar"] - 0.1) < 1e-6, "cvar value")
+assert(abs(cv["expected_return"]) < 1e-9, "cvar expected return")
+let cv2 = optim::cvar([[0.1, 0.0], [0.0, 0.1], [0.05, 0.05]], alpha=0.5, target_return=0.04)
+assert(cv2["status"] == "optimal", "cvar target status")
+assert(abs(cv2["weights"][0] + cv2["weights"][1] - 1.0) < 1e-6, "cvar weights sum")
+assert(cv2["expected_return"] >= 0.04 - 1e-6, "cvar target satisfied")
+"#,
+    );
+    assert!(result.error.is_none(), "runtime error: {:?}", result.error);
+}
+
+#[test]
+fn optim_extended_socp_rcpsp_and_general_matching() {
+    let mut session = session();
+    let result = session.run(
+        r#"
+import("optim")
+
+let socp = optim::socp(
+  [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+  [0.0, 0.0, 1.0],
+  [[1.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
+  [1.0, 0.0, 0.0, 0.0],
+  cones=["zero:1", "soc:3"]
+)
+assert(socp["status"] == "optimal", "socp status")
+assert(socp["backend"] == "clarabel", "socp backend")
+assert(abs(socp["objective"] - 0.7071067811865476) < 1e-4, "socp objective")
+assert(abs(socp["x"][0] - 0.5) < 1e-3, "socp x0")
+assert(abs(socp["x"][1] - 0.5) < 1e-3, "socp x1")
+assert(abs(socp["x"][2] - 0.7071067811865476) < 1e-3, "socp t")
+
+let acts = dataframe({
+  "id": ["A", "B", "C"],
+  "duration": [2.0, 2.0, 1.0],
+  "predecessors": ["", "", "A,B"],
+  "crew": [1.0, 1.0, 1.0]
+})
+let rc = optim::rcpsp(acts, [2.0])
+assert(rc["status"] == "feasible", "rcpsp status")
+assert(abs(rc["makespan"] - 3.0) < 1e-9, "rcpsp capacity 2 makespan")
+assert(nrow(rc["schedule"]) == 3, "rcpsp schedule rows")
+let rc1 = optim::rcpsp(acts, [1.0])
+assert(abs(rc1["makespan"] - 5.0) < 1e-9, "rcpsp capacity 1 makespan")
+
+let triangle = dataframe({
+  "from": ["A", "B", "C"],
+  "to": ["B", "C", "A"]
+})
+let gm = optim::matching(triangle, general=true)
+assert(gm["status"] == "optimal", "general matching status")
+assert(gm["size"] == 1, "general matching size")
+assert(gm["general"], "general matching flag")
+assert(gm["backend"] == "petgraph", "general matching backend")
+assert(nrow(gm["matching"]) == 1, "general matching rows")
+let path = dataframe({
+  "from": ["A", "B", "C"],
+  "to": ["B", "C", "D"]
+})
+let pm = optim::matching(path, general=true)
+assert(pm["size"] == 2, "general path matching size")
 "#,
     );
     assert!(result.error.is_none(), "runtime error: {:?}", result.error);

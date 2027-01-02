@@ -9,13 +9,16 @@
 //! - `lp`, `milp` — linear and mixed-integer programming (microlp), with
 //!   bounds, constraint operators, SOS1/SOS2, solver tolerances and IIS
 //!   diagnostics (`iis`);
-//! - `qp` — convex quadratic programming (clarabel);
+//! - `qp`, `socp` — convex QP and second-order cone programming (clarabel);
 //! - `transport`, `min_cost_flow` — transportation and network flow;
-//! - `knapsack`, `bin_packing` — packing/selection;
-//! - `assignment`, `matching` — Hungarian assignment and bipartite matching;
+//! - `knapsack`, `bin_packing`, `cutting_stock` — packing/selection;
+//! - `assignment`, `matching` — Hungarian assignment, bipartite and general
+//!   matching (petgraph);
 //! - `max_flow`, `min_cut`, `shortest_path` — network optimization;
-//! - `tsp` — travelling salesman (Held-Karp exact, nearest-neighbour+2-opt);
-//! - `cpm`, `flow_shop` — project and flow-shop scheduling;
+//! - `tsp`, `vrp` — travelling salesman and capacitated vehicle routing;
+//! - `cpm`, `flow_shop`, `job_shop`, `rcpsp` — project and scheduling;
+//! - `topsis` — multi-criteria decision analysis;
+//! - `cvar` — minimum-CVaR portfolio optimisation;
 //! - `info` — plugin/backends metadata.
 
 use hay_plugin_api::{Plugin, PluginError, PluginValue};
@@ -24,15 +27,22 @@ use std::collections::BTreeMap;
 mod assignment;
 mod binpacking;
 mod cpm;
+mod cutting_stock;
+mod cvar;
 mod flowshop;
 mod graphs;
+mod job_shop;
 mod lp;
 mod lp_diag;
 mod matching;
 mod mincost;
 mod qp;
+mod rcpsp;
+mod socp;
+mod topsis;
 mod tsp;
 mod util;
+mod vrp;
 
 /// Operations-research in-process plugin.
 #[derive(Default)]
@@ -54,7 +64,7 @@ impl Plugin for OptimPlugin {
     }
 
     fn description(&self) -> Option<&str> {
-        Some("Operations research: LP/MILP, QP, networks, assignment, matching, packing, TSP and scheduling")
+        Some("Operations research: LP/MILP, QP/SOCP, networks, assignment, matching, packing, routing, scheduling, TOPSIS and CVaR")
     }
 
     fn clone_box(&self) -> Option<Box<dyn Plugin>> {
@@ -80,6 +90,7 @@ impl Plugin for OptimPlugin {
             "transport" => lp::handle_transport(args, options),
             "knapsack" => lp::handle_knapsack(args, options),
             "bin_packing" => binpacking::handle_bin_packing(args, options),
+            "cutting_stock" => cutting_stock::handle_cutting_stock(args, options),
             "assignment" => assignment::handle_assignment(args, options),
             "matching" => matching::handle_matching(args, options),
             "max_flow" => graphs::handle_max_flow(args, options),
@@ -89,6 +100,12 @@ impl Plugin for OptimPlugin {
             "tsp" => tsp::handle_tsp(args, options),
             "cpm" => cpm::handle_cpm(args, options),
             "flow_shop" => flowshop::handle_flow_shop(args, options),
+            "job_shop" => job_shop::handle_job_shop(args, options),
+            "vrp" => vrp::handle_vrp(args, options),
+            "topsis" => topsis::handle_topsis(args, options),
+            "cvar" => cvar::handle_cvar(args, options),
+            "socp" => socp::handle_socp(args, options),
+            "rcpsp" => rcpsp::handle_rcpsp(args, options),
             other => Err(format!("unknown function '{other}'")),
         };
         result.map_err(PluginError::new)
@@ -107,7 +124,7 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
         (
             "description",
             PluginValue::Text(
-                "Operations research: LP/MILP, QP, networks, assignment, matching, packing, TSP and scheduling"
+                "Operations research: LP/MILP, QP/SOCP, networks, assignment, matching, packing, routing, scheduling, TOPSIS and CVaR"
                     .into(),
             ),
         ),
@@ -122,8 +139,13 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
                 "builtin-matching".into(),
                 "builtin-tsp".into(),
                 "builtin-bin-packing".into(),
+                "builtin-cutting-stock".into(),
                 "builtin-cpm".into(),
                 "builtin-flow-shop".into(),
+                "builtin-job-shop".into(),
+                "builtin-vrp".into(),
+                "builtin-topsis".into(),
+                "builtin-rcpsp".into(),
             ]),
         ),
         (
@@ -138,6 +160,7 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
                 "min_cost_flow".into(),
                 "knapsack".into(),
                 "bin_packing".into(),
+                "cutting_stock".into(),
                 "assignment".into(),
                 "matching".into(),
                 "max_flow".into(),
@@ -146,6 +169,13 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
                 "tsp".into(),
                 "cpm".into(),
                 "flow_shop".into(),
+                "job_shop".into(),
+                "vrp".into(),
+                "topsis".into(),
+                "cvar".into(),
+                "socp".into(),
+                "rcpsp".into(),
+                "cutting_stock".into(),
             ]),
         ),
     ]))

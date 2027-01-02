@@ -1,8 +1,10 @@
 //! Maximum-cardinality bipartite matching.
 
-use crate::util::{arg, option_string, reject_unknown_options, string_column};
+use crate::util::{arg, option_bool, option_string, reject_unknown_options, string_column};
 use arrow::array::{ArrayRef, StringArray};
 use hay_plugin_api::{PluginTable, PluginValue};
+use petgraph::algo::maximum_matching;
+use petgraph::graph::{NodeIndex, UnGraph};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -10,7 +12,7 @@ pub(crate) fn handle_matching(
     args: &[PluginValue],
     options: &BTreeMap<String, PluginValue>,
 ) -> Result<PluginValue, String> {
-    reject_unknown_options(options, &["from", "to"])?;
+    reject_unknown_options(options, &["from", "to", "general"])?;
     let table = arg(args, 0, "edges")?
         .as_table()
         .ok_or_else(|| "matching: first argument must be a DataFrame/table".to_string())?;
@@ -20,6 +22,73 @@ pub(crate) fn handle_matching(
     let tos = string_column(table, &to_col)?;
     if froms.len() != tos.len() {
         return Err("matching: edge columns must have equal length".into());
+    }
+    let general = option_bool(options, "general", false)?;
+    if general {
+        let mut graph: UnGraph<String, ()> = UnGraph::new_undirected();
+        let mut node_map: BTreeMap<String, NodeIndex> = BTreeMap::new();
+        for (left, right) in froms.iter().zip(&tos) {
+            if left.trim().is_empty() || right.trim().is_empty() {
+                return Err("matching: node names cannot be empty".into());
+            }
+            if !node_map.contains_key(left) {
+                let node = graph.add_node(left.clone());
+                node_map.insert(left.clone(), node);
+            }
+            if !node_map.contains_key(right) {
+                let node = graph.add_node(right.clone());
+                node_map.insert(right.clone(), node);
+            }
+            let left_node = node_map[left];
+            let right_node = node_map[right];
+            if left_node != right_node {
+                graph.add_edge(left_node, right_node, ());
+            }
+        }
+        let matching = maximum_matching(&graph);
+        let mut pairs: Vec<(String, String)> = matching
+            .edges()
+            .map(|(source, target)| {
+                let left = graph[source].clone();
+                let right = graph[target].clone();
+                if left <= right {
+                    (left, right)
+                } else {
+                    (right, left)
+                }
+            })
+            .collect();
+        pairs.sort();
+        pairs.dedup();
+        let left_values: Vec<String> = pairs.iter().map(|(left, _)| left.clone()).collect();
+        let right_values: Vec<String> = pairs.iter().map(|(_, right)| right.clone()).collect();
+        let table = PluginTable::try_new(vec![
+            (
+                "left".into(),
+                Arc::new(StringArray::from(left_values.clone())) as ArrayRef,
+            ),
+            (
+                "right".into(),
+                Arc::new(StringArray::from(right_values.clone())) as ArrayRef,
+            ),
+        ])
+        .map_err(|error| format!("matching: {error}"))?;
+        let mut nodes: Vec<String> = node_map.keys().cloned().collect();
+        nodes.sort();
+        let node_count = nodes.len();
+        return Ok(PluginValue::dict(vec![
+            ("status", PluginValue::Text("optimal".into())),
+            ("termination", PluginValue::Text("proven_optimal".into())),
+            ("has_solution", PluginValue::Bool(true)),
+            ("size", PluginValue::Int(pairs.len() as i64)),
+            ("matching", PluginValue::Table(table)),
+            ("matched_left", PluginValue::string_array(left_values)),
+            ("matched_right", PluginValue::string_array(right_values)),
+            ("nodes", PluginValue::string_array(nodes)),
+            ("general", PluginValue::Bool(true)),
+            ("backend", PluginValue::Text("petgraph".into())),
+            ("n_nodes", PluginValue::Int(node_count as i64)),
+        ]));
     }
     let mut left_nodes: BTreeSet<String> = BTreeSet::new();
     let mut right_nodes: BTreeSet<String> = BTreeSet::new();

@@ -44,6 +44,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   decreasing), `optim::flow_shop` (Johnson exact for two machines / NEH),
   per-route `transport` capacities, LP/MILP SOS1/SOS2 and solver tolerance
   controls, and LP result diagnostics (`binding_constraints`, active bounds).
+- **Further ML/OR expansion:** `ml::tree_export`/`tree_import` and
+  `ml::forest_export`/`forest_import` complete neutral model round-tripping;
+  `hay-optim` adds `optim::topsis`, `optim::vrp` (Clarke-Wright savings),
+  `optim::job_shop`, `optim::rcpsp` (serial SGS), `optim::cutting_stock`,
+  `optim::cvar` (Rockafellar-Uryasev minimum-CVaR LP), `optim::socp`
+  (Clarabel zero/nonnegative/second-order cones), and
+  `optim::matching(..., general=true)` via petgraph maximum matching.
 - **Host API capture lock:** concurrent `Session::run` calls in one process no
   longer lose captured stdout/stderr output; the process-wide descriptor
   redirect is serialized, and the `data_generate` smoke test is active again.

@@ -727,14 +727,14 @@ Available plugins:
 The official `hay` binary also bundles first-party in-process plugins:
 `greeners`, `frenchrs`, `ml` (local offline embeddings, scaling, metrics, MLP,
 smartcore KNN, trees and forests) and `optim` (pure-Rust operations research:
-LP/MILP, QP, networks, assignment, matching, TSP, bin packing, CPM and flow
-shop; see `docs/src/plugin-api-v2.md`).
+LP/MILP, QP/SOCP, networks, assignment/matching, packing, TSP/VRP,
+scheduling, TOPSIS and CVaR; see `docs/src/plugin-api-v2.md`).
 
 ## Build & test
 
 ```bash
 cargo build --release      # optimized binary -> target/release/hay
-cargo test                 # 905 tests, <1s
+cargo test                 # 907 tests, <1s
 ```
 
 65 example scripts in `examples/`, all passing.

@@ -89,9 +89,13 @@ impl Plugin for MlPlugin {
             "tree_train" => trees::handle_tree_train(args, options),
             "tree_predict" => trees::handle_tree_predict(args, options),
             "tree_info" => trees::handle_tree_info(args, options),
+            "tree_export" => trees::handle_tree_export(args, options),
+            "tree_import" => trees::handle_tree_import(args, options),
             "forest_train" => trees::handle_forest_train(args, options),
             "forest_predict" => trees::handle_forest_predict(args, options),
             "forest_info" => trees::handle_forest_info(args, options),
+            "forest_export" => trees::handle_forest_export(args, options),
+            "forest_import" => trees::handle_forest_import(args, options),
             other => Err(format!("unknown function '{other}'")),
         };
         result.map_err(PluginError::new)
@@ -151,9 +155,13 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
                 "tree_train".into(),
                 "tree_predict".into(),
                 "tree_info".into(),
+                "tree_export".into(),
+                "tree_import".into(),
                 "forest_train".into(),
                 "forest_predict".into(),
                 "forest_info".into(),
+                "forest_export".into(),
+                "forest_import".into(),
             ]),
         ),
     ]))

@@ -6,6 +6,7 @@ use crate::{
     arg, as_text, numeric_column, option_text, option_u64, option_usize, reject_unknown_options,
     string_list,
 };
+use arrow::array::{ArrayRef, Float64Array};
 use hay_plugin_api::{PluginObject, PluginTable, PluginValue};
 use smartcore::ensemble::max_features::MaxFeatures;
 use smartcore::ensemble::random_forest_classifier::{
@@ -23,6 +24,7 @@ use smartcore::tree::decision_tree_regressor::{
     DecisionTreeRegressor, DecisionTreeRegressorParameters,
 };
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 type TreeClassifierModel = DecisionTreeClassifier<f64, i64, DenseMatrix<f64>, Vec<i64>>;
 type TreeRegressorModel = DecisionTreeRegressor<f64, f64, DenseMatrix<f64>, Vec<f64>>;
@@ -72,7 +74,11 @@ struct TreeHandle {
     min_samples_leaf: usize,
     min_samples_split: usize,
     n_trees: Option<usize>,
+    max_features: MaxFeatures,
+    criterion: SplitCriterion,
     seed: u64,
+    train_x: Vec<Vec<f64>>,
+    train_y: Vec<f64>,
     estimator: EstimatorModel,
 }
 
@@ -290,6 +296,7 @@ fn fit_estimator(
     };
 
     let x = feature_matrix(table, &feature_names)?;
+    let train_x = dense_rows(&x);
     let (estimator, classes) = match (forest, task) {
         (false, TreeTask::Classification) => {
             let labels = classification_labels(&y, prefix)?;
@@ -304,7 +311,7 @@ fn fit_estimator(
             let mut params = DecisionTreeClassifierParameters::default()
                 .with_min_samples_leaf(min_samples_leaf)
                 .with_min_samples_split(min_samples_split)
-                .with_criterion(criterion)
+                .with_criterion(criterion.clone())
                 .with_seed(seed);
             if let Some(depth) = max_depth {
                 params = params.with_max_depth(depth);
@@ -342,7 +349,7 @@ fn fit_estimator(
             let mut params = RandomForestClassifierParameters::default()
                 .with_min_samples_leaf(min_samples_leaf)
                 .with_min_samples_split(min_samples_split)
-                .with_criterion(criterion)
+                .with_criterion(criterion.clone())
                 .with_n_trees(trees as u16)
                 .with_m(max_features)
                 .with_seed(seed);
@@ -378,7 +385,11 @@ fn fit_estimator(
         min_samples_leaf,
         min_samples_split,
         n_trees,
+        max_features,
+        criterion,
         seed,
+        train_x,
+        train_y: y.clone(),
         estimator,
     };
     Ok(PluginValue::Object(PluginObject::new(
@@ -517,6 +528,222 @@ fn classification_columns(
     columns
 }
 
+fn criterion_name(criterion: &SplitCriterion) -> &'static str {
+    match criterion {
+        SplitCriterion::Gini => "gini",
+        SplitCriterion::Entropy => "entropy",
+        SplitCriterion::ClassificationError => "classification_error",
+    }
+}
+
+fn max_features_text(max_features: MaxFeatures) -> String {
+    match max_features {
+        MaxFeatures::Sqrt => "sqrt".into(),
+        MaxFeatures::All => "all".into(),
+        MaxFeatures::Count(count) => count.to_string(),
+        MaxFeatures::Fraction(fraction) => fraction.to_string(),
+    }
+}
+
+fn export_handle(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, String> {
+    reject_unknown_options(options, &[])?;
+    let handle = extract_handle(arg(args, 0, "model")?)?;
+    let format = format!("ml.smartcore.{}.v1", handle.family);
+    let x = PluginValue::List(
+        handle
+            .train_x
+            .iter()
+            .map(|row| PluginValue::float_array(row.clone()))
+            .collect(),
+    );
+    let mut fields = vec![
+        ("format", PluginValue::Text(format)),
+        ("model", PluginValue::Text(handle.family.into())),
+        ("task", PluginValue::Text(handle.task.as_str().into())),
+        (
+            "feature_names",
+            PluginValue::string_array(handle.feature_names.clone()),
+        ),
+        ("n_train", PluginValue::Int(handle.n_train as i64)),
+        (
+            "max_depth",
+            handle
+                .max_depth
+                .map(|depth| PluginValue::Int(depth as i64))
+                .unwrap_or(PluginValue::Nil),
+        ),
+        (
+            "min_samples_leaf",
+            PluginValue::Int(handle.min_samples_leaf as i64),
+        ),
+        (
+            "min_samples_split",
+            PluginValue::Int(handle.min_samples_split as i64),
+        ),
+        (
+            "max_features",
+            PluginValue::Text(max_features_text(handle.max_features)),
+        ),
+        ("seed", PluginValue::Int(handle.seed as i64)),
+        ("x", x),
+        ("y", PluginValue::float_array(handle.train_y.clone())),
+        ("backend", PluginValue::Text("smartcore".into())),
+    ];
+    if let Some(trees) = handle.n_trees {
+        fields.push(("n_trees", PluginValue::Int(trees as i64)));
+    }
+    if handle.task == TreeTask::Classification {
+        fields.push((
+            "criterion",
+            PluginValue::Text(criterion_name(&handle.criterion).into()),
+        ));
+        fields.push(("classes", PluginValue::int_array(handle.classes.clone())));
+    }
+    Ok(PluginValue::dict(fields))
+}
+
+fn parse_matrix_value(value: &PluginValue, what: &str) -> Result<Vec<Vec<f64>>, String> {
+    match value {
+        PluginValue::Table(table) => {
+            if table.num_columns() == 0 || table.num_rows() == 0 {
+                return Err(format!("{what}: matrix cannot be empty"));
+            }
+            let columns = table
+                .to_f64_columns()
+                .map_err(|error| format!("{what}: {error}"))?;
+            let rows = table.num_rows();
+            let mut out = Vec::with_capacity(rows);
+            for row in 0..rows {
+                out.push(columns.iter().map(|(_, values)| values[row]).collect());
+            }
+            Ok(out)
+        }
+        PluginValue::List(rows) => {
+            if rows.is_empty() {
+                return Err(format!("{what}: matrix cannot be empty"));
+            }
+            let mut out = Vec::with_capacity(rows.len());
+            let mut width = None;
+            for (row_index, row) in rows.iter().enumerate() {
+                let values = crate::numeric_vec(row, &format!("{what} row {row_index}"))?;
+                if let Some(expected) = width {
+                    if values.len() != expected {
+                        return Err(format!(
+                            "{what}: row {row_index} has {} columns, expected {expected}",
+                            values.len()
+                        ));
+                    }
+                } else {
+                    width = Some(values.len());
+                }
+                out.push(values);
+            }
+            Ok(out)
+        }
+        _ => Err(format!(
+            "{what}: expected a 2-D matrix (list of rows or a DataFrame)"
+        )),
+    }
+}
+
+fn import_handle(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+    forest: bool,
+    family: &'static str,
+) -> Result<PluginValue, String> {
+    reject_unknown_options(options, &[])?;
+    let spec = arg(args, 0, "model")?;
+    if spec.as_dict().is_none() {
+        return Err(format!(
+            "{}_import: argument must be an exported model dict",
+            family
+        ));
+    }
+    let format = as_text(crate::dict_field(spec, "format")?, "format")?;
+    let expected_format = format!("ml.smartcore.{family}.v1");
+    if format != expected_format {
+        return Err(format!(
+            "{family}_import: unsupported model format '{format}' (expected '{expected_format}')"
+        ));
+    }
+    let task = TreeTask::parse(as_text(crate::dict_field(spec, "task")?, "task")?)?
+        .ok_or_else(|| format!("{family}_import: task cannot be auto"))?;
+    let feature_names = string_list(crate::dict_field(spec, "feature_names")?, "feature_names")?;
+    if feature_names.is_empty() {
+        return Err(format!("{family}_import: feature_names cannot be empty"));
+    }
+    let train_x = parse_matrix_value(crate::dict_field(spec, "x")?, "model.x")?;
+    let train_y = crate::numeric_vec(crate::dict_field(spec, "y")?, "model.y")?;
+    if train_x.len() != train_y.len() {
+        return Err(format!("{family}_import: x and y lengths differ"));
+    }
+    for (row_index, row) in train_x.iter().enumerate() {
+        if row.len() != feature_names.len() {
+            return Err(format!(
+                "{family}_import: row {row_index} has {} values, expected {}",
+                row.len(),
+                feature_names.len()
+            ));
+        }
+    }
+    let y_name = {
+        let mut candidate = "__target__".to_string();
+        while feature_names.contains(&candidate) {
+            candidate.push('_');
+        }
+        candidate
+    };
+    let mut columns: Vec<(String, ArrayRef)> = Vec::with_capacity(feature_names.len() + 1);
+    for (column_index, name) in feature_names.iter().enumerate() {
+        let values: Vec<f64> = train_x.iter().map(|row| row[column_index]).collect();
+        columns.push((
+            name.clone(),
+            Arc::new(Float64Array::from(values)) as ArrayRef,
+        ));
+    }
+    columns.push((
+        y_name.clone(),
+        Arc::new(Float64Array::from(train_y)) as ArrayRef,
+    ));
+    let table =
+        PluginTable::try_new(columns).map_err(|error| format!("{family}_import: {error}"))?;
+    let mut call_options: BTreeMap<String, PluginValue> = BTreeMap::new();
+    call_options.insert("task".into(), PluginValue::Text(task.as_str().into()));
+    for key in ["max_depth", "min_samples_leaf", "min_samples_split", "seed"] {
+        if let Some(value) = spec.as_dict().and_then(|map| map.get(key)) {
+            if !matches!(value, PluginValue::Nil) {
+                call_options.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    if task == TreeTask::Classification {
+        if let Some(value) = spec.as_dict().and_then(|map| map.get("criterion")) {
+            if !matches!(value, PluginValue::Nil) {
+                call_options.insert("criterion".into(), value.clone());
+            }
+        }
+    }
+    if forest {
+        for key in ["n_trees", "max_features"] {
+            if let Some(value) = spec.as_dict().and_then(|map| map.get(key)) {
+                if !matches!(value, PluginValue::Nil) {
+                    call_options.insert(key.to_string(), value.clone());
+                }
+            }
+        }
+    }
+    let call_args = vec![
+        PluginValue::Table(table),
+        PluginValue::Text(y_name),
+        PluginValue::string_array(feature_names),
+    ];
+    fit_estimator(family, forest, &call_args, &call_options)
+}
+
 fn info_handle(
     args: &[PluginValue],
     options: &BTreeMap<String, PluginValue>,
@@ -552,6 +779,14 @@ fn info_handle(
             PluginValue::Int(handle.min_samples_split as i64),
         ),
         ("seed", PluginValue::Int(handle.seed as i64)),
+        (
+            "criterion",
+            PluginValue::Text(criterion_name(&handle.criterion).into()),
+        ),
+        (
+            "max_features",
+            PluginValue::Text(max_features_text(handle.max_features)),
+        ),
     ];
     if let Some(trees) = handle.n_trees {
         fields.push(("n_trees", PluginValue::Int(trees as i64)));
@@ -626,4 +861,32 @@ pub(crate) fn handle_forest_info(
     options: &BTreeMap<String, PluginValue>,
 ) -> Result<PluginValue, String> {
     info_handle(args, options)
+}
+
+pub(crate) fn handle_tree_export(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, String> {
+    export_handle(args, options)
+}
+
+pub(crate) fn handle_tree_import(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, String> {
+    import_handle(args, options, false, "tree")
+}
+
+pub(crate) fn handle_forest_export(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, String> {
+    export_handle(args, options)
+}
+
+pub(crate) fn handle_forest_import(
+    args: &[PluginValue],
+    options: &BTreeMap<String, PluginValue>,
+) -> Result<PluginValue, String> {
+    import_handle(args, options, true, "forest")
 }
