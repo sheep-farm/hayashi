@@ -254,6 +254,9 @@ fn interpreter_worker(rx: std::sync::mpsc::Receiver<ExecuteJob>) {
     if let Err(error) = interp.register_plugin("optim", Box::new(hay_optim::OptimPlugin::new())) {
         eprintln!("warning: failed to register plugin 'optim': {error}");
     }
+    if let Err(error) = interp.register_plugin("graph", Box::new(hay_graphs::GraphPlugin::new())) {
+        eprintln!("warning: failed to register plugin 'graph': {error}");
+    }
 
     while let Ok(job) = rx.recv() {
         let result = execute_code(&mut interp, &job.code);

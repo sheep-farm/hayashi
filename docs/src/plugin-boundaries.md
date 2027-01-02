@@ -44,7 +44,10 @@ baseline is:
   export/import;
 - `optim` — operations research: LP/MILP, QP/SOCP, transport and network
   flows, assignment/matching, packing/cutting, TSP/VRP, CPM/flow-shop/
-  job-shop/RCPSP, TOPSIS and CVaR.
+  job-shop/RCPSP, TOPSIS and CVaR;
+- `graph` — graph analytics: centrality, PageRank, connected/strong
+  components, Leiden communities, minimum spanning forests, transitivity and
+  topological sorting.
 
 A healthy working ceiling is roughly 25–30 public functions per plugin. The
 existing `ml` and `optim` plugins are already near that ceiling. Further
@@ -136,10 +139,10 @@ Before expanding breadth, the most valuable work is depth:
 
 ## Current status
 
-The first-party `ml` and `optim` plugins are intentionally frozen at their
-current surface for now. Further work should focus on quality, documentation,
-benchmarks and optional backends; new domains should arrive as independent
-plugins. See also:
+The first-party `ml`, `optim` and `graph` plugins are intentionally frozen at
+their current surface for now. Further work should focus on quality,
+documentation, benchmarks and optional backends; new domains should arrive as
+independent plugins. See also:
 
 - [Plugin API v2](./plugin-api-v2.md);
 - [Trust Model](./trust-model.md);

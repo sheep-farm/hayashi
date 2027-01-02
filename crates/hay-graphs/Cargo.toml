@@ -1,0 +1,13 @@
+[package]
+name = "hay-graphs"
+version = "0.3.0-dev"
+edition = "2021"
+license = "MIT"
+description = "Graph analytics plugin for Hayashi"
+
+[dependencies]
+hay-plugin-api = { path = "../hay-plugin-api" }
+arrow = { version = "60", default-features = false, features = ["ffi"] }
+petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
+rustworkx-core = "0.18.1"
+leiden-rs = { version = "0.8.1", default-features = false, features = ["petgraph"] }

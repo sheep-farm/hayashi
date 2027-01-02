@@ -381,6 +381,57 @@ enabled in the pure-Rust build), exact LP sensitivity ranges beyond
 duals/reduced-costs/active-set diagnostics, a named model builder/warm starts,
 and richer discrete-event/queueing simulation.
 
+## Graph analytics reference: hay-graphs
+
+`crates/hay-graphs` is an independent in-process first-party plugin registered
+as `graph` by the bundled hosts. Its dependencies are pure Rust
+(`petgraph`, `rustworkx-core` and `leiden-rs`) and it performs no network or
+filesystem access. Edge inputs are tables with `from`/`to` columns
+(configurable via `from=`/`to=`); an optional `weight` column is used
+automatically by `pagerank`, `communities` and `spanning_tree` when present.
+
+```hayashi
+import("graph")
+let degree = graph::centrality(edges, measure="degree")
+let close = graph::centrality(edges, measure="closeness", directed=false)
+let rank = graph::pagerank(edges, directed=true, damping=0.85)
+let comps = graph::components(edges, directed=true, strong=true)
+let comms = graph::communities(edges, seed=42, resolution=1.0)
+let mst = graph::spanning_tree(edges)
+let trans = graph::transitivity(edges)
+let order = graph::topological_sort(dag_edges)
+```
+
+- `centrality(edges, measure="degree", directed=false, ...)` — `degree`,
+  `closeness`, `betweenness` or `eigenvector` centrality. Supports
+  `normalized`, `include_endpoints`, `wf_improved` (closeness), `max_iter` and
+  `tolerance` (eigenvector). Returns a `table` (`node`, `score`), `scores`,
+  `nodes` and graph metadata;
+- `pagerank(edges, directed=true, damping=0.85, max_iter=100, tolerance=1e-10)`
+  — weighted or unweighted PageRank with dangling-node mass handling; returns
+  `table`, `scores`, `iterations`, `converged` and `damping`;
+- `components(edges, directed=false, strong=false)` — connected components
+  (undirected/weak) or strongly connected components for directed graphs;
+  returns `table` (`node`, `component`), `membership`, `component_sizes` and
+  `n_components`;
+- `communities(edges, directed=false, resolution=1.0, seed=42, quality="modularity")`
+  — Leiden community detection with `modularity`, `cpm`, `rbconfiguration` or
+  `rber` quality, `max_iterations` and `epsilon`; returns `table`,
+  `membership`, `n_communities`, `quality` and parameters;
+- `spanning_tree(edges)` — minimum spanning forest via `petgraph` Kruskal;
+  returns `tree` (`from`, `to`, `weight`), `total_weight`, `n_edges`,
+  `connected` and `n_components`;
+- `transitivity(edges, directed=false)` — global transitivity (simple graphs
+  without self-loops or parallel edges); returns `transitivity`;
+- `topological_sort(edges)` — DAG topological order (`order`), raising an
+  error if the graph contains a cycle;
+- `info()` — plugin version, pure-Rust backends and function list.
+
+All graph functions return neutral dicts/tables with `status`, graph sizes and
+`backend` metadata. `centrality` and `transitivity` use `rustworkx-core`,
+`pagerank` is a deterministic in-plugin power iteration, `communities` uses
+`leiden-rs`, and the remaining graph operations use `petgraph`.
+
 ## First-party reference: Greeners
 
 `crates/hay-greeners` is the in-process Greeners plugin slice. Its first model
@@ -741,9 +792,9 @@ external C ABI/WASM plugins cannot exchange them.
 
 The bundled hosts (`hay`, `hay-run`, `hay-server`, `hay-kernel`) register
 `GreenersPlugin` under `greeners`, `FrenchrsPlugin` under `frenchrs`,
-`MlPlugin` under `ml` and `OptimPlugin` under `optim` at startup. Embedding
-hosts using `Session::new()` / `Interpreter::new()` choose whether to call
-`register_plugin` themselves.
+`MlPlugin` under `ml`, `OptimPlugin` under `optim` and `GraphPlugin` under
+`graph` at startup. Embedding hosts using `Session::new()` /
+`Interpreter::new()` choose whether to call `register_plugin` themselves.
 
 ## Global builtin bindings
 
@@ -871,11 +922,11 @@ library API.
 
 `hayashi-lang` is the core library: lexer/parser/runtime, neutral data types,
 DAP/server/session APIs and the plugin registry. It has no dependency on
-Greeners, Frenchrs, `hay-greeners`, `hay-frenchrs`, `hay-ml` or `hay-optim`.
-The official Hayashi product binaries live in `apps/hay` (`hay-cli`) and
-assemble the single binary by depending on `hayashi-lang` plus
-`hay-greeners`, `hay-frenchrs`, `hay-ml` and `hay-optim`, registering them at
-startup.
+Greeners, Frenchrs, `hay-greeners`, `hay-frenchrs`, `hay-ml`, `hay-optim` or
+`hay-graphs`. The official Hayashi product binaries live in `apps/hay`
+(`hay-cli`) and assemble the single binary by depending on `hayashi-lang`
+plus `hay-greeners`, `hay-frenchrs`, `hay-ml`, `hay-optim` and `hay-graphs`,
+registering them at startup.
 
 A third-party host can use the core directly with its own built-in plugin:
 

@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/hay-data", "crates/hay-plugin-api", "crates/hay-greeners", "crates/hay-frenchrs", "crates/hay-ml", "crates/hay-optim", "crates/hay-econ", "apps/hay"]
+members = [".", "crates/hay-data", "crates/hay-plugin-api", "crates/hay-greeners", "crates/hay-frenchrs", "crates/hay-ml", "crates/hay-optim", "crates/hay-graphs", "crates/hay-econ", "apps/hay"]
 default-members = [".", "apps/hay"]
 exclude = ["crates/greeners"]
 
