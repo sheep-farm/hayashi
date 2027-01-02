@@ -77,6 +77,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `geo::h3_cell`, `geo::h3_neighbors`, `geo::h3_ring`, `geo::h3_path`,
   `geo::h3_parent`, `geo::h3_children`, `geo::h3_polygon`, plus `geo::info`),
   with no network or filesystem access.
+- **Numerical linear algebra and ODE plugin (`hay-num`):** new independent
+  first-party in-process plugin registered as `num` in `hay`, `hay-run`,
+  `hay-server` and `hay-kernel`. Pure-Rust dependencies (`nalgebra`, `faer`,
+  `diffsol`, `ode_solvers`, `meval`), no network or filesystem access. It
+  provides dense linear algebra (`solve` with nalgebra/faer backends, `lstsq`,
+  `inverse`, `det`, `lu`, `qr`, `cholesky`, `svd`, symmetric `eigen`, `pinv`,
+  `rank`, `cond`, `matrix_exp`, `matmul`, `dot`, `norm`, `transpose`, `trace`,
+  `outer`, `diag`) and ODE/DAE integration (`ode` with expression right-hand
+  sides and explicit `rk4`/`dopri5`/`dop853` or implicit
+  `tsit45`/`trbdf2`/`esdirk34`/`bdf` methods, `ode_linear`, `ode_dae`), plus
+  `info`.
 - **Host API capture lock:** concurrent `Session::run` calls in one process no
   longer lose captured stdout/stderr output; the process-wide descriptor
   redirect is serialized, and the `data_generate` smoke test is active again.

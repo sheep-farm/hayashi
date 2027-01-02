@@ -1,0 +1,15 @@
+[package]
+name = "hay-num"
+version = "0.3.0-dev"
+edition = "2021"
+license = "MIT"
+description = "Numerical linear algebra and ODE plugin for Hayashi"
+
+[dependencies]
+hay-plugin-api = { path = "../hay-plugin-api" }
+arrow = { version = "60", default-features = false, features = ["ffi"] }
+nalgebra = "0.34.2"
+faer = { version = "0.24.4", default-features = false, features = ["std", "linalg"] }
+diffsol = { version = "0.21.0", default-features = false, features = ["nalgebra", "faer"] }
+ode_solvers = "0.6.2"
+meval = "0.2.0"

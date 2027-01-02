@@ -36,6 +36,7 @@ hay-ml = { path = "../../crates/hay-ml" }
 hay-optim = { path = "../../crates/hay-optim" }
 hay-graphs = { path = "../../crates/hay-graphs" }
 hay-geo = { path = "../../crates/hay-geo" }
+hay-num = { path = "../../crates/hay-num" }
 hay-econ = { path = "../../crates/hay-econ" }
 hay-data = { path = "../../crates/hay-data" }
 serde_json = "1"

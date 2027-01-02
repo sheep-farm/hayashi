@@ -582,6 +582,86 @@ distances/areas matter; use `method="haversine"`/`"geodesic"` or
 `method="geodesic"` for lon/lat data. Planar `distance` supports full geometry
 pairs, while non-planar `distance` methods require POINT geometries.
 
+## Numerical linear algebra and ODE reference: hay-num
+
+`crates/hay-num` is an independent in-process first-party plugin registered
+as `num` by the bundled hosts. Its dependencies are pure Rust (`nalgebra`,
+`faer`, `diffsol`, `ode_solvers` and `meval`) and it performs no network or
+filesystem access. Matrix inputs are list-of-rows (`[[4.0, 1.0], [1.0, 3.0]]`)
+or numeric `DataFrame`s; vector inputs are lists, series or one-column frames.
+Unknown options, non-finite inputs, dimension mismatches and singular systems
+return explicit plugin errors.
+
+```hayashi
+import("num")
+let a = [[4.0, 1.0], [1.0, 3.0]]
+let b = [1.0, 2.0]
+let sol = num::solve(a, b)
+let sol_faer = num::solve(a, b, backend="faer")
+let lsq = num::lstsq([[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]], [1.0, 2.0, 3.0])
+let lu = num::lu(a)
+let qr = num::qr(a)
+let chol = num::cholesky(a)
+let svd = num::svd(a)
+let eig = num::eigen([[2.0, 1.0], [1.0, 2.0]])
+let pinv = num::pinv(a)
+let expm = num::matrix_exp([[0.0, 1.0], [-1.0, 0.0]])
+
+let rk = num::ode(["y1"], [1.0], 0.0, 1.0, method="rk4", points=101)
+let dopri = num::ode(["y1"], [1.0], 0.0, 1.0, method="dopri5", rtol=1e-8)
+let stiff = num::ode(["y2", "-y1"], [1.0, 0.0], 0.0, 1.5707963, method="bdf", points=41)
+let forced = num::ode_linear([[1.0]], [0.0], 0.0, 1.0, forcing=[1.0])
+let dae = num::ode_dae(["-y1", "y2 - 1.0"], [[1.0, 0.0], [0.0, 0.0]], [1.0, 1.0], 0.0, 1.0, method="bdf")
+```
+
+- `solve(a, b, backend="nalgebra"|"faer")` — solve `A X = B` by LU, with
+  `b` a vector or matrix (`x` for vector RHS, `solution`, `residual_norm`,
+  `method`, `backend`, `n_vars`, `n_rhs`);
+- `lstsq(a, b, tol=...)` — minimum-norm least squares via SVD, returning
+  `x`/`solution`, `residual_norm`, `rank`, `singular_values` and `tol`;
+- `inverse(a)` — dense inverse (`inverse`), failing on singular matrices;
+- `det(a)` — determinant;
+- `lu(a)` — LU with partial pivoting (`l`, `u`, `p`, `determinant`, `singular`);
+  the factors satisfy `P * A = L * U`;
+- `qr(a)` — Householder QR (`q`, `r`, `n_rows`, `n_cols`);
+- `cholesky(a)` — symmetric positive-definite Cholesky factor `l` and
+  `determinant`;
+- `svd(a, tol=...)` — full SVD via faer (`u`, non-increasing `s`, `vt`,
+  `rank`, `condition_number`);
+- `eigen(a)` — real-symmetric eigendecomposition (`eigenvalues` ascending,
+  `eigenvectors` as columns), rejecting non-symmetric input;
+- `pinv(a, tol=...)` / `rank(a, tol=...)` / `cond(a)` — SVD-based
+  pseudoinverse, rank and 2-norm condition number;
+- `matrix_exp(a)` — dense matrix exponential via nalgebra;
+- `matmul(a, b)`, `transpose(a)`, `trace(a)`, `diag(d)` — matrix helpers;
+- `dot(a, b)`, `norm(x, p=2)`, `outer(a, b)` — vector helpers; `p` accepts a
+  numeric `p >= 1` or `"1"`, `"2"` and `"inf"`/`"infinity"`;
+- `ode(rhs, y0, t0, t_end, method="dopri5", rtol=1e-6, atol=1e-8, points=101, dt=...)`
+  — integrate `y' = f(t, y)`. `rhs` is a list of expression strings in `t`
+  (or `time`), `y1..yn` (`y` is accepted for one state), built-in constants
+  (`pi`, `e`) and standard functions (`sin`, `cos`, `exp`, `ln`, `sqrt`,
+  `abs`, `atan2`, `min`, `max`, ...). Explicit methods `rk4`, `dopri5` and
+  `dop853` use `ode_solvers`; adaptive/implicit methods `tsit45`, `trbdf2`,
+  `esdirk34` and `bdf` use `diffsol`. `points` sets the dense output grid for
+  `diffsol` methods and the default RK4 grid; `dt` caps the RK4 step (the
+  final step is clamped to `t_end`) or sets the initial step for adaptive
+  methods. Returns `table` (`t`, `y1..yn`), `times`, `states`, `final_state`,
+  `final_time`, `n_points`, `n_states`, `method`, `backend`, `rtol`, `atol`,
+  `t0` and `t_end`;
+- `ode_linear(a, y0, t0, t_end, forcing=[...], method=..., ...)` — integrate
+  `y' = A y + b` without expression parsing, with option validation;
+- `ode_dae(rhs, mass, y0, t0, t_end, method="bdf", ...)` — integrate
+  `M y' = f(t, y)` with a square mass matrix using implicit diffsol methods
+  (`bdf`, `trbdf2`, `esdirk34`); explicit methods are rejected;
+- `info()` — plugin version, pure-Rust backends and function list.
+
+Dense linear algebra results include `backend` (`nalgebra` or `faer`).
+Expression right-hand sides are differentiated for implicit solvers with a
+central finite-difference Jacobian-vector product, while linear systems use
+the exact matrix-vector product. Explicit methods report the solver's accepted
+time points; use `points` with `diffsol` methods when a fixed output grid is
+required.
+
 ## First-party reference: Greeners
 
 `crates/hay-greeners` is the in-process Greeners plugin slice. Its first model
@@ -943,7 +1023,8 @@ external C ABI/WASM plugins cannot exchange them.
 The bundled hosts (`hay`, `hay-run`, `hay-server`, `hay-kernel`) register
 `GreenersPlugin` under `greeners`, `FrenchrsPlugin` under `frenchrs`,
 `MlPlugin` under `ml`, `OptimPlugin` under `optim`, `GraphPlugin` under
-`graph` and `GeoPlugin` under `geo` at startup. Embedding hosts using `Session::new()` /
+`graph`, `GeoPlugin` under `geo` and `NumPlugin` under `num` at startup.
+Embedding hosts using `Session::new()` /
 `Interpreter::new()` choose whether to call `register_plugin` themselves.
 
 ## Global builtin bindings
@@ -1073,10 +1154,10 @@ library API.
 `hayashi-lang` is the core library: lexer/parser/runtime, neutral data types,
 DAP/server/session APIs and the plugin registry. It has no dependency on
 Greeners, Frenchrs, `hay-greeners`, `hay-frenchrs`, `hay-ml`, `hay-optim`,
-`hay-graphs` or `hay-geo`. The official Hayashi product binaries live in
-`apps/hay` (`hay-cli`) and assemble the single binary by depending on
+`hay-graphs`, `hay-geo` or `hay-num`. The official Hayashi product binaries
+live in `apps/hay` (`hay-cli`) and assemble the single binary by depending on
 `hayashi-lang` plus `hay-greeners`, `hay-frenchrs`, `hay-ml`, `hay-optim`,
-`hay-graphs` and `hay-geo`, registering them at startup.
+`hay-graphs`, `hay-geo` and `hay-num`, registering them at startup.
 
 A third-party host can use the core directly with its own built-in plugin:
 

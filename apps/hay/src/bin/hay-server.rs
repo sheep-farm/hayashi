@@ -254,6 +254,9 @@ fn register_first_party_plugins(session: &mut Session) {
     if let Err(error) = session.register_plugin("geo", Box::new(hay_geo::GeoPlugin::new())) {
         eprintln!("warning: failed to register plugin 'geo': {error}");
     }
+    if let Err(error) = session.register_plugin("num", Box::new(hay_num::NumPlugin::new())) {
+        eprintln!("warning: failed to register plugin 'num': {error}");
+    }
 }
 
 fn with_session(

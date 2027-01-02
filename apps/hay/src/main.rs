@@ -385,7 +385,7 @@ fn register_first_party_plugins(interp: &mut Interpreter) {
     if let Err(error) = interp.register_extension(extension) {
         eprintln!("warning: failed to register extension 'hay-econ': {error}");
     }
-    let plugins: [(&str, Box<dyn hayashi_lang::plugin_api::Plugin>); 6] = [
+    let plugins: [(&str, Box<dyn hayashi_lang::plugin_api::Plugin>); 7] = [
         (
             "greeners",
             Box::new(hay_greeners::GreenersPlugin::new())
@@ -411,6 +411,10 @@ fn register_first_party_plugins(interp: &mut Interpreter) {
         (
             "geo",
             Box::new(hay_geo::GeoPlugin::new()) as Box<dyn hayashi_lang::plugin_api::Plugin>,
+        ),
+        (
+            "num",
+            Box::new(hay_num::NumPlugin::new()) as Box<dyn hayashi_lang::plugin_api::Plugin>,
         ),
     ];
     for (namespace, plugin) in plugins {

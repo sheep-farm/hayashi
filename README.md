@@ -730,10 +730,11 @@ smartcore KNN, trees and forests), `optim` (pure-Rust operations research:
 LP/MILP, QP/SOCP, networks, assignment/matching, packing, TSP/VRP,
 scheduling, TOPSIS and CVaR) and `graph` (centrality, PageRank, components,
 Leiden communities, spanning forests, paths/distances, cycles, cuts,
-biconnected/cliques, isomorphism, coloring and topological sort) and `geo`
+biconnected/cliques, isomorphism, coloring and topological sort), `geo`
 (WKT/GeoJSON/WKB interchange, measures, spatial predicates, buffers/hulls/
-overlays, rstar point queries and H3 indexing; see
-`docs/src/plugin-api-v2.md`). Contributions
+overlays, rstar point queries and H3 indexing) and `num` (dense numerical
+linear algebra plus explicit/implicit ODE and DAE solvers backed by nalgebra,
+faer, ode_solvers and diffsol; see `docs/src/plugin-api-v2.md`). Contributions
 and new plugins follow the boundaries in
 [`docs/src/plugin-boundaries.md`](docs/src/plugin-boundaries.md).
 
@@ -741,7 +742,7 @@ and new plugins follow the boundaries in
 
 ```bash
 cargo build --release      # optimized binary -> target/release/hay
-cargo test                 # 915 tests, <1s
+cargo test                 # 918 tests, <1s
 ```
 
 65 example scripts in `examples/`, all passing.
