@@ -7,7 +7,7 @@
 //!
 //! Namespace: `graph`. Functions:
 //! - `centrality` — degree, closeness, betweenness and eigenvector centrality;
-//! - `pagerank` — weighted/unweighted PageRank;
+//! - `pagerank` — unweighted PageRank (petgraph);
 //! - `components` — connected, weakly connected and strongly connected components;
 //! - `communities` — Leiden community detection;
 //! - `spanning_tree` — minimum spanning forest;
@@ -95,7 +95,6 @@ fn handle_info(options: &BTreeMap<String, PluginValue>) -> Result<PluginValue, S
                 "petgraph".into(),
                 "rustworkx-core".into(),
                 "leiden-rs".into(),
-                "builtin-pagerank".into(),
             ]),
         ),
         (

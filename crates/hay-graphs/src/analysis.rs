@@ -9,8 +9,9 @@ use hay_plugin_api::{PluginTable, PluginValue};
 use leiden_rs::{Leiden, LeidenConfig, QualityType};
 use petgraph::algo::{kosaraju_scc, min_spanning_tree, toposort};
 use petgraph::data::Element;
+use rustworkx_core::connectivity::connected_components;
 use rustworkx_core::transitivity::{digraph_transitivity, graph_transitivity};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 fn component_table(names: &[String], membership: &[usize]) -> Result<PluginTable, String> {
@@ -44,10 +45,9 @@ pub(crate) fn handle_components(
     let directed = option_bool(options, "directed", false)?;
     let strong = option_bool(options, "strong", false)?;
     let n = edges.names.len();
-    let mut components: Vec<Vec<usize>> = Vec::new();
-    if directed && strong {
+    let mut components: Vec<Vec<usize>> = if directed && strong {
         let graph = build_directed(&edges);
-        let mut sccs: Vec<Vec<usize>> = kosaraju_scc(&graph)
+        kosaraju_scc(&graph)
             .into_iter()
             .map(|component| {
                 let mut nodes: Vec<usize> =
@@ -55,41 +55,31 @@ pub(crate) fn handle_components(
                 nodes.sort_unstable();
                 nodes
             })
-            .collect();
-        sccs.sort_by_key(|component| component.first().copied().unwrap_or(usize::MAX));
-        components = sccs;
+            .collect()
+    } else if directed {
+        let graph = build_directed(&edges);
+        connected_components(&graph)
+            .into_iter()
+            .map(|component| {
+                let mut nodes: Vec<usize> =
+                    component.into_iter().map(|node| node.index()).collect();
+                nodes.sort_unstable();
+                nodes
+            })
+            .collect()
     } else {
-        let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); n];
-        for edge in 0..edges.from.len() {
-            let from = edges.from[edge];
-            let to = edges.to[edge];
-            if from != to {
-                adjacency[from].push(to);
-                adjacency[to].push(from);
-            }
-        }
-        let mut visited = vec![false; n];
-        for start in 0..n {
-            if visited[start] {
-                continue;
-            }
-            let mut component = Vec::new();
-            let mut queue = VecDeque::new();
-            visited[start] = true;
-            queue.push_back(start);
-            while let Some(node) = queue.pop_front() {
-                component.push(node);
-                for &next in &adjacency[node] {
-                    if !visited[next] {
-                        visited[next] = true;
-                        queue.push_back(next);
-                    }
-                }
-            }
-            component.sort_unstable();
-            components.push(component);
-        }
-    }
+        let graph = build_undirected(&edges);
+        connected_components(&graph)
+            .into_iter()
+            .map(|component| {
+                let mut nodes: Vec<usize> =
+                    component.into_iter().map(|node| node.index()).collect();
+                nodes.sort_unstable();
+                nodes
+            })
+            .collect()
+    };
+    components.sort_by_key(|component| component.first().copied().unwrap_or(usize::MAX));
     let mut membership = vec![0usize; n];
     let mut sizes = Vec::with_capacity(components.len());
     for (component_index, component) in components.iter().enumerate() {
@@ -112,7 +102,17 @@ pub(crate) fn handle_components(
         ("n_edges", PluginValue::Int(edges.from.len() as i64)),
         ("directed", PluginValue::Bool(directed)),
         ("strong", PluginValue::Bool(directed && strong)),
-        ("backend", PluginValue::Text("petgraph".into())),
+        (
+            "backend",
+            PluginValue::Text(
+                if directed && strong {
+                    "petgraph"
+                } else {
+                    "rustworkx-core"
+                }
+                .into(),
+            ),
+        ),
     ]))
 }
 

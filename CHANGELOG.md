@@ -55,7 +55,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   plugin registered as `graph` in `hay`, `hay-run`, `hay-server` and
   `hay-kernel`. Pure-Rust dependencies (`petgraph`, `rustworkx-core`,
   `leiden-rs`). It provides `graph::centrality` (degree, closeness,
-  betweenness, eigenvector), `graph::pagerank`, `graph::components`
+  betweenness, eigenvector), `graph::pagerank` (petgraph), `graph::components`
   (connected/weak/strong), `graph::communities` (Leiden modularity/CPM/
   RBConfiguration/RBER), `graph::spanning_tree`, `graph::transitivity`,
   `graph::topological_sort` and `graph::info`, with no network or filesystem

@@ -407,9 +407,9 @@ let order = graph::topological_sort(dag_edges)
   `normalized`, `include_endpoints`, `wf_improved` (closeness), `max_iter` and
   `tolerance` (eigenvector). Returns a `table` (`node`, `score`), `scores`,
   `nodes` and graph metadata;
-- `pagerank(edges, directed=true, damping=0.85, max_iter=100, tolerance=1e-10)`
-  — weighted or unweighted PageRank with dangling-node mass handling; returns
-  `table`, `scores`, `iterations`, `converged` and `damping`;
+- `pagerank(edges, directed=true, damping=0.85, max_iter=100)` — unweighted
+  PageRank via `petgraph::algo::page_rank`; returns `table`, `scores`,
+  `iterations` and `damping`;
 - `components(edges, directed=false, strong=false)` — connected components
   (undirected/weak) or strongly connected components for directed graphs;
   returns `table` (`node`, `component`), `membership`, `component_sizes` and
@@ -428,9 +428,9 @@ let order = graph::topological_sort(dag_edges)
 - `info()` — plugin version, pure-Rust backends and function list.
 
 All graph functions return neutral dicts/tables with `status`, graph sizes and
-`backend` metadata. `centrality` and `transitivity` use `rustworkx-core`,
-`pagerank` is a deterministic in-plugin power iteration, `communities` uses
-`leiden-rs`, and the remaining graph operations use `petgraph`.
+`backend` metadata. `centrality`, `transitivity` and connected/weak components
+use `rustworkx-core`; `pagerank`, strong components, spanning trees and
+topological sorting use `petgraph`; `communities` uses `leiden-rs`.
 
 ## First-party reference: Greeners
 
