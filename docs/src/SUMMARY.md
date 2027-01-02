@@ -47,6 +47,7 @@
 - [Pipe Operator](./language/pipe.md)
 - [Namespaces & Modules](./language/namespaces.md)
 - [Plugin API v2](./plugin-api-v2.md)
+- [Plugin Boundaries & Contribution Policy](./plugin-boundaries.md)
 - [Date & Time](./language/datetime.md)
 
 # Debugging

@@ -728,7 +728,9 @@ The official `hay` binary also bundles first-party in-process plugins:
 `greeners`, `frenchrs`, `ml` (local offline embeddings, scaling, metrics, MLP,
 smartcore KNN, trees and forests) and `optim` (pure-Rust operations research:
 LP/MILP, QP/SOCP, networks, assignment/matching, packing, TSP/VRP,
-scheduling, TOPSIS and CVaR; see `docs/src/plugin-api-v2.md`).
+scheduling, TOPSIS and CVaR; see `docs/src/plugin-api-v2.md`). Contributions
+and new plugins follow the boundaries in
+[`docs/src/plugin-boundaries.md`](docs/src/plugin-boundaries.md).
 
 ## Build & test
 
